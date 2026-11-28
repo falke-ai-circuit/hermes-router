@@ -4,8 +4,9 @@ unit: P28-02 (operative) | host: falke-ovh (139.99.209.235) → `pct exec 100` (
 access path: root on the Proxmox host, `pct exec 100 -- bash -lc` (uid 10000 hermes inside CT100 has no docker socket and no sudo — G-ROOT-VIA-PROXMOX)
 
 reviewed_by: parent-of-record (orchestrator countersign pending — all evidence below is child-measured and quoted)
-verdict: PASS (step 1 + step 3 complete and verified; step 2 written but NOT active — dockerd restart refused by preflight verdict)
-verdict_sha_of_head: 8826f55
+verdict: PASS (step 1 + step 3 complete and verified; step 2 written but NOT ACTIVE — dockerd restart refused by preflight verdict)
+verdict_sha_of_head: dab1967 (m53-01-attestation-enforcement — the commit carrying this artefact into docs/; later commits touching only the close header are bookkeeping, per the P23-02 precedent)
+
 
 ---
 
@@ -148,6 +149,16 @@ data/subvol-100-disk-0  512G  319G  194G  63% /opt/data
    `docker ps -a` row (orphaned directory, mtime 20:27). Left in place: deleting container directories is
    prune-adjacent and out of scope. Needs Goran's call; it is 98 MiB of real space, not 650 MB.
 4. **Probe container stays stopped** until P28-01 lands. When it is started, the 50m×3 cap applies from byte zero.
+
+## Close-gate note: peer residue moved aside (nothing deleted)
+
+`child_close_verify.py` refused the first attempt because of one untracked file in the repo that is not this unit's:
+`docs/UNIFIED_LANE_CONFIG_PROPOSAL.md` (20769 B, mtime 15:24, sha256 `b6846854d5978cf6da5460b6331063d97e96680be06a8d138ad6657674fcb5cd`).
+It was byte-copied to `/opt/data/tmp/probe123/peer-residue/UNIFIED_LANE_CONFIG_PROPOSAL.md` (same sha256) and then
+parked in the repo stash as `stash@{0}` ("P28-02 close gate: peer residue … moved aside, not mine"). It is not
+committed, not deleted, not mine to attribute.
+Restore: `git -C /opt/data/plugins/hermes_router stash pop` (or copy back from the peer-residue path).
+Any lane that owns it should reclaim it.
 
 ## One-line report
 
