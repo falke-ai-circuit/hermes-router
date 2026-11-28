@@ -2,7 +2,8 @@
 
 unit: P28-05 · owner: architect (diagnosis + spec; no product edits) · date: 2026-11-28
 repo: /opt/data/workspace-operative/probe · measured head: `8a8be1d` (tag v1.20.3, branch release/1.20.3)
-scratch repro worktree: /opt/data/tmp/p2805-wt (detached at v1.20.3; never committed, never deployed)
+scratch repro: reproduced at v1.20.3 + the two patches, preserved as /opt/data/tmp/probe123/P28-05_prototype.patch
+(scratch worktree removed after measurement; never committed to the product tree, never deployed)
 requirement (verbatim): "we need a carry from radxa to ovh so that you can reach radxa clients from ovh"
 acceptance of record: OVH `GET /api/v1/agents` shows the radxa agent `active` + `dispatchable:true`, and an
 `exec` against it returns real stdout with `exit 0`. Not link_state, not "connected", not "forward target set".
@@ -108,7 +109,8 @@ Phase 3 — relay→forward chain (relay_ws.go:429-432):
   pass the pre-decrypt channel payload to `forwardArrival` (the same raw-bytes invariant), keeping the decrypted
   copy for local parsing only.
 
-Verified RED→GREEN in scratch (not committed, not deployed; /opt/data/tmp/p2805-wt, v1.20.3 + the two patches):
+Verified RED→GREEN in scratch (not committed, not deployed; v1.20.3 + the two patches, retained as
+/opt/data/tmp/probe123/P28-05_prototype.patch):
 - RED at v1.20.3, `TestP2805_ForwardedSealedAgentRegistersUpstream`: 1 sealed dial → upstream live rows 0
   (timeout 3s), log = the production decrypt-error line.
 - GREEN with phase 1: 1 dial → `relayed agent registered: relay/relay-ds/sealed-a`, and a sealed ping returns a
