@@ -32,6 +32,26 @@ Everything load-bearing below is MEASURED-BY-ME. The parent's gate numbers are r
 | base `22c0a01` failure set | MEASURED-BY-ME | own clean archive, `340.441s`, 11 FAIL |
 | live before/after 3→2 nodes | MEASURED-BY-ME | own binaries, own ports, own rig (§3) |
 | `-race` on the focused unit | MEASURED-BY-ME | `ok 1.242s`, 0 DATA RACE |
+| `gofmt` clean on the touched files | **CORRECTED — INHERITED DIRT, NOT CLEAN** | see §0.1 |
+
+**§0.1 — my own measurement error, corrected.** My first pass ran `go fmt ./internal/server/
+./internal/relay/` on the scratch copy and then reported `gofmt -l` clean on the touched files. It
+printed nothing because my own `go fmt` had just reformatted the tree, and the scratch copy I was
+measuring had diverged from `badd68f` in **71 files** as a result. Re-measured on a fresh
+`git archive badd68f` (`/opt/data/tmp/p3005/verify_clean`), touched files:
+
+```
+internal/server/server.go   DIRTY
+internal/relay/relay.go     DIRTY
+```
+
+Both are **pre-existing**, not this unit's: base `22c0a01` also has **71** unformatted files in these
+two packages and flags the same two files. `gofmt -d` on both shows only struct-field alignment and a
+missing trailing newline, and contains **zero** lines mentioning `hostID`, `P30`, `Advertised` — the
+unit added no formatting debt. So the artefact's "gofmt clean" is imprecise in the same way the parent's
+was: the *unit's additions* are formatted, the *files* are not, and the tree was not clean before it.
+The parent's gate table says "gofmt on the touched test file | clean", which is the narrower and
+correct claim; my §0 row overstated it and is hereby corrected. Graded into F8.
 
 **Parity, settled by name rather than count** (the brief's warning was correct to give — the counts do
 move, but not in the way the artefact's parity paragraph implies):
@@ -325,6 +345,7 @@ story while the producer emits nothing. Fix §2 first, then the delay is the rea
 | **F8** | Artefact header names `wt-p3001b` (detached HEAD, now holding uncommitted work). §5's 9-cell run post-dates the write. §1's "base 12 → head 11, P2103 fixed" is not reproducible from clean base (my base = same 11, P2103 green). | FIX | E1/E2 |
 | **F9** | `advertisedChildrenFrame` has zero non-test call sites at both heads — dead producer duplicating `case "advertised_children"`. `firstNonEmpty` defined twice (relay + server). | FIX | E2 |
 | **F10** | Branch is **not pushed** past `badd68f`: local `d41efc1` only, `origin == badd68f`. The brief's "pushed, origin == HEAD" is no longer true. | FIX | E1 |
+| **F11** | Gate hygiene on the touched files: `gofmt -l` flags `internal/server/server.go` and `internal/relay/relay.go` at head — **pre-existing** (base flags the same two, 71 dirty files in these packages at both heads), and the `gofmt -d` output contains no P30-01 line. The unit's additions are formatted; the files are not, and were not at base. Recorded because the parent's gate row can be read as "the files are clean". | RECORD | E2 |
 
 `d41efc1` (unpushed, not in the reviewed head) closes the duplicate-child defect I reproduced at
 `badd68f` — one agent rendered twice, one duplicate edge per repeat — and it holds under my own
