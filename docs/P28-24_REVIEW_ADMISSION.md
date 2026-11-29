@@ -191,10 +191,10 @@ delta=-7680 bytes (-0.5 KiB/dial)
 No buffering. Limit released afterwards (`TestP2824_FirstFrameLimitReleased`): a
 sealed E2E agent registers, then sends a 300 KiB TEXT frame — above the
 first-frame bound — and receives the post-registration plaintext refusal
-`E2E_KEY_REQUIRED` (`server_ws.go:427`), not close 1009. The assertion passed
-and logged `RELEASED`; the test binary reported FAIL only from a teardown race
-(`TempDir RemoveAll cleanup: directory not empty`) after the assertion, which is
-my harness's cleanup, not the mechanism. Called out rather than hidden.
+`E2E_KEY_REQUIRED` (`server_ws.go:427`), not close 1009. The cell passes cleanly
+(6/6 reviewer cells PASS, `ok … 2.556s`); an earlier run had reported FAIL from a
+teardown race (`TempDir RemoveAll cleanup: directory not empty`) after the
+assertion — harness hygiene, repaired, not the mechanism.
 
 ## 4 — counter integrity: PASS
 
@@ -312,8 +312,8 @@ None of the 11 is admission-related; the set matches the author's branch list
 their number, not mine, and nothing in this verdict depends on it.
 
 Reviewer cells: `/opt/data/tmp/probe123/wt-p2824-probe/internal/server/p2824_probe_test.go`
-(5 cells: limit release, allocation, map bound/eviction, IPv6 rotation, real E2E
-client under ban, windowless ban). Outputs: `run-final/cells2.txt`.
+6/6 PASS (`ok … 2.556s`): limit release, allocation, map bound/eviction, IPv6
+rotation, real E2E client under ban, windowless ban. Outputs: `run-final/cells3.txt`.
 
 ## Evidence index
 
