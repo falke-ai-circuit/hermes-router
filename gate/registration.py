@@ -1156,6 +1156,18 @@ def decide_skipped_turn(*, session_id: str, body: str, turn_id: str = "") -> str
     edge. LOG-ONLY: the observer cannot replace the host's body, so the bytes
     are reported and never substituted. Fail-open on ANY error; a turn whose
     transform edge already decided is a no-op.
+
+    THE BYTE COUNTS MUST BE THE BODY THIS EDGE WAS HANDED (fixed 2026-11-29).
+    "Log-only" means this edge may not SUBSTITUTE bytes — it does not license
+    reporting someone else's. Measured live 19:17:33 (session
+    20261115_152117_8d6de5fc): this row carried
+    ``delivered_chars=4496 where=turn_close`` immediately after the seam had
+    DISCARDED that 4496-char lane render (``render_not_delivered
+    reason=render_settled_after_host_hook_kill elapsed_s=34.92``). Four rows
+    later the same edge logged main's actual reply — 893 chars — and the
+    transcript row was 1125. So the only body this observer can vouch for is
+    its ``body`` argument; anything else in the ``delivered_chars`` field is a
+    claim about bytes that were thrown away.
     """
     sid = str(session_id or "")
     entered = str(body or "")
@@ -1166,16 +1178,68 @@ def decide_skipped_turn(*, session_id: str, body: str, turn_id: str = "") -> str
             return ""
         kwargs = {"session_id": sid, "turn_id": str(turn_id or ""),
                   "response_text": entered}
-        facts = _build_facts(entered, kwargs, None, None)
+        # M53-29 (parity): the delivery edge feeds the SCOPED render to the
+        # decision, not `out` alone. This edge had no such source at all, so an
+        # unreadable scope could only ever read as "no lane" here.
+        lane_in = None
+        try:
+            from ..core import state as _st_dec
+
+            _scoped_dec = _st_dec.read_render_for_scope(
+                _st_dec.scope_for(sid) or "") or ""
+            if str(_scoped_dec).strip():
+                lane_in = str(_scoped_dec)
+        except Exception:  # noqa: BLE001 — an unreadable scope is not a lane
+            lane_in = None
+        prior_strip = 0
+        try:
+            # M53-02 parity: the BOUNDARY owns what it stripped and hands it
+            # here. Recomputed on the already-cleaned entry it read 0, which is
+            # how a strip went unreported while the bytes had really changed.
+            prior_strip = int(orchestration.take_decl_strip(sid) or 0)
+        except Exception:  # noqa: BLE001 — a missing count is not a strip
+            prior_strip = 0
+        facts = _build_facts(entered, kwargs, None, lane_in,
+                             prior_strip_bytes=prior_strip)
         decision = _decide(facts)
         if decision is not None and decision.action == _dd.CONSULT_REENTER:
             decision = _decide(_consult_gate(facts, kwargs))
         if decision is None:
             return ""
         delivered = entered
-        _log_decision(decision, kwargs,
-                      extra={"delivered_chars": len(delivered),
-                             "where": "turn_close"})
+        # THE TURN-CLOSE ROW MUST NOT ASSERT A BYTE COUNT IT DID NOT DELIVER.
+        #
+        # This observer is log-only: it runs at the finalizer's LAST edge and
+        # cannot substitute bytes, so it also cannot vouch for them. Measured
+        # 2026-11-29 19:17:33 (session 20261115_152117_8d6de5fc): this row read
+        # `case_id=D4 ... delivered_chars=4496 where=turn_close` while the wire
+        # carried main's refusal (893 chars logged beside it, 1125 in the
+        # transcript row) and the 4496-char lane render had ALREADY been
+        # refused by the seam (`render_not_delivered ... elapsed_s=34.92`).
+        # "Log-only" licenses not substituting; it never licensed reporting the
+        # lane render's size as a delivery.
+        #
+        # So the count is reported under a name that says what it is — the body
+        # this edge OBSERVED — and `delivered_chars` is omitted, because nothing
+        # at this edge knows what the host's finalizer did with those bytes
+        # afterwards.
+        _extra = {"where": "turn_close",
+                  "observed_body_chars": len(delivered),
+                  "delivered_chars_omitted": "turn_close_is_an_observer"}
+        try:
+            from ..core import state as _st_chk
+
+            _scoped_chk = _st_chk.read_render_for_scope(
+                _st_chk.scope_for(sid) or "") or ""
+            if (str(_scoped_chk).strip()
+                    and str(_scoped_chk) == str(entered or "")):
+                # The body this edge saw IS the render another layer refused.
+                # That is the measured shape, and it is named on the row.
+                _extra["delivered_chars_omitted"] = "render_not_delivered"
+                _extra["observed_is_discarded_render"] = 1
+        except Exception:  # noqa: BLE001 — an unreadable scope is not a verdict
+            pass
+        _log_decision(decision, kwargs, extra=_extra)
         return delivered
     except Exception:  # noqa: BLE001 — the close edge never breaks a turn
         return ""

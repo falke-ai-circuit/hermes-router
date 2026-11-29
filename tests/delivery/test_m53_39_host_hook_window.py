@@ -37,6 +37,7 @@ WHY THE PINS NO LONGER IMPORT THE HOST RESOLVER
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import types
@@ -145,25 +146,91 @@ def test_work_budget_keeps_a_margin_for_consume_and_capture(monkeypatch):
     assert effective - ca.HOOK_SYNC_CAP >= 5.0
 
 
-def test_lost_config_degrades_to_the_honest_refusal(monkeypatch):
-    """A deployment that never raised the config must not gain the wider
-    window by accident: an unreadable host collapses the effective deadline to
-    the plugin's documented host default, and a render past it is refused, not
-    claimed.
+def test_unreadable_host_leaves_the_prediction_governing(monkeypatch):
+    """An unreadable host deadline must not NARROW the window.
+
+    REWRITTEN 2026-11-29 (was ``test_lost_config_degrades_to_the_honest_refusal``).
+    The old contract here — "an unreadable host degrades to
+    ``HOST_HOOK_KILL_DEFAULT_S``" — was not degradation, it was invention: it
+    turned "this host declares no deadline" into "this host kills at 30 s", a
+    number the host never had.
+
+    MEASURED, the host that serves this fleet (/opt/hermes v0.20.0): the
+    resolver symbol does not exist AND ``invoke_hook`` kills nothing (it calls
+    the callback inline, no thread, no deadline). A paid 4496-char render
+    settled at 34.92 s, RETURNED NORMALLY, and was then discarded because
+    34.92 >= 30.0 — the user read main's 893-char refusal while the render sat
+    unread (session 20261115_152117_8d6de5fc, 2026-11-29 19:17:33).
+
+    The invariant the old pin defended is REAL but narrower: the seam must
+    never claim a replacement past a deadline the host ENFORCES. A host with
+    no deadline enforces nothing, so there is nothing to outlive and the
+    plugin's own prediction governs.
+
+    The clamp is NOT removed: a READABLE host is still believed, and
+    ``test_prediction_never_outlives_the_enforced_deadline`` owns that side
+    unchanged (host-narrower / host-equal / host-wider all still asserted).
     """
     assert PREDICTION_S > tp.HOST_HOOK_KILL_DEFAULT_S, (
-        "the widened prediction must be wider than the fallback, otherwise "
-        "the clamp has nothing to degrade to")
+        "the prediction must still be wider than the retired fallback, or the "
+        "phantom deadline would have had nothing to narrow")
 
     _install_host_resolver(monkeypatch, None)  # resolver symbol unreadable
 
-    default = float(tp.HOST_HOOK_KILL_DEFAULT_S)
-    assert tp.enforced_host_hook_kill_s() == default
-    assert tp.effective_host_hook_kill_s() == min(PREDICTION_S, default) == default
-    assert tp.render_is_deliverable(default - 0.1) is True
-    assert tp.render_is_deliverable(default) is False
-    # the widened band is NOT reachable on a host that never raised the config
-    assert tp.render_is_deliverable((default + PREDICTION_S) / 2.0) is False
+    # no enforced deadline exists -> unbounded, not a guess
+    assert tp.enforced_host_hook_kill_s() == math.inf
+    # ... so the clamp yields the prediction, and the fallback is unreachable
+    assert tp.effective_host_hook_kill_s() == PREDICTION_S
+    assert tp.effective_host_hook_kill_s() != float(tp.HOST_HOOK_KILL_DEFAULT_S), (
+        "an absent resolver is not evidence of a 30 s deadline")
+
+    # the boundary is the prediction
+    assert tp.render_is_deliverable(PREDICTION_S - 0.1) is True
+    assert tp.render_is_deliverable(PREDICTION_S) is False
+
+    # THE MEASURED SPECIMEN: 34.92 s was discarded under the phantom 30 s.
+    assert tp.render_is_deliverable(34.92) is True, (
+        "the 4496-char render at elapsed_s=34.92 must not be discarded on a "
+        "host that declares no deadline")
+
+
+def test_unreadable_host_is_named_in_telemetry(monkeypatch, caplog):
+    """C: the two cases must be distinguishable, once per process.
+
+    A host that declared 30 s and a host that declared nothing both produced
+    ``30.0`` and logged nothing, which is how a phantom deadline survived
+    undetected. The no-resolver path now says so by name — once, not per turn.
+    """
+    import logging as _logging
+
+    _install_host_resolver(monkeypatch, None)
+    with caplog.at_level(_logging.WARNING, logger=tp.__name__):
+        assert tp.effective_host_hook_kill_s() == PREDICTION_S
+        # a second read must not emit a second line
+        assert tp.effective_host_hook_kill_s() == PREDICTION_S
+
+    lines = [r.getMessage() for r in caplog.records
+             if "hook_deadline_source=" in r.getMessage()]
+    assert len(lines) == 1, lines
+    assert "hook_deadline_source=none" in lines[0], lines
+    assert "enforced_s=inf" in lines[0], lines
+
+
+def test_readable_host_is_named_in_telemetry(monkeypatch, caplog):
+    """The counterpart: a host that DOES declare a deadline is named as such,
+    with the value it declared — so a narrowed window is attributable to the
+    host rather than to the plugin's prediction."""
+    import logging as _logging
+
+    _install_host_resolver(monkeypatch, PREDICTION_S / 2.0)
+    with caplog.at_level(_logging.WARNING, logger=tp.__name__):
+        assert tp.effective_host_hook_kill_s() == PREDICTION_S / 2.0
+
+    lines = [r.getMessage() for r in caplog.records
+             if "hook_deadline_source=" in r.getMessage()]
+    assert len(lines) == 1, lines
+    assert "hook_deadline_source=host" in lines[0], lines
+    assert "enforced_s=" in lines[0], lines
 
 
 def test_one_source_for_the_inner_budget():

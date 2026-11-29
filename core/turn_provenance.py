@@ -43,6 +43,7 @@ TOTALITY
 """
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
@@ -66,23 +67,33 @@ LANE_MAIN = "main"
 #: it; this row only renders it.
 from .delivery_decision import REASON_MAIN_COMPLIED as MAIN_COMPLIED
 
-#: The host plugin runner abandons an in-flight ``transform_llm_output``
-#: callback at ``plugins.hook_callback_timeout`` — 30 s for the shipped
-#: default ("timed out after 30s — skipping", live 2026-11-02 23:55:32Z, B3),
-#: raised to 60 s after m53-39 measured 6 of 37 renders paid for and discarded
-#: at 31.2-40.3 s (10,890-18,515 chars each).
-#: A render that settles at or after that wall time cannot reach the response
-#: surface: the host has already emitted the pre-hook body. Measured, not
-#: assumed — B3's render settled at 44.7 s and the wire carried the refusal.
+#: The plugin's predicted deadline: the widest render the seam may call
+#: delivered. Every use clamps it to the host's ENFORCED value
+#: (``effective_host_hook_kill_s``) when — and only when — the host declares
+#: one.
 #:
-#: This constant is the PREDICTION. Every use clamps it to the host's ENFORCED
-#: value (``effective_host_hook_kill_s``), so a deployment that never raised
-#: the config keeps the honest `render_not_delivered` instead of promoting it
-#: to a false `replaced` (the B3 inverse-delivery defect).
+#: MEASURED 2026-11-29 (live session 20261115_152117_8d6de5fc, researcher):
+#: this fleet is served by /opt/hermes (v0.20.0), whose
+#: ``PluginManager.invoke_hook`` (hermes_cli/plugins.py:1934) calls every
+#: callback INLINE inside try/except — no timeout, no thread, no deadline. A
+#: 4496-char render settled at elapsed_s=34.92 and RETURNED NORMALLY; it was
+#: then discarded and the user read main's 893-char refusal.
+#:
+#: So on THIS host there is no enforced kill to clamp against, and this
+#: prediction alone governs. A host that DOES bound callbacks (0.21.4
+#: declares ``plugins._resolve_hook_callback_timeout`` and bounds at
+#: plugins.py:1700-1711) is still believed — see
+#: ``effective_host_hook_kill_s`` — so a deployment that never raised the
+#: config cannot be told a replacement was delivered.
 HOST_HOOK_KILL_S = 60.0
 
-#: The host default when the config key is absent — what the seam must assume
-#: when it cannot read the runner's own budget.
+#: LEGACY. The assumed host default, formerly used as the enforced value when
+#: the runner's budget was unreadable. That fallback WAS the defect: it turned
+#: "this host declares no deadline" into "this host kills at 30 s", a number
+#: the host never had, which narrowed the window and discarded every render
+#: settling between 30 s and the prediction. An unreadable host is now
+#: UNBOUNDED (``math.inf``), never this value. Retained only so pre-existing
+#: importers keep resolving; it no longer narrows anything.
 HOST_HOOK_KILL_DEFAULT_S = 30.0
 
 #: Budgeted work inside the callback (sync consult + revision) must stop this
@@ -92,47 +103,114 @@ HOOK_WORK_MARGIN_S = 15.0
 HOOK_WORK_BUDGET_S = HOST_HOOK_KILL_S - HOOK_WORK_MARGIN_S
 
 _ENFORCED_KILL_CACHE: Optional[float] = None
+#: Where the memoised deadline came from: "host" (the runner's own resolver),
+#: "none" (this host declares no deadline) or "error" (the read raised).
+_ENFORCED_KILL_SOURCE: Optional[str] = None
+_KILL_SOURCE_LOGGED = False
+
+
+def _log_deadline_source_once(source: str, value: float) -> None:
+    """Say ONCE per process which deadline governs, and why.
+
+    The two cases used to be indistinguishable in telemetry — a host that
+    declared 30 s and a host that declared nothing both produced ``30.0`` —
+    which is how a phantom deadline survived undetected. One line per process
+    makes "the prediction governs because this host has no kill" a fact a
+    reader can find rather than infer. Never raises, never repeats.
+    """
+    global _KILL_SOURCE_LOGGED
+    if _KILL_SOURCE_LOGGED:
+        return
+    _KILL_SOURCE_LOGGED = True
+    try:
+        if source == "host":
+            message = ("hook_deadline_source=host resolver=%s enforced_s=%s "
+                       "prediction_s=%s")
+            args: tuple = ("hermes_cli.plugins."
+                           "_resolve_hook_callback_timeout", value,
+                           HOST_HOOK_KILL_S)
+        else:
+            message = ("hook_deadline_source=none reason=%s enforced_s=inf "
+                       "prediction_s=%s — this host declares no hook-callback "
+                       "deadline, so the prediction alone governs")
+            args = (source, HOST_HOOK_KILL_S)
+        logging.getLogger(__name__).warning(message, *args)
+    except Exception:  # noqa: BLE001 — telemetry never breaks delivery
+        pass
 
 
 def enforced_host_hook_kill_s(
-        default: float = HOST_HOOK_KILL_DEFAULT_S) -> float:
-    """The host's ACTUAL hook-callback kill, or ``default`` when unreadable.
+        default: float = math.inf) -> float:
+    """The host's ACTUAL hook-callback kill, or ``math.inf`` when unreadable.
 
-    Reads the runner's own resolver (``plugins.hook_callback_timeout``) rather
-    than trusting a copied literal, so the prediction follows the deployment.
-    The host treats ``<= 0`` as "no threaded kill" — reported here as
-    ``math.inf`` so the clamp cannot narrow an unbounded callback.
-    Never raises.
+    Reads the runner's own resolver (``plugins._resolve_hook_callback_timeout``)
+    rather than trusting a copied literal, so a prediction follows the
+    deployment.
+
+    AN UNREADABLE HOST IS UNBOUNDED, NOT A GUESS. There are exactly two ways
+    to be unreadable and neither is evidence of a 30 s deadline:
+
+      * the resolver symbol does not exist — measured on /opt/hermes (v0.20.0),
+        which is what serves this fleet: ``invoke_hook`` calls callbacks inline
+        with no timeout, no thread, no deadline. Its absence IS the finding;
+      * the read raises.
+
+    Returning a plausible number here (the old ``30.0`` fallback) invented a
+    deadline the host does not have, narrowed the window, and threw away a
+    paid 4496-char render at elapsed_s=34.92 (2026-11-29, researcher). An
+    infinite value makes the clamp in ``effective_host_hook_kill_s`` yield the
+    plugin's own prediction, which is the measured truth of this host.
+
+    A host that DOES bound callbacks is read and honoured exactly as before
+    (``<= 0`` stays ``math.inf``: the host's own "no threaded kill"). ``default``
+    is kept for callers that want a finite answer and is itself unbounded by
+    default so it can never re-introduce the phantom. Never raises.
     """
-    global _ENFORCED_KILL_CACHE
+    global _ENFORCED_KILL_CACHE, _ENFORCED_KILL_SOURCE
     if _ENFORCED_KILL_CACHE is not None:
         return _ENFORCED_KILL_CACHE
     try:
         from hermes_cli.plugins import _resolve_hook_callback_timeout
+    except Exception:  # noqa: BLE001 — a host without the symbol has no bound
+        _ENFORCED_KILL_CACHE = float(default)
+        _ENFORCED_KILL_SOURCE = "none"
+        _log_deadline_source_once("none", _ENFORCED_KILL_CACHE)
+        return _ENFORCED_KILL_CACHE
+    try:
         value = float(_resolve_hook_callback_timeout())
-    except Exception:  # noqa: BLE001 — a prediction never breaks delivery
-        return float(default)
+    except Exception:  # noqa: BLE001 — an unreadable clock is not a deadline
+        _ENFORCED_KILL_CACHE = float(default)
+        _ENFORCED_KILL_SOURCE = "error"
+        _log_deadline_source_once("error", _ENFORCED_KILL_CACHE)
+        return _ENFORCED_KILL_CACHE
     _ENFORCED_KILL_CACHE = math.inf if value <= 0 else value
+    _ENFORCED_KILL_SOURCE = "host"
+    _log_deadline_source_once("host", _ENFORCED_KILL_CACHE)
     return _ENFORCED_KILL_CACHE
 
 
 def effective_host_hook_kill_s() -> float:
     """The deadline the seam may CLAIM delivery against.
 
-    The TIGHTER of this plugin's prediction and the host's enforced kill: a
-    widened prediction can never outlive a narrower host deadline. Never
-    raises.
+    The TIGHTER of this plugin's prediction and the host's enforced kill — so
+    a widened prediction can never outlive a narrower host deadline, and a
+    host that really bounds its callbacks is still believed.
+
+    When the host declares NO deadline the enforced value is ``math.inf`` and
+    the clamp yields the prediction: there is nothing to outlive. Never raises.
     """
     try:
         return min(float(HOST_HOOK_KILL_S), enforced_host_hook_kill_s())
-    except Exception:  # noqa: BLE001
-        return float(HOST_HOOK_KILL_DEFAULT_S)
+    except Exception:  # noqa: BLE001 — a broken read leaves the prediction
+        return float(HOST_HOOK_KILL_S)
 
 
 def _reset_enforced_kill_cache_for_tests() -> None:
     """Drop the memoised host deadline (tests that move the config)."""
-    global _ENFORCED_KILL_CACHE
+    global _ENFORCED_KILL_CACHE, _ENFORCED_KILL_SOURCE, _KILL_SOURCE_LOGGED
     _ENFORCED_KILL_CACHE = None
+    _ENFORCED_KILL_SOURCE = None
+    _KILL_SOURCE_LOGGED = False
 
 # ---------------------------------------------------------------------------
 # M35-04 TOTALITY — a turn cannot leave the seam without a row.
@@ -168,12 +246,14 @@ SKIP_REASON_SUPERSEDED = "superseded_by_next_turn"
 #: past 45 s, none of them at a real end-of-turn. The same PRE->POST spans
 #: measured on the route logs (656 sessions) have p50 = 71 s; a 45 s deadline
 #: therefore closed the MEDIAN long turn before its delivery edge existed.
-#: 90 s (HOST_HOOK_KILL_S + 60 — the brief's "HOST_HOOK_KILL_S + 45 = 90"
-#: arithmetic assumed a 45 s kill; HOST_HOOK_KILL_S is 30) clears that median
-#: with 19 s of margin. Longer buys nothing: the tool-loop class — the ones
-#: that run for minutes — is covered by the re-arm heartbeat below, so only a
-#: single generation with no pass for 90 s is closed as lost, and that turn is
-#: not coming back.
+#: 90 s (HOST_HOOK_KILL_S + 60) clears that median with 19 s of margin.
+#: CORRECTION 2026-11-29: the old note here ("the brief's arithmetic assumed a
+#: 45 s kill; HOST_HOOK_KILL_S is 30") was wrong about this repo — the constant
+#: has been 60.0, so the derived value is 120 s. The margin argument is
+#: unchanged and only widens. Longer buys nothing: the tool-loop class — the
+#: ones that run for minutes — is covered by the re-arm heartbeat below, so
+#: only a single generation with no pass for 120 s is closed as lost, and that
+#: turn is not coming back.
 SKIP_DEADLINE_S = HOST_HOOK_KILL_S + 60.0
 _PENDING_MAX = 1024
 _SWEEP_INTERVAL_S = 1.0

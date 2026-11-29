@@ -66,9 +66,15 @@ LANE_MAIN = "main"
 from .delivery_decision import REASON_MAIN_COMPLIED as MAIN_COMPLIED
 
 #: MIRROR of core/turn_provenance.py (this file has no importers — kept in
-#: sync per m53-39). The host plugin runner abandons an in-flight
-#: transform_llm_output callback at ``plugins.hook_callback_timeout``: 30 s
-#: shipped default, raised to 60 s after 31.2-40.3 s renders were discarded.
+#: sync per m53-39).
+#:
+#: MEASURED 2026-11-29: this fleet is served by /opt/hermes (v0.20.0), whose
+#: ``PluginManager.invoke_hook`` (hermes_cli/plugins.py:1934) calls callbacks
+#: inline inside try/except — NO timeout, NO thread, NO deadline. So this
+#: value is the whole contract here, not a clamp target: a 4496-char render
+#: settled at elapsed_s=34.92, returned normally, and was discarded while the
+#: user read a 893-char refusal (session 20261115_152117_8d6de5fc). The old
+#: "30 s shipped default" comment described an assumed host, not this one.
 HOST_HOOK_KILL_S = 60.0
 
 # ---------------------------------------------------------------------------
@@ -105,12 +111,14 @@ SKIP_REASON_SUPERSEDED = "superseded_by_next_turn"
 #: past 45 s, none of them at a real end-of-turn. The same PRE->POST spans
 #: measured on the route logs (656 sessions) have p50 = 71 s; a 45 s deadline
 #: therefore closed the MEDIAN long turn before its delivery edge existed.
-#: 90 s (HOST_HOOK_KILL_S + 60 — the brief's "HOST_HOOK_KILL_S + 45 = 90"
-#: arithmetic assumed a 45 s kill; HOST_HOOK_KILL_S is 30) clears that median
-#: with 19 s of margin. Longer buys nothing: the tool-loop class — the ones
-#: that run for minutes — is covered by the re-arm heartbeat below, so only a
-#: single generation with no pass for 90 s is closed as lost, and that turn is
-#: not coming back.
+#: 90 s (HOST_HOOK_KILL_S + 60) clears that median with 19 s of margin.
+#: CORRECTION 2026-11-29: the old note here ("the brief's arithmetic assumed a
+#: 45 s kill; HOST_HOOK_KILL_S is 30") was wrong about this repo — the constant
+#: has been 60.0, so the derived value is 120 s. The margin argument is
+#: unchanged and only widens. Longer buys nothing: the tool-loop class — the
+#: ones that run for minutes — is covered by the re-arm heartbeat below, so
+#: only a single generation with no pass for 120 s is closed as lost, and that
+#: turn is not coming back.
 SKIP_DEADLINE_S = HOST_HOOK_KILL_S + 60.0
 _PENDING_MAX = 1024
 _SWEEP_INTERVAL_S = 1.0

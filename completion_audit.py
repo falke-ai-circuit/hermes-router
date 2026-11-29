@@ -55,15 +55,19 @@ from .lanes.registry import lane as _lane_from_registry
 _POST_AUDIT_LANE_ID = _lane_from_registry(_lane_builtins.LANE_HIGHER_POST).id
 
 # R20-D3 (rider 20): hard cap for the sync audit consult (and the pre-consume
-# decision/anchor waits) inside on_transform_llm_output. The host plugin
-# runner kills the hook callback at plugins.hook_callback_timeout (30s shipped
-# default, raised to 60s after m53-39 measured 31.2-40.3s renders discarded)
-# and then skips subsequent invocations ("skipped after previous timeout or
-# while still running") — a skip leaves a billed consult's parked banner
-# with NO consume edge (park-without-capture: live valmet D3 ledger rows
-# 148+149 billed, banner parked 06:03:37Z, zero consume events). The cap is
-# the SHARED work budget (deadline minus the consume/capture margin), so it
-# can never drift from the host contract it is protecting.
+# decision/anchor waits) inside on_transform_llm_output. The cap exists because
+# a slow callback can make the runner SKIP subsequent invocations ("skipped
+# after previous timeout or while still running") — a skip leaves a billed
+# consult's parked banner with NO consume edge (park-without-capture: live
+# valmet D3 ledger rows 148+149 billed, banner parked 06:03:37Z, zero consume
+# events).
+#
+# MEASURED 2026-11-29 (session 20261115_152117_8d6de5fc): on the host that
+# serves this fleet (/opt/hermes v0.20.0) the runner kills NOTHING — invoke_hook
+# calls the callback inline, no timeout and no thread — so "the runner kills at
+# 30 s" was false here, and a 34.92 s render returned normally. The cap is the
+# SHARED work budget (prediction minus the consume/capture margin), so it still
+# cannot drift from the contract it protects, on any host.
 HOOK_SYNC_CAP = HOOK_WORK_BUDGET_S
 
 logger = logging.getLogger(__name__)

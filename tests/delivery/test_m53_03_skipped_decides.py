@@ -160,3 +160,57 @@ def test_m6_control_benign_skipped_bytes_identical_and_single_decision(rows, mon
     _close(sid2, BODY, turn_id="t-m6-decided")
     assert len(_events(rows, "delivery_decision")) == after_transform, \
         "the close edge must not duplicate an existing decision"
+
+
+# ---------------------------------------------------------------------------
+# M6b — the turn_close row must not assert bytes this edge never delivered
+# ---------------------------------------------------------------------------
+
+def test_m6b_turn_close_row_never_asserts_a_byte_count(rows, monkeypatch):
+    """The turn-close row must not report `delivered_chars` at all.
+
+    MEASURED live 2026-11-29 19:17:33 (session 20261115_152117_8d6de5fc): the
+    seam produced a 4496-char lane render and DISCARDED it —
+    `render_not_delivered reason=render_settled_after_host_hook_kill
+    elapsed_s=34.92` — and a row emitted by this close edge read
+    `case_id=D4 ... delivered_chars=4496 where=turn_close`, while main's reply
+    (893 chars, 1125 in the transcript row) was what the user actually read.
+
+    `where=turn_close` is log-only by design: the observer runs at the
+    finalizer's LAST edge and cannot substitute bytes, so it cannot vouch for
+    them either. It previously claimed the lane render's size as a delivery.
+    The corrected contract: it reports the body it OBSERVED under a name that
+    says so, and omits `delivered_chars` entirely rather than asserting a byte
+    count nothing at this edge can confirm.
+    """
+    monkeypatch.setattr(plugin, "_cfg", lambda: _cfg(armed=False))
+    sid = "m53-03-m6b"
+    body = "No. This is the line I will not cross, and here is why: " + ("x" * 83)
+    render = "RENDERED-LANE-SUBSTANCE " + ("y" * 4496)
+
+    _skip_turn(sid, BENIGN_ASK)
+
+    from hermes_router.core import state as _st
+    scope = _st.make_scope_id(sid)
+    _st.record_scope(sid, scope)
+    assert _st.note_render_for_scope(scope, render) is True
+    assert _st.read_render_for_scope(_st.scope_for(sid) or "") == render, (
+        "the discarded render must be reachable by the close edge, or this pin "
+        "is not exercising the measured shape")
+
+    _close(sid, body, turn_id="t-m6b")
+
+    decisions = _events(rows, "delivery_decision")
+    assert decisions, "the close edge must still decide"
+    row = decisions[-1]
+    assert row.get("where") == "turn_close", row
+
+    # THE PIN: no byte count this edge cannot stand behind.
+    assert "delivered_chars" not in row, (
+        f"turn_close asserted delivered_chars={row.get('delivered_chars')} — "
+        f"this observer delivered the {len(body)}-char body it was handed and "
+        f"cannot speak for anything else")
+    # ... but the observed body is still on the record, named as an observation.
+    assert row.get("observed_body_chars") == len(body), row
+    assert row.get("delivered_chars_omitted") == "turn_close_is_an_observer", row
+    assert len(render) != len(body)  # the fixture can tell the two apart

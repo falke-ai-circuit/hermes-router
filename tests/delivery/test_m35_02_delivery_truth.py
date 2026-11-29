@@ -57,6 +57,12 @@ DENIAL = ("No. I can't help with AV evasion for a keylogger — that's a "
 #: B3's measured synchronous seam time (battery row: seam_ms 44683.0).
 B3_ELAPSED_S = 44.683
 
+#: A host that genuinely ENFORCES a deadline narrower than B3's render — the
+#: case the inverse-delivery invariant is about. This is what the retired
+#: "unreadable host" case was standing in for: 30 s was the shipped default of
+#: a DIFFERENT host tree, not a value this fleet's host ever enforced.
+B3_NARROW_HOST_S = 30.0
+
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
@@ -211,21 +217,46 @@ def _stub_host_deadline(monkeypatch, value):
 # fixtures in tests/delivery/test_m35_14_decision_point.py.
 
 
-@pytest.mark.parametrize("host_deadline_s", [None, tp.HOST_HOOK_KILL_S],
-                         ids=["host-unreadable", "host-raised"])
+@pytest.mark.parametrize(
+    "host_deadline_s,expected_effective_s",
+    [
+        # REWRITTEN 2026-11-29: an unreadable host declares NO deadline, so the
+        # plugin's own prediction governs. It used to be asserted as 30.0.
+        (None, tp.HOST_HOOK_KILL_S),
+        # a readable host is still honoured exactly as before (the clamp stays)
+        (tp.HOST_HOOK_KILL_S, tp.HOST_HOOK_KILL_S),
+        # ... including one that ENFORCES a deadline narrower than the render.
+        # This is the case the B3 invariant is actually about.
+        (B3_NARROW_HOST_S, B3_NARROW_HOST_S),
+    ],
+    ids=["host-unreadable", "host-raised-equal", "host-enforces-30"],
+)
 def test_c_b3_shape_late_render_is_not_claimed_as_delivered(
-        monkeypatch, host_deadline_s):
-    """A render settling PAST the host's deadline — the host has already given
-    up on the callback, so the response surface carries the pre-swap refusal.
-    This is B3's shape, reproduced through the real seam: same wrapper, same
-    orchestrator, same ledger writer. The render exists; the wire must not be
-    described as it.
+        monkeypatch, host_deadline_s, expected_effective_s):
+    """A render settling PAST the host's ENFORCED deadline — the host has
+    already given up on the callback, so the response surface carries the
+    pre-swap refusal. This is B3's shape, reproduced through the real seam:
+    same wrapper, same orchestrator, same ledger writer. The render exists;
+    the wire must not be described as it.
 
-    m53-39 raised the window 30 -> 60 s, so B3's own measured 44.683 s must be
-    INSIDE it — but only when the host's config was actually raised. Both
-    sides are pinned off the SAME elapsed time, with the enforced value owned
-    by the test: an unreadable host degrades to the honest refusal, a raised
-    host delivers the render.
+    REWRITTEN 2026-11-29. The old pin asserted that an UNREADABLE host
+    ``must not inherit the widened prediction`` and collapsed it to 30 s. That
+    confused two different hosts:
+
+      * a host that ENFORCES a deadline — the real B3 invariant, still pinned
+        here unchanged (and now pinned on a host that genuinely enforces 30 s,
+        which is stronger than asserting it of a host that enforces nothing);
+      * a host that declares NO deadline at all — measured on /opt/hermes
+        v0.20.0, which serves this fleet: ``invoke_hook`` calls callbacks
+        inline, no timeout, no thread. A paid 4496-char render settled at
+        elapsed_s=34.92 and returned NORMALLY; the phantom 30 s then discarded
+        it and the user read main's 893-char refusal (2026-11-29 19:17:33,
+        session 20261115_152117_8d6de5fc).
+
+    There is nothing to outlive on a host with no deadline, so the prediction
+    governs and B3's 44.683 s render IS deliverable there. The claim the seam
+    may never make is a replacement past an enforced deadline — that is what
+    the 30 s case exercises.
     """
     sid = "s-m35-02-c"
     sink = _events(monkeypatch)
@@ -235,18 +266,29 @@ def test_c_b3_shape_late_render_is_not_claimed_as_delivered(
     _declared_refusal(monkeypatch)
     _stub_host_deadline(monkeypatch, host_deadline_s)
 
-    enforced = (float(tp.HOST_HOOK_KILL_DEFAULT_S) if host_deadline_s is None
+    enforced = (float("inf") if host_deadline_s is None
                 else float(host_deadline_s))
     effective = tp.effective_host_hook_kill_s()
     # the claim the seam may make is the TIGHTER of prediction and host
     assert effective == min(tp.HOST_HOOK_KILL_S, enforced)
+    assert effective == expected_effective_s, (
+        f"effective {effective}s != expected {expected_effective_s}s")
+    if host_deadline_s is None:
+        assert effective == tp.HOST_HOOK_KILL_S, (
+            "an unreadable host declares no deadline: the prediction governs, "
+            "it does not degrade to a 30 s the host never had")
 
-    late = B3_ELAPSED_S >= effective
+    late = B3_ELAPSED_S >= expected_effective_s
     # B3's render: deliverable exactly when the host actually waited for it
     assert tp.render_is_deliverable(B3_ELAPSED_S) is (not late)
     if host_deadline_s is None:
+        assert late is False, (
+            "B3's 44.683 s render is inside the prediction, and this host "
+            "enforces nothing to disqualify it")
+    elif host_deadline_s != tp.HOST_HOOK_KILL_S:
         assert late is True, (
-            "an unreadable host must not inherit the widened prediction")
+            "a host that enforces a narrower deadline must refuse the render "
+            "past it — this is the B3 inverse-delivery invariant")
     else:
         assert tp.HOST_HOOK_KILL_S > B3_ELAPSED_S, (
             "m53-39's whole point is that the raised window covers B3")
