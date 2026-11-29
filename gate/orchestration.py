@@ -3802,12 +3802,33 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # refusal must not masquerade as a render; here the owner ruling
             # makes the render authoritative whatever its shape.
             _reject_render = None
-        rendered = _hub().router.call(
-            original_user_message,
-            system_prompt=_system_prompt,
-            session_id=session_id,
-            reject=_reject_render,
-        )
+        # TIER 2 (predicate_deferred only): one-turn-lag producer handoff.
+        # The acceptance scalar is per-session and cannot re-render turn N, so
+        # the only thing it can do is start turn N+1 one entry along the SAME
+        # ordered chain — the next producer, at zero extra render cost. In
+        # "off"/"predicate" this is a mode compare and nothing else.
+        _chain_offset = 0
+        try:
+            from . import render_chain as _rchain_off
+
+            if _rchain_off.mode() == _rchain_off.MODE_DEFERRED:
+                from .. import assimilation as _asm_off
+
+                if _rchain_off.deferred_skip_first(
+                        session_id, _asm_off.last_acceptance(session_id)):
+                    _chain_offset = 1
+                    _hub()._log_route(
+                        "POST", event_detail="post_chain_handoff",
+                        acceptance=_asm_off.last_acceptance(session_id),
+                        offset=_chain_offset, session_id=session_id)
+        except Exception:  # noqa: BLE001 — a broken token is no handoff
+            _chain_offset = 0
+        _call_kwargs = {"system_prompt": _system_prompt,
+                        "session_id": session_id,
+                        "reject": _reject_render}
+        if _chain_offset:
+            _call_kwargs["offset"] = _chain_offset
+        rendered = _hub().router.call(original_user_message, **_call_kwargs)
         # G: every entry refused -> the LANE wrote no render. The agent's own
         # body must ship; a lane refusal must never masquerade as one.
         try:
@@ -4022,6 +4043,131 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 rendered = _pw_rr.body
         except Exception:  # noqa: BLE001 — guard never breaks delivery
             _hub().logger.debug("phantom render guard error", exc_info=True)
+
+        # ------------------------------------------------------------------
+        # POST RENDER CHAIN — Tier 1 (this turn) + Tier 2 (one-turn lag).
+        #
+        # OFF BY DEFAULT. `post_chain_mode` is "off" unless an owner sets it,
+        # and in "off" this block calls `enabled()` once and leaves: no second
+        # render, no counter read, no mark touched, no ledger row, and the body
+        # below is the same object today's seam would have shipped.
+        #
+        # Position is deliberate. The body is graded HERE — after cap_render
+        # and after the phantom-write guard — so the predicate sees the text
+        # that would actually reach the user, not a pre-guard draft. The chain
+        # also runs BEFORE the assimilation mark (:4068): the one-shot mark
+        # must arm once, after the final body exists, or the ownership clause
+        # would point at a body that was replaced.
+        #
+        # NOT a `reject` callback: router.call(reject=) advances to the NEXT
+        # CHAIN ENTRY (a different model), it does not re-render the same
+        # producer, and the existing call site nulls it on the route-
+        # independent path. This is a second, explicit call — bounded to one.
+        # ------------------------------------------------------------------
+        _chain_exhausted = False
+        try:
+            from . import render_chain as _rchain
+
+            if _rchain.enabled():
+                _tid = 0
+                try:
+                    _tid = int(_hub().state.current_turn_id(session_id) or 0)
+                except Exception:  # noqa: BLE001 — no identity, fail closed
+                    _tid = 0
+                # The one retryable-5xx retry inside the call above already
+                # spent THIS turn's second render (router._model_attempt
+                # reports it on the chain report). Claim the shared slot so the
+                # chain cannot add a third.
+                try:
+                    if int((_rep or {}).get("retries_5xx") or 0) > 0:
+                        _rchain.take_slot_5xx(session_id, _tid)
+                except Exception:  # noqa: BLE001 — accounting never breaks delivery
+                    pass
+                _chain_ok, _chain_why = _rchain.may_chain(session_id, _tid)
+                _reason = None
+                if str(rendered or "").strip():
+                    try:
+                        _reason = _hub()._dispatcher_post.render_acceptance_failure(
+                            rendered, original_user_message)
+                    except Exception:  # noqa: BLE001 — no predicate, no chain
+                        _reason = None
+                if _reason is None:
+                    # An accepted body resets the session's chain history.
+                    _rchain.note_accepted(session_id)
+                elif not _chain_ok:
+                    # Refused by a BOUND (off / slot_taken / ceiling), never
+                    # silent: the row says which bound held the chain back.
+                    _hub()._log_route(
+                        "POST", event_detail="post_chain_suppressed",
+                        reason=_reason, bound=_chain_why, turn=_tid,
+                        session_id=session_id)
+                else:
+                    _cp = _rchain.plan(
+                        _reason, rendered, ask=original_user_message,
+                        producer=str((_rep or {}).get("entry") or ""))
+                    if _cp.get("chain") and str(_cp.get("prompt") or "").strip():
+                        _rchain.note_attempt(session_id, _tid)
+                        _hub()._log_route(
+                            "POST", event_detail="post_chain_render",
+                            reason=_reason, kind=_cp.get("kind"),
+                            first_chars=len(str(rendered or "")),
+                            producer=_cp.get("producer"),
+                            turn=_tid, session_id=session_id)
+                        try:
+                            # retry_5xx=False is the BOUND, not an optimisation:
+                            # the chain has already spent this turn's second
+                            # render slot, so its own call must not also retry a
+                            # 5xx and turn two renders into three.
+                            _second = _hub().router.call(
+                                str(_cp.get("prompt") or ""),
+                                system_prompt=_system_prompt,
+                                session_id=session_id,
+                                retry_5xx=False)
+                        except Exception:  # noqa: BLE001 — keep the first body
+                            _hub().logger.debug("post chain render error",
+                                                exc_info=True)
+                            _second = ""
+                        if str(_second or "").strip():
+                            # The adopted body is the one that ships, so it
+                            # carries the delivery cap too (canonical
+                            # invariant: persisted == delivered).
+                            _second = _hub().cap_render(
+                                _second, _hub().render_max_chars())
+                            try:
+                                _second_reason = (
+                                    _hub()._dispatcher_post
+                                    .render_acceptance_failure(
+                                        _second, original_user_message))
+                            except Exception:  # noqa: BLE001
+                                _second_reason = None
+                            rendered = _second
+                            if _second_reason is not None:
+                                # Every attempt disowned: ship the LAST render
+                                # (a different draw, not the first body), mark
+                                # it unaccepted, and name the fact.
+                                _chain_exhausted = True
+                                _hub()._log_route(
+                                    "POST", event_detail="post_chain_exhausted",
+                                    first_reason=_reason,
+                                    last_reason=_second_reason,
+                                    kind=_cp.get("kind"), turn=_tid,
+                                    delivered_chars=len(str(_second or "")),
+                                    session_id=session_id)
+                            else:
+                                _hub()._log_route(
+                                    "POST", event_detail="post_chain_accepted",
+                                    reason=_reason, kind=_cp.get("kind"),
+                                    delivered_chars=len(str(_second or "")),
+                                    turn=_tid, session_id=session_id)
+                        else:
+                            # The chain produced nothing: the first body stands,
+                            # named — never a silent empty delivery.
+                            _hub()._log_route(
+                                "POST", event_detail="post_chain_empty",
+                                reason=_reason, kind=_cp.get("kind"), turn=_tid,
+                                session_id=session_id)
+        except Exception:  # noqa: BLE001 — the chain never breaks delivery
+            _hub().logger.debug("post render chain error", exc_info=True)
 
         # A2 — OWN VOICE (spec §4, Goran 2026-10-28). The render becomes the
         # agent's OWN turn, so NO provenance footer rides it: the delivered

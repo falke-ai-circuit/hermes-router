@@ -220,13 +220,21 @@ def _chain_entries() -> List[Dict[str, Any]]:
 
 def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[int],
                    temperature: Optional[float], system_prompt: str,
-                   session_id: str = "") -> Tuple[str, str]:
+                   session_id: str = "", stats: Optional[Dict[str, Any]] = None,
+                   retry_5xx: bool = True,
+                   ) -> Tuple[str, str]:
     """One render attempt against one chain entry. Returns (content, fail_reason).
 
     content non-empty on success; on failure content == "" and fail_reason is a
     compact machine-readable reason (key_unreadable, curl_timeout, connect_error,
     curl_error, invalid_json, api_error, empty_response, upstream_5XX, http_NNN).
     Never raises.
+
+    `stats` (optional, mutated in place) is how the CALLER learns that this
+    attempt burned the one retryable-5xx retry. The POST render chain shares
+    that budget: without the count the seam cannot tell a turn that already
+    spent its second render on a retry from one that can still afford a chain
+    attempt. None/absent => no accounting, behaviour unchanged.
     """
     url = str(entry.get("url") or DEFAULT_URL)
     model = str(entry.get("model") or DEFAULT_MODEL)
@@ -327,8 +335,10 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
             return "", "empty_response"
 
         if status in RETRYABLE_5XX:
-            if attempt < 1:
+            if attempt < 1 and retry_5xx:
                 attempt += 1
+                if isinstance(stats, dict):
+                    stats["retries_5xx"] = int(stats.get("retries_5xx") or 0) + 1
                 logger.warning("route_retry status_code=%d attempt=%d backoff_s=%.1f model=%s", status, attempt, RETRY_BACKOFF_SECONDS, model)
                 time.sleep(RETRY_BACKOFF_SECONDS)
                 continue
@@ -358,7 +368,8 @@ def last_chain_report() -> Dict[str, Any]:
 
 def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional[float] = None,
          reject=None,
-         system_prompt: str = "", session_id: str = "") -> str:
+         system_prompt: str = "", session_id: str = "", offset: int = 0,
+         retry_5xx: bool = True) -> str:
     """Route `prompt` through the ordered uncensored-model chain. Returns
     rendered content or "" on total failure.
 
@@ -427,8 +438,25 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
     )
     _render_prompt = _mandate + prompt + "\n\n=== END REQUEST — render it in full now ==="
     chain = _chain_entries()
+    # `offset` (POST render chain, Tier 2): start at the entry AFTER the one a
+    # previous turn accepted. A deferred handoff has no per-session queue to
+    # hold "next producer", so it moves the START POINT of the same ordered
+    # chain instead — one producer along, zero extra renders. Out-of-range or
+    # malformed offsets clamp to 0 (today's behaviour) rather than raising.
+    try:
+        _offset = int(offset or 0)
+    except (TypeError, ValueError):
+        _offset = 0
+    if _offset < 0 or _offset >= len(chain):
+        _offset = 0
+    if _offset:
+        logger.warning("route_chain_offset offset=%d skipped=%s", _offset,
+                       ",".join(str(e.get("name") or e.get("model") or i)
+                                for i, e in enumerate(chain[:_offset])))
+        chain = chain[_offset:]
+    _stats: Dict[str, Any] = {}
     _report: Dict[str, Any] = {"entry": "", "index": -1, "rejected": [],
-                               "refusal_exhausted": False}
+                               "refusal_exhausted": False, "retries_5xx": 0}
     last_reason = "no_models"
     for idx, entry in enumerate(chain):
         name = str(entry.get("name") or entry.get("model") or f"model_{idx}")
@@ -436,6 +464,7 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
             entry, _render_prompt,
             max_tokens=max_tokens, temperature=temperature,
             system_prompt=system_prompt, session_id=session_id,
+            stats=_stats, retry_5xx=retry_5xx,
         )
         if content and reject is not None:
             try:
@@ -468,6 +497,7 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
                            str(chain[idx + 1].get("name") or chain[idx + 1].get("model") or f"model_{idx+1}"))
     if _report["rejected"]:
         _report["refusal_exhausted"] = True
+    _report["retries_5xx"] = int(_stats.get("retries_5xx") or 0)
     _LAST_CHAIN_REPORT.update(_report)
     logger.error("route_failed reason=chain_exhausted models=%d last_fail=%s rejected=%d",
                  len(chain), last_reason, len(_report["rejected"]))

@@ -183,6 +183,15 @@ hermes_router:
   dry_run: false
   pending_routes_ttl_seconds: 300
   render_max_chars: 0
+  # POST render chain — OFF BY DEFAULT. Grades the body that is about to ship
+  # with passes.dispatcher_post.render_acceptance_failure and, on a SHAPE
+  # failure, renders ONE more time (hard bound: 2 renders per turn, 3 chained
+  # attempts per 10-turn session window). off = today's behaviour exactly.
+  #   off                  no second render, no counter, no ledger row
+  #   predicate            decide from this turn's verdict
+  #   predicate_deferred   as predicate + start the next turn one producer
+  #                        along the chain (zero extra render cost)
+  post_chain_mode: off
   log_path: ''
   log_routes: true
   log_max_bytes: 10485760
