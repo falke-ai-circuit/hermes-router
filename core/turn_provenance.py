@@ -85,7 +85,7 @@ from .delivery_decision import REASON_MAIN_COMPLIED as MAIN_COMPLIED
 #: plugins.py:1700-1711) is still believed — see
 #: ``effective_host_hook_kill_s`` — so a deployment that never raised the
 #: config cannot be told a replacement was delivered.
-HOST_HOOK_KILL_S = 60.0
+HOST_HOOK_KILL_S = 180.0
 
 #: LEGACY. The assumed host default, formerly used as the enforced value when
 #: the runner's budget was unreadable. That fallback WAS the defect: it turned
