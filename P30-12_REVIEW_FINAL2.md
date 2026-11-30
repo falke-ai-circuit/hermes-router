@@ -11,6 +11,12 @@ verdict_sha_of_head: 1a46503d96483157454877aa80a41fcfd846f0fa
 (at every sample: before the review, after every probe, at close)
 **Base for the falsification worktrees:** e3d8c61
 **Evidence classes:** E1 = I ran it and read the output · E2 = re-derived myself · E3 = tool output I executed · E4 = inherited claim.
+**Evidence, re-runnable:** every probe named below is a file on disk, run against a copy
+(`go test -count=1 -v -run TestP3012 ./internal/server/` in `/opt/data/tmp/p3012/wt-copy`):
+`p3012_rename_probe_test.go` (stale declaration after rename), `p3012_rename2_probe_test.go`
+(the same, asserting the upstream's own node list), `p3012_probe_test.go`
+(`ReconnectAfterDrop` PASS, `TargetChangeRebuildsLink` FAIL), `p3012_order_probe_test.go` (axis 3, 3 orders).
+Mutant logs: `/opt/data/tmp/p3012/mut-f*.log`; summary `/opt/data/tmp/p3012/mutations.txt`.
 All damage under /opt/data/tmp/p3012/. `wt-p3001` never written to (porcelain 0 re-checked after every probe).
 
 ---
