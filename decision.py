@@ -4219,20 +4219,31 @@ def _lane_key(key_env_name: str, default_env: str) -> str:
 
     name = (str(key_env_name or "").strip()
             or str(default_env or "").strip())
-    if name:
-        v = str(_os.environ.get(name, "") or "").strip()
-        if v:
-            return v
-    # A local endpoint is served by a shim that carries the real credential.
-    ep = (str(_declared_cfg("typesafe_endpoint") or "").strip()
-          or str(DEFAULTS.get("typesafe_endpoint") or "").strip())
-    if ep and _is_local_endpoint(ep) and name:
-        # The shim accepts any bearer; the NAME being configured is the
-        # operator's statement that this lane is wired.
-        return "shim"
     if not name:
         return ""
-    # Last resort: the profile `.env` next to this install's config.
+    # Try the configured name, then the provider's default name. The default is
+    # a legitimate fallback: a shim carries the real credential and ignores the
+    # caller's bearer, so naming a shim-local var (e.g. SHIM_API_KEY) must not
+    # dead-end the lane when the profile already holds TYPESAFE_API_KEY.
+    names = [name]
+    dflt = str(default_env or "").strip()
+    if dflt and dflt != name:
+        names.append(dflt)
+    for nm in names:
+        v = str(_os.environ.get(nm, "") or "").strip()
+        if v:
+            return v
+    # Hermes does NOT export a profile's `.env` into the gateway process
+    # (measured: TYPESAFE_API_KEY and NOUS_API_KEY are absent from
+    # /proc/<gateway>/environ on shadow while VENICE_API_KEY is present), so a
+    # key the profile HAS is invisible to os.environ. Read the `.env` sitting
+    # beside this install's config — the same file Hermes itself loads.
+    #
+    # SHIM-AGNOSTIC BY DESIGN: this looks for the key its CONFIG names, no
+    # matter what the endpoint points at. The plugin must never branch on
+    # "am I behind a shim" — an earlier revision returned a literal "shim"
+    # bearer for localhost endpoints, which hardcoded a deployment topology
+    # into lane behaviour and would behave differently on OVH vs a virgin host.
     try:
         from .core import config_access as _ca
 
@@ -4243,32 +4254,23 @@ def _lane_key(key_env_name: str, default_env: str) -> str:
             if not path or not _os.path.isfile(path):
                 continue
             try:
+                found = {}
                 with open(path, encoding="utf-8", errors="ignore") as fh:
                     for line in fh:
                         line = line.strip()
                         if not line or line.startswith("#") or "=" not in line:
                             continue
                         k, _, val = line.partition("=")
-                        if k.strip() == name:
-                            got = val.strip().strip("'\"")
-                            if got:
-                                return got
+                        found[k.strip()] = val.strip().strip("'\"")
+                for nm in names:
+                    got = found.get(nm) or ""
+                    if got:
+                        return got
             except OSError:
                 continue
     except Exception:  # noqa: BLE001
         pass
     return ""
-
-
-def _is_local_endpoint(url: str) -> bool:
-    """True when ``url`` addresses this host — a shim, not a vendor API."""
-    try:
-        from urllib.parse import urlparse
-
-        host = (urlparse(str(url or "")).hostname or "").strip().lower()
-        return host in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
-    except Exception:  # noqa: BLE001
-        return False
 
 
 def _call_jev_host(envelope: Dict[str, Any], prompt: str,
