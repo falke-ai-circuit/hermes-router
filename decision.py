@@ -4104,6 +4104,24 @@ def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
             v = ""
         if v and str(DEFAULTS.get(key) or "") != v:
             return v
+    # M56 FIX: the merged cfg above only ever carries the `decision:` SUB-BLOCK,
+    # while core/schema.py declares jev_native_model / jev_model TOP-LEVEL under
+    # hermes_router. _cfg() therefore could never see them, so a profile that
+    # pinned its jev model was silently dispatched on the host model instead.
+    # Measured on shadow 2026-11-30: config named jev-latest at
+    # hermes_router.jev_native_model, _cfg() carried only
+    # {backend,enabled,frame,midturn,post,seam}, and decision_armed logged
+    # model=main. Read the DECLARED path — raw config, no DEFAULTS merge, so a
+    # value equal to the retired literal is still the operator's word.
+    try:
+        from .core import config_access as _ca
+
+        for key in ("jev_native_model", "jev_model"):
+            declared = str(_ca.get(key, "") or "").strip()
+            if declared:
+                return declared
+    except Exception:  # noqa: BLE001 — fail open to the host model
+        pass
     try:
         from .core import config_access
 
