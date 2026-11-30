@@ -152,7 +152,9 @@ def test_f_line_names_the_real_host_and_drops_the_cadence_field():
         assert "?" not in banner, "the host must be RESOLVED, never a literal '?': %s" % banner
         assert "every_call" not in banner, "xN implies cadence; the field is gone: %s" % banner
         assert "@ typesafe" in banner, banner
-        assert "jev" in banner and "jev-latest" not in banner, banner
+        # M56: the model cell carries the RESOLVED model (config or host), never
+        # the "jev-latest" alias — an alias is not a model id.
+        assert "jev-latest" not in banner, banner
         assert "impulse (decision) |" in banner, "fleet lane shape preserved: %s" % banner
 
 

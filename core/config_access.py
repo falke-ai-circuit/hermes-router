@@ -699,6 +699,167 @@ def telemetry_key(path: str) -> Any:
         return None
 
 
+# ---------------------------------------------------------------------------
+# M56 — config-authoritative resolution (require)
+# ---------------------------------------------------------------------------
+class ConfigRequiredMissing(Exception):
+    """A model/endpoint/key-name was REQUIRED and config did not supply one.
+
+    Carries the dotted `path` and a short operator `hint`, so a lane can name
+    exactly what to add instead of surfacing a bare None or an invented
+    literal. Callers convert this into their own lane-level reason
+    (`model_config_missing` / `endpoint_config_missing` /
+    `key_config_missing`) — see §4 of the M56 spec for the vocabulary.
+    """
+
+    def __init__(self, path: str, hint: str = "") -> None:
+        self.path = str(path)
+        self.hint = str(hint)
+        super().__init__("required config key missing: %s" % self.path)
+
+
+class ConfigInvalid(Exception):
+    """Load-time refusal: required keys are missing under strict_config.
+
+    Raised as ONE exception naming EVERY missing key (not the first), so an
+    operator fixes the config in one pass. The plugin refuses to register.
+    """
+
+    def __init__(self, missing, violations=None) -> None:
+        self.missing = tuple(missing or ())
+        # M56: `violations` is the COUNT from validate_config() (an int), not a
+        # list. `tuple(violations or ())` raised TypeError on every strict
+        # refusal, which the blanket `except Exception` in validate_config then
+        # swallowed — so `strict_config: true` was silently inert. Accept both
+        # shapes; never let constructing the refusal be what fails.
+        if isinstance(violations, int):
+            self.violations = violations
+        else:
+            try:
+                self.violations = tuple(violations or ())
+            except TypeError:
+                self.violations = 0
+        super().__init__(
+            "config invalid (strict_config): %d required key(s) missing: %s"
+            % (len(self.missing), ", ".join(self.missing) or "-"))
+
+
+def _hint_for(k: Any) -> str:
+    """Operator-facing hint for a required key. Never raises."""
+    try:
+        hint = "set %s in the hermes_router config section" % getattr(k, "path", "")
+        _sent = getattr(k, "allow_sentinel", frozenset())
+        if _sent:
+            hint += " (or the sentinel: %s)" % ", ".join(sorted(_sent))
+        return hint
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _resolve_derived(k: Any) -> Any:
+    """Resolve a `derive`-carrying key through its EXISTING derivation.
+
+    Returns _MISSING when the derivation is unknown or yields nothing. The
+    derivation is the same function the pre-M56 code called, so a silent
+    profile keeps byte-identical behaviour; nothing is cached back into config.
+    Never raises.
+    """
+    try:
+        name = str(getattr(k, "derive", "") or "")
+        if not name:
+            return _MISSING
+        if name == "host_provider_endpoint":
+            from . import provider_derivation
+
+            base = str(provider_derivation.host_provider_endpoint()[0] or "").strip()
+            return base if base else _MISSING
+        return _MISSING
+    except Exception:  # noqa: BLE001
+        return _MISSING
+
+
+def require(path: str) -> Any:
+    """The value at `path`, or ConfigRequiredMissing(path, hint).
+
+    Uses the SAME resolution path as get() — aliases, grouped spellings,
+    sentinels and derivations behave identically — but a value that is
+    absent/blank is an ERROR rather than a typed default. This is the seam
+    that makes config authoritative: no caller can silently substitute a
+    literal for a value the operator was supposed to supply.
+
+    A sentinel is a legitimately-present answer (`auto` names a procedure, not
+    a model) and is returned verbatim. Never returns None; never caches.
+    """
+    k = telemetry_key(path)
+    if k is None:
+        # Unknown path: get() would log config_key_unknown and hand back a
+        # default. A required read of an undeclared key is a bug, so it fails
+        # the same way — loudly, with the path named.
+        raise ConfigRequiredMissing(path, "key is not declared in core/schema.py")
+
+    value = get(path)
+    # A sentinel is simply one of the acceptable present values: `auto` names a
+    # procedure, so it is an ANSWER (returned verbatim), never absence. The
+    # check below is therefore "is it present", and sentinels get no special
+    # coercion on the way out.
+    if value is not None and str(value).strip():
+        return value
+    derived = _resolve_derived(k)
+    if derived is not _MISSING:
+        return derived
+    raise ConfigRequiredMissing(path, _hint_for(k))
+
+
+def required_paths() -> tuple:
+    """Every SCHEMA path declared required=True, in declaration order."""
+    try:
+        from . import schema
+
+        return tuple(k.path for k in schema.SCHEMA if getattr(k, "required", False))
+    except Exception:  # noqa: BLE001
+        return ()
+
+
+def missing_required() -> tuple:
+    """Every required path whose value is absent/blank. Never raises.
+
+    Used by load validation: `strict_config: true` turns a non-empty tuple
+    into one ConfigInvalid naming them all; `false` emits one
+    `config_key_missing` row per key with severity=error and load proceeds.
+    """
+    out = []
+    for p in required_paths():
+        try:
+            require(p)
+        except ConfigRequiredMissing:
+            out.append(p)
+        except Exception:  # noqa: BLE001 — an unexpected read failure is not silent
+            out.append(p)
+    return tuple(out)
+
+
+def enforce_strict_config() -> None:
+    """Raise ConfigInvalid when `strict_config: true` and required keys are gone.
+
+    Deliberately separate from validate_config() so the REGISTRATION decision
+    can call it OUTSIDE the isolate(..., on_fail="pass") wrapper: isolate is
+    there so a diagnostics pass never breaks registration, but this check IS
+    the registration decision — swallowing it would make strict_config a
+    logging preference instead of a refusal.
+
+    Never raises when strict_config is false. Returns None otherwise.
+    """
+    try:
+        strict = bool(get("strict_config", False))
+    except Exception:  # noqa: BLE001 — unreadable config is not "strict"
+        strict = False
+    if not strict:
+        return
+    missing = missing_required()
+    if missing:
+        raise ConfigInvalid(missing)
+
+
 def _type_name(value: Any) -> str:
     try:
         return type(value).__name__
@@ -729,7 +890,16 @@ def validate_config() -> int:
     validate the whole resolved section once at plugin load — one telemetry
     row per schema violation (missing key / type mismatch), so a drifted
     config surfaces as a log row at boot instead of a silent None mid-turn.
-    Returns the violation count. Never raises."""
+    Returns the violation count. Never raises.
+
+    M56 §3: this pass now HONOURS `strict_config`.
+      * true  -> collect every missing REQUIRED key and raise one ConfigInvalid
+                 naming them all (the plugin refuses to register). This is the
+                 SEV-1 path: a config that cannot name a model must not boot.
+      * false -> emit one `config_key_missing` row per required key with
+                 severity=error, count it as a violation, and LET LOAD PROCEED
+                 (legacy behaviour; required-ness ships dark).
+    """
     violations = 0
     try:
         from . import schema
@@ -776,7 +946,31 @@ def validate_config() -> int:
                     violations += 1
             except Exception:  # noqa: BLE001 — per-key isolation
                 violations += 1
+        # M56 §3 — required keys, gated by `strict_config`.
+        #   true  -> ONE ConfigInvalid naming every missing key (refuse to load)
+        #   false -> one severity=error row per key, counted, load proceeds
+        _missing = missing_required()
+        if _missing:
+            _strict = False
+            try:
+                _strict = bool(get("strict_config", False))
+            except Exception:  # noqa: BLE001 — a failed read is not "strict"
+                _strict = False
+            if _strict:
+                raise ConfigInvalid(_missing, violations=violations)
+            for _mp in _missing:
+                try:
+                    telemetry.log_route("config_key_missing", path=_mp,
+                                        severity="error",
+                                        at="load_validation_required")
+                except Exception:  # noqa: BLE001
+                    pass
+                violations += 1
         return violations
+    except ConfigInvalid:
+        # SEV-1: strict_config means the caller MUST see this. It is not a
+        # diagnostics row and must never be swallowed by the isolation below.
+        raise
     except Exception:  # noqa: BLE001
         return violations
 

@@ -116,8 +116,21 @@ def group_of_path(path):
 
 def test_full_default_fixture_validates_clean(monkeypatch, _clean_telemetry):
     """Grouped + v1 defaults together (the shape a migrated profile has): the
-    load-time validator reports zero violations."""
+    load-time validator reports zero violations.
+
+    M56 ITEM 5 → fix (a). This fixture is a VALID FULL DEFAULT by construction
+    (`_section_from_defaults` carries every declared key) and its whole premise
+    is "zero violations", so asserting failure rows here would invert what the
+    test is for. The two keys that became `required=True` (jev_model,
+    jev_native_model) are therefore supplied with the alias the literals used to
+    carry, `jev-latest` — config names them, code does not. (b) was rejected
+    because this is not a minimal fixture.
+    """
     section = _section_from_defaults()
+    # M56: required keys carry a blank schema default; a full default config
+    # must still NAME them. `jev-latest` is an ALIAS the shim maps role→env.
+    section["jev_model"] = "jev-latest"
+    section["jev_native_model"] = "jev-latest"
     _use_section(monkeypatch, section)
     assert config_access.validate_config() == 0
     events = [r[0] for r in _clean_telemetry]
@@ -125,10 +138,27 @@ def test_full_default_fixture_validates_clean(monkeypatch, _clean_telemetry):
 
 
 def test_nothing_removed_from_v1(monkeypatch):
-    assert len(schema._V1_KEYS) == 123, "the pre-M23 inventory must stay 123"
+    # M56: v1 GREW by exactly four keys (endpoint, model, strict_config,
+    # detection.fallback_model) — the config-authoritative declarations. The pin
+    # exists to catch accidental REMOVALS, so it moves with a NAMED delta rather
+    # than a bare number: a future removal cannot hide behind a count that
+    # happened to stay level.
+    _M56_ADDED_V1 = {
+        "endpoint",
+        "model",
+        "strict_config",
+        "detection.fallback_model",
+    }
+    assert len(schema._V1_KEYS) == 127, (
+        "the pre-M23 inventory is 123, +4 M56 keys = 127")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing
+    # the growth is accounted for, not merely tolerated
+    _v1_paths = {k.path for k in schema._V1_KEYS}
+    assert _M56_ADDED_V1 <= _v1_paths, (
+        "M56 keys missing from the v1 inventory: %s"
+        % sorted(_M56_ADDED_V1 - _v1_paths))
 
 
 # --- 2. old names resolve via alias ---------------------------------------

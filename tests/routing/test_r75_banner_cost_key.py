@@ -201,7 +201,14 @@ def test_aux_rate_is_the_real_rate_of_the_dispatched_model(monkeypatch):
 
 
 def test_reflex_still_prices_its_own_dispatched_model(monkeypatch):
+    """M56: the receipt prices the id _transport RECORDED, not a config default.
+
+    Before M56 the receipt fell back to the literal "jev-latest"; with config
+    authoritative it falls back to the model config/host actually names. So the
+    pin states the invariant directly: whatever was dispatched is what is priced.
+    """
     seen, _rows = _capture(monkeypatch)
+    rl._set_dispatched_model(PRICED)   # what _transport records before the call
     rl._receipt(SID, PARSED, _usage(2759, 102), "every_call")
     assert seen and seen[0] == PRICED, seen
 
@@ -266,6 +273,10 @@ def test_the_retired_default_model_helper_is_not_called_from_production():
 
 def test_priced_model_renders_nonzero_cost_and_no_asterisk(monkeypatch):
     monkeypatch.setattr(db, "debug_banner_enabled", lambda: True)
+    # M56: pin the DISPATCHED model (PRICED is the measured-rate id). Without a
+    # dispatch record the receipt now names the config/host model instead of the
+    # old "jev-latest" literal, so the rate below would be a different table row.
+    rl._set_dispatched_model(PRICED)
     banner = rl._receipt(SID, PARSED, _usage(2759, 102), "every_call")
     assert banner, "the reading must still banner"
     cell = _cost_cell(banner)

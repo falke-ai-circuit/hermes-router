@@ -2838,6 +2838,31 @@ def revise_with_verdict(session_id: str, ask: str, draft: str,
         return None
 
 
+def _require_revision_model(section_model: Any) -> str:
+    """M56: the revision model is CONFIG's to name — no shipped literal.
+
+    Order: the plugin section's `model` (what every deployed profile carries),
+    then the schema accessor's `require("model")`, then `model_config_missing`.
+    The old hard-coded fallback (`_REVISION_MODEL_FALLBACK`) is gone: it made a
+    missing model indistinguishable from a chosen one, and the M50-18 note
+    already said so in the log rather than fixing it.
+
+    Returns "" when nothing names a model. Never raises.
+    """
+    try:
+        v = str(section_model or "").strip()
+        if v:
+            return v
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .core import config_access as _ca
+
+        return str(_ca.require("model") or "").strip()
+    except Exception:  # noqa: BLE001 — ConfigRequiredMissing
+        return ""
+
+
 def _flash_revision_call(session_id: str, ask: str, draft: str,
                          verdict_note: str, socket_timeout: int = 20) -> Optional[str]:
     """Single flash-lane call for the revision pass. Strips audit artifacts
@@ -2854,7 +2879,7 @@ def _flash_revision_call(session_id: str, ask: str, draft: str,
         # headroom. The earlier "empty" was token starvation (thinking
         # burned the 4k budget → content=null), not a model problem —
         # fixed with budget, not by lobotomizing the pass.
-        model = str(sec.get("model") or "") or _REVISION_MODEL_FALLBACK
+        model = _require_revision_model(sec.get("model"))
         # m57-B: derive the base from the HOST's own provider when the plugin
         # section is silent — never a vendor literal, never loopback. The
         # explicit providers.nous.base_url override (all deployed profiles)
@@ -2895,6 +2920,22 @@ def _flash_revision_call(session_id: str, ask: str, draft: str,
                 _rev_anchor_reason = "no_anchor_primary"
         except Exception as _rev_exc:  # noqa: BLE001 — config read must never break the pass
             _rev_anchor_reason = "anchor_load_raised:%s" % type(_rev_exc).__name__
+        # M56: the model is now whatever CONFIG named — section, schema or the
+        # anchor chain that was just resolved. If all three are silent there is
+        # nothing to dispatch to: that is `model_config_missing`, NOT the old
+        # behaviour of running the hard-coded z-ai/glm-5.3 and logging that the
+        # substitution had happened. Checked AFTER the anchor read, because the
+        # anchor IS config and legitimately supplies the model.
+        if not str(model or "").strip():
+            try:
+                _log("completion_audit_model_fallback", model="",
+                     effort=_eff_override or "-", reason="model_config_missing",
+                     session_id=str(session_id or ""))
+            except Exception:  # noqa: BLE001 — telemetry never breaks the pass
+                pass
+            logger.info("completion_audit_revision_skipped "
+                        "reason=model_config_missing")
+            return None
         # M50-18: a model fallback must never be SILENT. The owner's ruling is that
         # this lane should not fall back at all (PRE and POST on the same model);
         # until that is decided, the least it can do is say so, so a divergence is
@@ -2902,8 +2943,13 @@ def _flash_revision_call(session_id: str, ask: str, draft: str,
         try:
             _rev_fb = _revision_fallback_reason(_rev_anchor_reason, model)
             if _rev_fb:
+                # §4 dual-emit: `unset_model_key` was the pre-M56 spelling of
+                # "config named no model". It rides alongside the new string for
+                # ONE release so existing log greps keep working, then retires.
                 _log("completion_audit_model_fallback", model=model,
                      effort=_eff_override or "-", reason=_rev_fb,
+                     alias_reason=("unset_model_key"
+                                   if _rev_fb == "model_config_missing" else ""),
                      session_id=str(session_id or ""))
         except Exception:  # noqa: BLE001 — telemetry never breaks the pass
             pass
@@ -3835,28 +3881,28 @@ def _latency_since(t0: Any, default: float = -1.0) -> float:
         return default
 
 
-_REVISION_MODEL_FALLBACK = "z-ai/glm-5.3"
+_REVISION_MODEL_FALLBACK = ""   # M56: RETIRED — config names the model now.
 
 
 def _revision_fallback_reason(anchor_reason: str, model: str) -> str:
-    """M50-18: when does the POST revision sit on the FALLBACK model?
+    """M56: why does the POST revision sit on an UNCONFIGURED model?
 
-    Owner ruling: this lane should not fall back at all — PRE and POST must be the
-    same model. Until that is decided, the divergence must never be SILENT: a log
-    line is the minimum, so it can be found later instead of inferred from
-    behaviour.
+    Owner ruling (§1): this lane should not fall back at all — PRE and POST must
+    be the same model. M56 finishes that: there is no shipped fallback model, so
+    the only remaining case is "config supplied nothing", which is now reported
+    as `model_config_missing` with `unset_model_key` DUAL-EMITTED alongside it
+    for one release (spec §4: the old string stays as an alias, then retires).
 
-    Returns "" when no fallback applies, else a short reason:
+    Returns "" when no fallback applies, else the reason:
       anchor_load_raised:<Exc>  the anchor chain read threw (swallowed by design)
       no_anchor_primary         the chain loaded but had no primary endpoint
-      unset_model_key           no anchor contribution and no configured model,
-                                so the hard-coded default survives
+      model_config_missing      no anchor contribution AND no configured model
     """
     try:
         if str(anchor_reason or "").strip():
             return str(anchor_reason)
-        if str(model or "") == _REVISION_MODEL_FALLBACK:
-            return "unset_model_key"
+        if not str(model or "").strip():
+            return "model_config_missing"
         return ""
     except Exception:  # noqa: BLE001
         return ""

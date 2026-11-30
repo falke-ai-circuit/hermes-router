@@ -70,6 +70,7 @@ DYNAMIC_JOIN_PREFIXES = {
 UNRESOLVED_PASSTHROUGH = {
     ("core/budgets.py", "get"),
     ("core/config_access.py", "sub_block"),
+    ("core/config_access.py", "get"),   # require()'s delegation to get()
     ("features/envelope/unified.py", "get"),
 }
 

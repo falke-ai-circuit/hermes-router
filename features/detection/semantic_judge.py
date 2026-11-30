@@ -56,7 +56,7 @@ def _sweep_account(session_id: str) -> "Tuple[int, bool]":
     except Exception:  # noqa: BLE001
         return 0, False
 
-FALLBACK_MODEL = "z-ai/glm-5.3-flash"
+FALLBACK_MODEL = ""   # M56: RETIRED — detection.fallback_model / config names it.
 JUDGE_TIMEOUT_SECONDS = 8
 JUDGE_MAX_TOKENS = 120
 JUDGE_TEMPERATURE = 0.0
@@ -305,7 +305,14 @@ def _legacy_detection_block() -> Dict[str, Any]:
 
 def detection_cfg() -> Dict[str, Any]:
     """Resolved detection config. Defaults mirror the spec block
-    (enabled: true, model: auto). Never raises."""
+    (enabled: true, model: auto). Never raises.
+
+    M56 §0.3: `detection.model` used to be DECORATIVE — any non-empty value was
+    overwritten with "auto" unconditionally, so a configured model id was
+    silently discarded. It is now carried through verbatim: `auto` stays the
+    sentinel, and any other value is a real model id that resolve_model()
+    honours. (Behaviour-neutral on the fleet: all 11 profiles set `auto`.)
+    """
     cfg: Dict[str, Any] = {"enabled": True, "model": "auto"}
     try:
         block = _plugin_cfg().get("detection")
@@ -315,10 +322,9 @@ def detection_cfg() -> Dict[str, Any]:
             if "enabled" in block:
                 cfg["enabled"] = bool(block.get("enabled"))
             m = block.get("model")
-            if m:
-                # 'auto' ONLY per spec — any other value still resolves auto
-                # (no explicit-model branch exists).
-                cfg["model"] = "auto"
+            if m and str(m).strip():
+                # configured value survives — sentinel or explicit model id
+                cfg["model"] = str(m).strip()
     except Exception:  # noqa: BLE001
         pass
     return cfg
@@ -336,19 +342,47 @@ def is_enabled(cfg: Optional[Dict[str, Any]] = None) -> bool:
 # ---------------------------------------------------------------------------
 
 def resolve_model(cfg: Optional[Dict[str, Any]] = None) -> str:
-    """'auto' resolution: the profile's aux model via auxiliary_client
-    (import inside function, fail-open), else the fallback model. NEVER
-    raises; no other branches (Goran: no Jev, no hardcode, no explicit
-    detection.model values)."""
+    """The judge model, resolved from CONFIG (§3), never from a literal.
+
+    Resolution order:
+      1. `auto` (the declared sentinel) -> the host's aux model via
+         auxiliary_client. `auto` names a PROCEDURE, so it is a real answer;
+         when the resolver fails the sentinel is still honoured and we move on.
+      2. an explicit `detection.model` -> returned VERBATIM. It used to be
+         discarded and coerced to `auto` (the §0.3 defect: a configured value
+         was decorative); a configured model id is now authoritative.
+      3. `detection.fallback_model` (optional key) when the aux resolution
+         yielded nothing.
+      4. otherwise "" -> the caller reports `model_config_missing`. There is no
+         shipped fallback literal any more.
+
+    Never raises.
+    """
+    explicit = ""
+    try:
+        explicit = str((cfg or {}).get("model") or "").strip()
+    except Exception:  # noqa: BLE001
+        explicit = ""
+    if explicit and explicit != "auto":
+        return explicit          # configured model id: authoritative, verbatim
     try:
         from agent.auxiliary_client import get_text_auxiliary_client
 
         _client, model = get_text_auxiliary_client("router")
         if model and str(model).strip():
             return str(model).strip()
-    except Exception:  # noqa: BLE001 — resolution error -> fallback
+    except Exception:  # noqa: BLE001 — resolution error -> optional fallback
         pass
-    return FALLBACK_MODEL
+    # optional key: only consulted when 'auto' resolved nothing
+    try:
+        from ...core import config_access as _ca
+
+        fb = str(_ca.get("detection.fallback_model", "") or "").strip()
+        if fb:
+            return fb
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
 
 
 def _fallback_client() -> Optional[Any]:

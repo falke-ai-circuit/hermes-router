@@ -211,6 +211,44 @@ def _dispatched_model() -> str:
         return ""
 
 
+def _jev_model(cfg: Dict[str, Any]) -> str:
+    """M56: the jev NATIVE model comes from CONFIG — never a shipped literal.
+
+    Resolution order:
+      1. the caller's merged section (tests and direct callers hand one in),
+      2. the ONE schema accessor via require("jev_native_model"),
+      3. the m59 owner ruling's host resolution (decision._jev_dispatch_model):
+         the model the HOST itself declares through Hermes core. That is still
+         config — it is what the agent runs on — so it is not the hardcode this
+         unit removes. Returning "" here instead would refuse every lane on a
+         profile that pins no jev model, which is all 11 of them.
+
+    The "jev-latest" fallback that used to sit at every call site is gone: it is
+    an ALIAS the shim maps role→env (§0.4). Never raises.
+    """
+    try:
+        v = str(cfg.get("jev_native_model") or "").strip()
+        if v:
+            return v
+    except Exception:  # noqa: BLE001 — cfg is caller-supplied
+        pass
+    try:
+        from .core import config_access as _ca
+
+        _r = str(_ca.require("jev_native_model") or "").strip()
+        if _r:
+            return _r
+    except Exception:  # noqa: BLE001 — ConfigRequiredMissing falls through
+        pass
+    # m59: resolve through the host's own declared model (config, not a literal).
+    try:
+        from . import decision as _dec
+
+        return str(_dec._jev_dispatch_model(cfg) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _transport(payload_obj: Dict[str, Any], cfg: Dict[str, Any]) -> Any:
     """Post to the decision substrate. Reuses the lane's own transport so config is one seam."""
     _set_dispatched_model("")  # never inherit the previous consult's model
@@ -225,8 +263,12 @@ def _transport(payload_obj: Dict[str, Any], cfg: Dict[str, Any]) -> Any:
         if not key:
             _rw._note(reason="no_key", key_env=key_env)
             return None
+        _jmodel = _jev_model(cfg)
+        if not _jmodel:
+            _rw._note(reason="model_config_missing")
+            return None
         body = dict(payload_obj)
-        body["model"] = str(cfg.get("jev_native_model") or body.get("model") or "jev-latest")
+        body["model"] = _jmodel
         # R76-P1-U2: recorded BEFORE the call — this is the id the banner prices.
         _set_dispatched_model(body["model"])
         return _dec._http_post_json(endpoint, {"Authorization": "Bearer %s" % key}, body,
@@ -374,7 +416,10 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
         _log_lane_request(session_id, build_lane_request(
             session_id, ask, state, cands, card=_card,
             trigger="midturn", anchor=_anchor, cfg=c), "midturn")
-        data = _transport(_dx.payload(state, cands, str(c.get("jev_native_model") or "jev-latest")), c)
+        _jmodel = _jev_model(c)
+        if not _jmodel:
+            return _held(session_id, "model_config_missing", "midturn")
+        data = _transport(_dx.payload(state, cands, _jmodel), c)
         if not isinstance(data, dict):
             return _held(session_id, "transport_error", "midturn")
         parsed = _dx.parse(data, cands)
@@ -1118,7 +1163,7 @@ def _park_summary(session_id: str, acc: Dict[str, Any], cfg: Dict[str, Any]) -> 
         cost = float(acc.get("cost") or 0.0)
         # R76-P1-U2: the model cell names the id that was dispatched (the same id
         # the money cell was priced from), so name and price cannot disagree.
-        model = _dispatched_model() or str(cfg.get("jev_native_model") or "jev-latest")
+        model = _dispatched_model() or _jev_model(cfg)
         first = int(acc.get("first_row") or 0)
         last = int(acc.get("last_row") or first)
         leads = int(acc.get("leads") or 0)
@@ -1207,7 +1252,7 @@ def _receipt(session_id: str, parsed: Dict[str, Any], data: Any, seam: str) -> s
         # make the banner price a model nobody called. The config expression is only
         # a last-resort label for receipts with no dispatch behind them (usage is 0
         # there, so the cost is moot).
-        price_model = _dispatched_model() or str(cfg.get("jev_native_model") or "jev-latest")
+        price_model = _dispatched_model() or _jev_model(cfg)
         cost = 0.0
         _price_meta: Dict[str, Any] = {}
         try:
@@ -1313,8 +1358,10 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         _log_lane_request(sid, build_lane_request(
             sid, ask, _state, cands, card=_card,
             trigger="pre", anchor=_ranchor, cfg=c), "pre", seam="every_call")
-        data = _transport(_dx.payload(_state, cands,
-                                      str(c.get("jev_native_model") or "jev-latest")), c)
+        _jmodel = _jev_model(c)
+        if not _jmodel:
+            return bool(_held(sid, "model_config_missing", "every_call"))
+        data = _transport(_dx.payload(_state, cands, _jmodel), c)
         if not isinstance(data, dict):
             return bool(_held(sid, "transport_error", "every_call"))
         parsed = _dx.parse(data, cands)

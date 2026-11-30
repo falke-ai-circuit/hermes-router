@@ -36,9 +36,29 @@ def _fake_run(body="", exit_code=0, stderr=""):
     return lambda *a, **kw: _Completed(stdout=body, returncode=exit_code, stderr=stderr)
 
 
+# M56: the explicit chain these unit tests render through. Before config was
+# authoritative this pair lived in router.DEFAULT_URL/DEFAULT_MODEL; it lives in
+# the TEST now, because a shipped literal that config could not override is
+# exactly what M56 removes. Same values, so the HTTP-mapping assertions below
+# still exercise the same request shape.
+_UNIT_CHAIN_CFG = {
+    "chain": [{
+        "url": "https://api.venice.ai/api/v1/chat/completions",
+        "model": "qwen-3-8-27b",
+    }]
+}
+
+
 @pytest.fixture(autouse=True)
 def _isolate_config(monkeypatch):
-    monkeypatch.setattr(router, "_load_router_config", lambda: {}, raising=False)
+    # M56: config is AUTHORITATIVE — there is no implicit venice fallback chain
+    # any more, so a unit test that wants a render must say which endpoint and
+    # model it renders through. This fixture supplies the contract every test in
+    # this file already assumed (hermes_router's shipped venice pair) instead of
+    # relying on deleted DEFAULT_URL/DEFAULT_MODEL literals. Tests that need a
+    # different shape override _load_router_config themselves, as before.
+    monkeypatch.setattr(router, "_load_router_config", lambda: _UNIT_CHAIN_CFG,
+                        raising=False)
     # key isolation: unit tests never touch real key files (P0-1 made default profile-derived)
     monkeypatch.setattr(router, "_read_key", lambda key_file, key_env="": "test-key", raising=False)
 

@@ -41,7 +41,16 @@ def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(render_inbox, "_inbox_path",
                         lambda: str(tmp_path / "renders.jsonl"))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        # M56: config is authoritative — the render chain must be
+                        # NAMED. These tests used to inherit a venice chain-of-one
+                        # from deleted router.DEFAULT_URL/DEFAULT_MODEL; the entry
+                        # is scaffold (the same one test_router_live pins), so the
+                        # banner still has a model/endpoint cell to render.
+                        lambda: {"debug_banner": 1,
+                                 "chain": [{
+                                     "url": "https://api.venice.ai/api/v1/chat/completions",
+                                     "model": "qwen-3-8-27b",
+                                 }]})
     # conftest._isolate_router_config pins debug_banner._banner_section to
     # {} — override it too so the L1 knob is ON for these tests (the L0
     # test disables the banner via debug_banner_enabled itself).

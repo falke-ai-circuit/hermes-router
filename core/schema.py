@@ -31,13 +31,34 @@ class Key:
     # real drift in the nested keys still warns. (Distinct from legacy_of,
     # which names what a NEW key replaces.)
     superseded_by: str = ""
+    # --- M56: config-authoritative resolution ------------------------------
+    # required: the plugin cannot name a model/endpoint without this key.
+    # Read through config_access.require(); under strict_config a missing
+    # required key is a load-time ConfigInvalid, otherwise it is a loud
+    # `*_config_missing` lane reason. Required-ness ships DARK: declared here,
+    # enforced only through require()/strict_config, so no profile changes
+    # behaviour merely by upgrading the plugin.
+    required: bool = False
+    # allow_sentinel: values that legitimately stand for a PROCEDURE rather
+    # than a model id. `auto` means "ask the host's aux resolver", which is a
+    # real answer, not a missing one — so it is present and valid, never
+    # coerced to a literal and never treated as absent.
+    allow_sentinel: frozenset = frozenset()
+    # derive: name of the existing derivation used when config is silent.
+    # Explicit config ALWAYS short-circuits it; the derived value is never
+    # written back into config (it stays a function of the host).
+    derive: str = ""
 
 
 def _k(path, type_, default, nullable=False, control_writable=True,
-       legacy_of="", superseded_by=""):  # noqa: ANN001
+       legacy_of="", superseded_by="", required=False,
+       allow_sentinel=(), derive=""):  # noqa: ANN001
     return Key(path=path, type=type_, default=default,
                nullable=nullable, control_writable=control_writable,
-               legacy_of=legacy_of, superseded_by=superseded_by)
+               legacy_of=legacy_of, superseded_by=superseded_by,
+               required=required,
+               allow_sentinel=frozenset(allow_sentinel or ()),
+               derive=derive)
 
 
 # Top-level scalars — defaults EXACTLY equal the literals the readers use.
@@ -61,6 +82,17 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("debug_banner", (bool, int), False),
     # --- chain (LANE-1 chain spec, list of endpoint dicts) ---
     _k("chain", list, [], nullable=True),
+    # --- M56 config-authoritative top-level declarations --------------------
+    # bare `endpoint` / `model`: the single-endpoint (legacy) chain shape the
+    # render lane reads. Declared here so the resolver has a typed path and a
+    # gate can prove neither is silently substituted when absent.
+    _k("endpoint", dict, {}, nullable=True),
+    _k("model", str, "", nullable=True),
+    # strictness switch, bare like every other top-level key (§0.1 — the
+    # schema has ZERO `router.`-prefixed keys; do not invent a prefix).
+    # false = legacy: missing required keys are loud lane reasons, load
+    # proceeds. true = refuse to register (one ConfigInvalid naming them all).
+    _k("strict_config", bool, False),
     # --- dispatcher_knobs / code-read finer knobs (top level) ---
     _k("persona_card_chars", int, 2500),
     _k("on_demand_routing", bool, False),
@@ -73,14 +105,27 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),
     _k("pov_mode", str, "auto"),
-    _k("jev_native_model", str, "", nullable=True),
+    # M56: config-authoritative. The jev native model is REQUIRED — the
+    # literal "jev-latest" that used to stand in for a silent config is gone
+    # (it is an ALIAS the shim maps role→env; resolving it in code is what
+    # §0.4 forbids). A profile that omits it now gets a named reason instead
+    # of a silently invented model id.
+    _k("jev_native_model", str, "", nullable=True, required=True),
     _k("stage1", bool, True),
     _k("rescan_dedupe", bool, True),
     _k("embedding_endpoint", str, "", nullable=True),
     _k("weights_path", str, "", nullable=True),
     _k("decision_mode", str, "", nullable=True),
     # --- decision-lane knobs (decision.py reads, top level) ---
-    _k("jev_model", str, ""),
+    # M56: jev_model is REQUIRED — §2 decision jev site. It used to default to
+    # the openrouter jev-router id, which made "nobody configured a decision
+    # model" indistinguishable from "the operator chose that model".
+    # required=True is safe fleet-wide because strict_config defaults to false:
+    # a missing key emits config_key_missing at load_validation_required and
+    # the load proceeds; only a host that OPTS IN with strict_config: true
+    # refuses. Measured 11/11 OVH profiles name no jev key, so the fleet
+    # config migration must land before any profile flips the gate.
+    _k("jev_model", str, "", required=True),
     _k("openrouter_endpoint", str, ""),
     _k("api_key_env", str, ""),
     _k("typesafe_endpoint", str, "", nullable=True),
@@ -115,7 +160,14 @@ _V1_KEYS: Tuple[Key, ...] = (
     # --- R22 two-tier detection (features/detection/semantic_judge) ---
     _k("detection", dict, {}),
     _k("detection.enabled", bool, True),
-    _k("detection.model", str, "auto"),
+    # M56 §3: `auto` names a PROCEDURE (ask the host's aux resolver), so it is
+    # declared as a SENTINEL — present and valid, returned verbatim, never
+    # coerced to a literal and never treated as absent. Any other configured
+    # value is a real model id and must be honoured (or refused loudly).
+    _k("detection.model", str, "auto", allow_sentinel=("auto",)),
+    # optional: only consulted when `auto` cannot resolve through the host.
+    # No default — a silent config gets model_config_missing, not an invented id.
+    _k("detection.fallback_model", str, "", nullable=True),
     # --- budgets (proposal §2.4 — config overlay for core/budgets.py) ---
     _k("budgets", dict, {}),
     # --- unified lane envelope (features/envelope/unified.py) ---
@@ -337,7 +389,12 @@ _GROUPED_KEYS: Tuple[Key, ...] = (
     # models_path, M24-03 key_env). A key_env value is an ENV VAR NAME, never a
     # credential — the accessor returns a name, the caller reads the env.
     _k("providers", dict, {}),
-    _k("providers.nous.base_url", str, "", legacy_of="base_url"),
+    # M56 §3: derive names the EXISTING derivation (anchor_chain's host-provider
+    # base resolution). An explicit value short-circuits it; a silent profile
+    # keeps exactly the URL it derived before this change. The derived value is
+    # never cached back into config — it stays a property of the host.
+    _k("providers.nous.base_url", str, "", legacy_of="base_url",
+       derive="host_provider_endpoint"),
     _k("providers.nous.chat_path", str, "/chat/completions"),
     _k("providers.nous.models_path", str, "/models"),
     _k("providers.nous.key_env", str, "NOUS_API_KEY"),

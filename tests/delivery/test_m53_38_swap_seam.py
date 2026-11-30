@@ -104,7 +104,15 @@ def seam(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1, "banner_in_body": True})
+                        # M56: config is authoritative — name the render chain.
+                        # These tests used to inherit the venice chain-of-one from
+                        # router.DEFAULT_URL/DEFAULT_MODEL, both deleted; without a
+                        # chain the banner has no endpoint cell to assert on.
+                        lambda: {"debug_banner": 1, "banner_in_body": True,
+                                 "chain": [{
+                                     "url": "https://api.venice.ai/api/v1/chat/completions",
+                                     "model": "qwen-3-8-27b",
+                                 }]})
     from hermes_router import debug_banner as _dbg
     monkeypatch.setattr(_dbg, "_banner_section",
                         lambda: {"debug_banner": 1, "banner_in_body": True})

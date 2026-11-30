@@ -206,6 +206,15 @@ hermes_router:
   render_method_spec: ""           # str | default "" | pre-M23 spelling of render.method_spec; grouped key wins
   persona_card_chars: 2500         # int | default 2500 | pre-M23 spelling of persona.card_chars; grouped key wins
   chain: []                        # list | default [] | pre-M23 spelling of render.chain (endpoint dicts); grouped key wins
+
+  # --- M56 config-authoritative declarations --------------------------------
+  # These are RESOLVER-CONDITIONAL: empty means "no provider choice asserted".
+  # An absent/blank value names a reason (`endpoint_config_missing` /
+  # `model_config_missing`) instead of borrowing a vendor literal, so the
+  # example deliberately ships them empty rather than inventing an endpoint.
+  endpoint: {}                     # dict|null | default {} | single-endpoint chain shape; EMPTY = name your own (aliases render.chain, which wins when set)
+  model: ""                        # str|null | default "" | model id used where no chain entry names one; EMPTY = config must name it
+  strict_config: false             # bool | default false | true = refuse to load when a required key (jev_model, jev_native_model) is missing; false = loud reason, load proceeds
   log_path: /tmp/hermes-router.log # str | default /tmp/hermes-router.log | pre-M23 spelling of paths.log_path; grouped key wins
   log_routes: true                 # bool | default true | pre-M23 spelling of paths.log_routes; grouped key wins
   log_max_bytes: 10485760          # int | default 10485760 | pre-M23 spelling of paths.log_max_bytes; grouped key wins
@@ -315,7 +324,8 @@ hermes_router:
 
   detection:                       # dict | default {} | two-tier detection block
     enabled: true                  # bool | default true | enable the semantic judge tier; unset = on
-    model: auto                    # str | default auto | model id for the semantic judge; unset = auto
+    model: auto                    # str | default auto | model id for the semantic judge; 'auto' is a SENTINEL (ask the host's resolver), any other value is a real model id
+    fallback_model: ""             # str|null | default "" | optional model id used only when 'auto' resolves nothing; EMPTY = no fallback, name it or fail open
 
   envelope:                        # dict | declared leaves only (no container key)
     chars_cap: 8000                # int | default 8000 | request envelope char budget; unset = 8000

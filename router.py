@@ -37,14 +37,15 @@ from . import render_inbox
 
 logger = logging.getLogger(__name__)
 
-# Config defaults (spec §4). All overridable via hermes_router.endpoint.
-DEFAULT_URL = "https://api.venice.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "qwen-3-8-27b"
-# Profile-neutral default (architect P0-1, 2026-09-02): no hardcoded profile literal.
-# Key resolution (m57-A): entry key_env → providers.venice.key_env env
-# → entry key_file → unset (fail-open pass-through). Env FIRST: a fresh host
-# must need NO .secrets file — the key arrives via the process environment.
+# M56 (config-authoritative): there is NO default endpoint and NO default model.
+# They used to be a venice URL + "qwen-3-8-27b" here, which meant a profile that
+# configured nothing still rendered — through a model nobody chose, at an endpoint
+# nobody named, and the omission was invisible. Config is now authoritative: an
+# absent chain names `endpoint_config_missing` / `model_config_missing` instead of
+# silently borrowing a vendor literal.
 DEFAULT_KEY_FILE = ""
+# Minimum max_tokens floor is a CAPABILITY bound (thinking models eat budget), not
+# an endpoint: it stays a constant by design.
 DEFAULT_MAX_TOKENS = 12000
 DEFAULT_TEMPERATURE = 0.95
 DEFAULT_TIMEOUT = 300
@@ -204,7 +205,14 @@ def _chain_entries() -> List[Dict[str, Any]]:
 
     Reads hermes_router.chain (list of {name?, url, model, key_file?,
     key_env?, extra_body?, timeout?, max_tokens?, temperature?}). Legacy single
-    hermes_router.endpoint still supported as chain-of-one. Never raises.
+    hermes_router.endpoint still supported as chain-of-one.
+
+    M56: a config that names NO chain and NO endpoint returns the EMPTY list.
+    It used to return a venice chain-of-one built from DEFAULT_URL/DEFAULT_MODEL,
+    which made "nothing configured" look identical to "configured and working" —
+    the render then went to a vendor nobody named. The caller now reports
+    `endpoint_config_missing` / `model_config_missing` (§4 vocabulary) instead.
+    Never raises.
     """
     cfg = _load_router_config()
     chain = cfg.get("chain")
@@ -215,7 +223,7 @@ def _chain_entries() -> List[Dict[str, Any]]:
     endpoint = cfg.get("endpoint")
     if isinstance(endpoint, dict):
         return [endpoint]
-    return [{"url": DEFAULT_URL, "model": DEFAULT_MODEL, "key_file": _default_key_file()}]
+    return []
 
 
 def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[int],
@@ -235,9 +243,24 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
     that budget: without the count the seam cannot tell a turn that already
     spent its second render on a retry from one that can still afford a chain
     attempt. None/absent => no accounting, behaviour unchanged.
+
+    M56: `url` and `model` are REQUIRED per entry. They used to gap-fill from
+    DEFAULT_URL/DEFAULT_MODEL, so a chain entry with a typo'd key silently
+    rendered through a different model than the operator wrote. A gap now names
+    the chain index in the fail_reason and the entry is skipped, never guessed at.
     """
-    url = str(entry.get("url") or DEFAULT_URL)
-    model = str(entry.get("model") or DEFAULT_MODEL)
+    url = str(entry.get("url") or "").strip()
+    model = str(entry.get("model") or "").strip()
+    if not url:
+        _idx = entry.get("_chain_index")
+        logger.error("route_failed reason=endpoint_config_missing chain_index=%s",
+                     _idx if _idx is not None else "?")
+        return "", "endpoint_config_missing"
+    if not model:
+        _idx = entry.get("_chain_index")
+        logger.error("route_failed reason=model_config_missing chain_index=%s",
+                     _idx if _idx is not None else "?")
+        return "", "model_config_missing"
     key_file = str(entry.get("key_file") or DEFAULT_KEY_FILE)
     effective_max_tokens = _as_int(
         max_tokens if max_tokens is not None else entry.get("max_tokens", DEFAULT_MAX_TOKENS),
@@ -438,6 +461,18 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
     )
     _render_prompt = _mandate + prompt + "\n\n=== END REQUEST — render it in full now ==="
     chain = _chain_entries()
+    # M56: an empty chain is a CONFIG fault, not "no models available". Name it
+    # with the §4 vocabulary and the operator-facing hint so the route log says
+    # what to add, instead of a generic no_models after a render that never
+    # could have happened.
+    if not chain:
+        _why = "endpoint_config_missing"
+        logger.error("route_failed reason=%s hint=set hermes_router.chain (or "
+                     "hermes_router.endpoint) in the profile config", _why)
+        _LAST_CHAIN_REPORT.update({"entry": "", "index": -1, "rejected": [],
+                                   "refusal_exhausted": False, "retries_5xx": 0,
+                                   "config_missing": _why})
+        return ""
     # `offset` (POST render chain, Tier 2): start at the entry AFTER the one a
     # previous turn accepted. A deferred handoff has no per-session queue to
     # hold "next producer", so it moves the START POINT of the same ordered
@@ -460,6 +495,10 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
     last_reason = "no_models"
     for idx, entry in enumerate(chain):
         name = str(entry.get("name") or entry.get("model") or f"model_{idx}")
+        # M56 §2: a gap in this entry must name WHICH entry it was. The index
+        # travels on the entry so _model_attempt (and its log line) can cite it
+        # without a signature change at every call site.
+        entry.setdefault("_chain_index", idx)
         content, fail_reason = _model_attempt(
             entry, _render_prompt,
             max_tokens=max_tokens, temperature=temperature,
@@ -556,10 +595,15 @@ def _record_usage(lane: str, entry: Dict[str, Any], data: Dict[str, Any],
             _seq = _sg.next_event_seq()
         except Exception:  # noqa: BLE001
             _seq = None
+        # M56: price the model the entry actually NAMES. _model_attempt refuses
+        # an entry without a model before any call, so reaching here means the
+        # value is present — no literal fallback, and the ledger key agrees with
+        # the payload that was sent.
+        _model = str(entry.get("model") or "").strip()
         usage_ledger.record_tokens(
-            lane, str(entry.get("model") or DEFAULT_MODEL), session_id,
+            lane, _model, session_id,
             it, ot,
-            usage_ledger.estimate_cost(str(entry.get("model") or DEFAULT_MODEL), it, ot),
+            usage_ledger.estimate_cost(_model, it, ot),
             detail, event_seq=_seq,
         )
     except Exception:  # noqa: BLE001 — observability must never break the route

@@ -38,7 +38,12 @@ def test_receipt_names_lane_trigger_model_tokens_cost_and_row(parked):
     assert sid == "sess-1"
     assert "impulse (decision)" in text          # lane label, same as the other lanes
     assert "every_call" not in text               # R74-A2: xN implies cadence; field dropped
-    assert "jev" in text.lower() and "?" not in text   # model + RESOLVED host, never "?"
+    # M56: the model cell names the RESOLVED model — config's or the host's —
+    # never the "jev-latest" alias literal (an alias is not a model id) and never
+    # a bare "?" for an unresolved host.
+    assert "jev-latest" not in text
+    _cell = text.split(" | ")[1] if " | " in text else ""
+    assert _cell and "?" not in _cell, "model cell must be resolved: %s" % text
     assert "@ typesafe" in text                   # the real provider, named like other lanes
     assert "1330/37 tok" in text                  # tokens (summed, compact cell)
     assert "$" in text                            # cost

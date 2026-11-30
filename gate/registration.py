@@ -1375,8 +1375,18 @@ def register(ctx) -> None:
             logger.warning(
                 "hermes-router: config load validation found %d schema violation(s)",
                 _viol)
+        # M56: `strict_config: true` is the OPERATOR's opt-in to a hard gate —
+        # required keys missing means the plugin refuses to register rather than
+        # running with a lane whose model nobody named. enforce_strict_config()
+        # returns None when the flag is false, so the fleet default path cannot
+        # raise here; it raises ConfigInvalid only when the operator asked.
+        _ca.enforce_strict_config()
 
-    _reg("register.config_validation", _reg_validate)
+    # on_fail="raise" so ConfigInvalid from enforce_strict_config actually
+    # propagates to the host and refuses the load. When strict_config is false
+    # enforce_strict_config() returns None without raising, so this changes
+    # nothing for the fleet — the default path cannot throw here.
+    _t.isolate("register.config_validation", _reg_validate, on_fail="raise")
     # P6 §2.7: seam liveness probe — register the fire counters (no extra
     # middleware; the on_* entries increment via seam_probe_fire).
     _reg("register.seam_probe", lambda: _t.seam_probe_register(ctx))

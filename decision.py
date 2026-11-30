@@ -82,6 +82,12 @@ DEFAULTS: Dict[str, Any] = {
     # (schema: https://api.typesafe.ai/openapi.json, verified live).
     "typesafe_endpoint": "https://api.typesafe.ai/v1/systemone",
     "typesafe_api_key_env": "TYPESAFE_API_KEY",
+    # M56: NO REQUEST PATH CONSUMES THIS. Every model dispatch site resolves
+    # through _require_lane_model / config_access.require, so a silent config
+    # names `model_config_missing` instead of falling back to this value. The
+    # row is kept because other code reads DEFAULTS for display/diagnostics;
+    # it is an alias the shim maps role→env, not a model id, and it must never
+    # be dispatched as one.
     "jev_native_model": "jev-latest",
     "api_key_env": "OPENROUTER_API_KEY",
     # M24-02: EMPTY by design — the URL is composed at call time from
@@ -3910,9 +3916,22 @@ def _systemone_native_payload(envelope: Dict[str, Any],
                str(s1.get("causal_context") or "")[:1200],
                ("\nSURROUNDING CONTEXT:\n%s" % sctx[:2000]) if sctx else "",
                ("\nTASK: %s" % _task[:200]) if _task else ""))
+        _payload_model = (_require_lane_model(cfg, "jev_native_model")
+                          or _jev_dispatch_model(cfg))
+        if not _payload_model:
+            # M56 ITEM 1: no configured model on this path = no envelope. The
+            # surrounding contract is fail-open `return {}`, so that shape is
+            # preserved — only the REASON is named now instead of the envelope
+            # declaring an invented model id from DEFAULTS.
+            try:
+                logger.warning("decision_native_payload_skipped "
+                               "reason=model_config_missing "
+                               "path=jev_native_model")
+            except Exception:  # noqa: BLE001 — telemetry never breaks the map
+                pass
+            return {}
         return {
-            "model": str(cfg.get("jev_native_model")
-                         or DEFAULTS["jev_native_model"]),
+            "model": _payload_model,
             "state": state,
             "questions": dict({
                 "choice": {
@@ -4040,6 +4059,28 @@ def _provider_key_env(provider: str, default: str) -> str:
         return default
 
 
+def _require_lane_model(cfg: Dict[str, Any], path: str) -> str:
+    """M56: a lane model is CONFIG's to name — never a pinned literal.
+
+    Checks the caller's merged cfg first (what tests and direct callers pass),
+    then the ONE schema accessor via require(path). Returns "" when config
+    names nothing so the caller can emit `model_config_missing` instead of
+    dispatching to an invented id. Never raises.
+    """
+    try:
+        v = str(cfg.get(path) or "").strip()
+        if v:
+            return v
+    except Exception:  # noqa: BLE001 — cfg is caller-supplied
+        pass
+    try:
+        from .core import config_access as _ca
+
+        return str(_ca.require(path) or "").strip()
+    except Exception:  # noqa: BLE001 — ConfigRequiredMissing et al
+        return ""
+
+
 def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
     """m59 (owner ruling): resolve the jev DECISION MODEL through the host.
 
@@ -4153,9 +4194,16 @@ def _call_jev(envelope: Dict[str, Any], prompt: str, cfg: Dict[str, Any],
     from .core import budgets as _budgets
     meta: Dict[str, Any] = {}
     try:
-        model = str(cfg.get("jev_model") or DEFAULTS["jev_model"])
         endpoint = str(cfg.get("openrouter_endpoint")
                        or _default_openrouter_endpoint())
+        model = _require_lane_model(cfg, "jev_model")
+        if not model:
+            # M56: no configured jev model = no dispatch. The pinned
+            # typesafe/jev-router literal that used to stand in here made "nobody
+            # configured this" look like "the operator chose that model".
+            return None, dict(meta, model="", endpoint=endpoint, no_call=True,
+                              latency_s=round(time.time() - t0, 2)), \
+                "model_config_missing"
         import os as _os
 
         key = _os.environ.get(str(cfg.get("api_key_env")
@@ -4309,8 +4357,17 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
             # onto the typesafe /v1/systemone schema, answers parsed back
             # into the shared verdict shape. Fail-open unchanged; fallback
             # chain: 5xx / network error -> openrouter jev path.
-            model = str(cfg.get("jev_native_model")
-                        or DEFAULTS["jev_native_model"])
+            model = _require_lane_model(cfg, "jev_native_model")
+            if not model:
+                # M56 ITEM 2: config named no model, so nothing may be
+                # dispatched. Fail-open shape preserved (None + no_call), with
+                # the reason named instead of a DEFAULTS model id. The
+                # adjacent typesafe_endpoint default is deliberately untouched
+                # (SEV-3: a config-wins default, not a model identity).
+                return None, dict(meta, model="", no_call=True,
+                                  latency_s=round(time.time() - t0, 2),
+                                  backend="jev_native"), \
+                    "model_config_missing"
             endpoint = str(cfg.get("typesafe_endpoint")
                            or DEFAULTS["typesafe_endpoint"])
             import os as _os

@@ -244,13 +244,30 @@ def test_b5_aux_resolution_error_falls_back():
         assert sj.resolve_model({"model": "auto"}) == sj.FALLBACK_MODEL
 
 
-def test_b5_no_explicit_model_branch_exists():
+def test_b5_configured_model_is_honoured_not_coerced_to_auto():
+    """M56 §0.3: `detection.model` used to be DECORATIVE.
+
+    This test used to assert the defect — that any configured value "still
+    resolves through 'auto'". That unconditional overwrite is what M56 removes:
+    a configured model id is authoritative and must be returned VERBATIM. The
+    aux resolver must not even be consulted for it.
+    """
+    import agent.auxiliary_client as _ac
+
+    def _must_not_be_called(task=""):
+        raise AssertionError("an explicit detection.model must not consult aux")
+
+    with mock.patch.object(_ac, "get_text_auxiliary_client", _must_not_be_called):
+        assert sj.resolve_model({"model": "jev-something"}) == "jev-something"
+
+
+def test_b5_auto_sentinel_resolves_through_aux():
+    """The sentinel is a PROCEDURE: `auto` asks the host's aux resolver."""
     import agent.auxiliary_client as _ac
 
     with mock.patch.object(_ac, "get_text_auxiliary_client",
                            lambda task="": (object(), "aux-model-9")):
-        # any configured value still resolves through 'auto'
-        assert sj.resolve_model({"model": "jev-something"}) == "aux-model-9"
+        assert sj.resolve_model({"model": "auto"}) == "aux-model-9"
 
 
 def test_b5_judge_uses_resolved_model():
