@@ -4134,6 +4134,135 @@ def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
     return ""
 
 
+def _lane_choice(cfg: Dict[str, Any], key: str) -> str:
+    """What the OPERATOR chose for ``key``, or "" when they chose nothing.
+
+    PURITY MATTERS: this reads the caller-supplied ``cfg`` FIRST, because that
+    is the contract every test and direct caller relies on — a caller that
+    passes ``{"typesafe_api_key_env": "M59_TK"}`` must be honoured even when no
+    config file is involved. The declared file value is consulted only as a
+    fallback, and only when it DIFFERS from the shipped default (a merged cfg
+    always carries DEFAULTS, so "equals the default" is not evidence that
+    anyone chose anything).
+
+    This is the fix for the defect class where `_cfg()`'s DEFAULTS merge made
+    an UNCONFIGURED profile and a configured one look identical: the lane
+    silently degraded to the aux host path, or dispatched the alias
+    "jev-latest" instead of the operator's role name.
+
+    Never raises; returns "" when nothing was chosen.
+    """
+    try:
+        v = str((cfg or {}).get(key) or "").strip()
+    except Exception:  # noqa: BLE001 — cfg is caller-supplied
+        v = ""
+    if v and v != str(DEFAULTS.get(key) or "").strip():
+        return v
+    declared = _declared_cfg(key)
+    if declared and declared != str(DEFAULTS.get(key) or "").strip():
+        return declared
+    return v
+
+
+def _declared_cfg(key: str) -> str:
+    """Read a TOP-LEVEL `hermes_router:` key straight from config.
+
+    M56 ROOT-CAUSE FIX. `_cfg()` merges only the `decision:` SUB-BLOCK over
+    DEFAULTS, so `cfg.get(<top-level key>)` silently returns the code literal
+    for every profile — the operator's value never reaches the lane. Measured
+    2026-11-30 on shadow with `typesafe_endpoint` and `typesafe_api_key_env`
+    both set under `hermes_router:`: the probe read back the DEFAULTS values
+    (`https://api.typesafe.ai/v1/systemone`, `TYPESAFE_API_KEY`), which is the
+    same defect class that hid `jev_native_model`.
+
+    This reader bypasses the merge and returns ONLY what config declares, so a
+    caller can tell "the operator named this" from "the literal default".
+    Returns "" when config is silent. Never raises.
+    """
+    try:
+        from .core import config_access as _ca
+
+        return str(_ca.get(key, "") or "").strip()
+    except Exception:  # noqa: BLE001 — a config read must never break a call
+        return ""
+
+
+def _lane_key(key_env_name: str, default_env: str) -> str:
+    """Resolve the bearer for a lane dispatch, SHIM-AWARE.
+
+    Two problems, one resolver:
+
+    1. A profile's `.env` is NOT exported into the gateway process (measured:
+       `TYPESAFE_API_KEY` and `NOUS_API_KEY` are both absent from
+       /proc/<gateway>/environ on shadow, while `VENICE_API_KEY` is present),
+       so `os.environ` alone can never see a key that Hermes keeps in `.env`.
+       Read the environment first, then the profile `.env` that sits beside
+       the config this plugin was loaded from.
+
+    2. A SHIM OWNS ITS OWN UPSTREAM CREDENTIAL and ignores caller auth. When
+       the configured endpoint is local, the caller only has to send a
+       non-empty bearer — demanding a real vendor key here is what made a
+       working shim look like a missing credential. Any non-empty configured
+       value therefore satisfies a local endpoint.
+
+    Never raises; returns "" when nothing can be resolved.
+    """
+    import os as _os
+
+    name = (str(key_env_name or "").strip()
+            or str(default_env or "").strip())
+    if name:
+        v = str(_os.environ.get(name, "") or "").strip()
+        if v:
+            return v
+    # A local endpoint is served by a shim that carries the real credential.
+    ep = (str(_declared_cfg("typesafe_endpoint") or "").strip()
+          or str(DEFAULTS.get("typesafe_endpoint") or "").strip())
+    if ep and _is_local_endpoint(ep) and name:
+        # The shim accepts any bearer; the NAME being configured is the
+        # operator's statement that this lane is wired.
+        return "shim"
+    if not name:
+        return ""
+    # Last resort: the profile `.env` next to this install's config.
+    try:
+        from .core import config_access as _ca
+
+        root = _os.path.dirname(_os.path.dirname(
+            str(_ca.config_path() or "")))
+        for cand in (root, _os.environ.get("HERMES_HOME") or ""):
+            path = _os.path.join(str(cand or ""), ".env")
+            if not path or not _os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8", errors="ignore") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, _, val = line.partition("=")
+                        if k.strip() == name:
+                            got = val.strip().strip("'\"")
+                            if got:
+                                return got
+            except OSError:
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+def _is_local_endpoint(url: str) -> bool:
+    """True when ``url`` addresses this host — a shim, not a vendor API."""
+    try:
+        from urllib.parse import urlparse
+
+        host = (urlparse(str(url or "")).hostname or "").strip().lower()
+        return host in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _call_jev_host(envelope: Dict[str, Any], prompt: str,
                    cfg: Dict[str, Any], timeout: float
                    ) -> Tuple[Optional[str], Dict[str, Any], str]:
@@ -4358,11 +4487,16 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
         # seam with zero plugin-side endpoint/key config.
         _model = _jev_dispatch_model(cfg)
         if backend in ("jev", "jev_native"):
+            # M56 ROOT-CAUSE: this test compared `cfg.get(...)` to DEFAULTS, but
+            # `_cfg()` merges DEFAULTS in, so an UNCONFIGURED profile and a
+            # profile that pinned the key env looked IDENTICAL and every
+            # jev_native profile silently degraded to the aux host path. Read
+            # what config DECLARES; the defaults are not evidence of a choice.
             _operator_wired = (
-                str(cfg.get("typesafe_api_key_env")
-                    or "") not in ("", DEFAULTS["typesafe_api_key_env"])
-                or str(cfg.get("api_key_env")
-                       or "") not in ("", DEFAULTS["api_key_env"]))
+                _lane_choice(cfg, "typesafe_api_key_env") not in (
+                    "", DEFAULTS["typesafe_api_key_env"])
+                or _lane_choice(cfg, "api_key_env") not in (
+                    "", DEFAULTS["api_key_env"]))
             if not _operator_wired:
                 content_h, meta_h, reason_h = _call_jev_host(
                     envelope, prompt, cfg, timeout)
@@ -4375,7 +4509,12 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
             # onto the typesafe /v1/systemone schema, answers parsed back
             # into the shared verdict shape. Fail-open unchanged; fallback
             # chain: 5xx / network error -> openrouter jev path.
-            model = _require_lane_model(cfg, "jev_native_model")
+            # M56 ROOT-CAUSE: `cfg` carries the DEFAULTS value, so this call
+            # always returned "jev-latest" — the alias, which the shim cannot
+            # route and which 404s at the Nous passthrough. Read the DECLARED
+            # value first so the operator's role name reaches the wire.
+            model = (_lane_choice(cfg, "jev_native_model")
+                     or _require_lane_model(cfg, "jev_native_model"))
             if not model:
                 # M56 ITEM 2: config named no model, so nothing may be
                 # dispatched. Fail-open shape preserved (None + no_call), with
@@ -4386,14 +4525,19 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
                                   latency_s=round(time.time() - t0, 2),
                                   backend="jev_native"), \
                     "model_config_missing"
-            endpoint = str(cfg.get("typesafe_endpoint")
-                           or DEFAULTS["typesafe_endpoint"])
-            import os as _os
-
-            key = _os.environ.get(
-                str(cfg.get("typesafe_api_key_env")
-                    or _provider_key_env(
-                        "typesafe", DEFAULTS["typesafe_api_key_env"])), "")
+            endpoint = (_declared_cfg("typesafe_endpoint")
+                        or str(DEFAULTS["typesafe_endpoint"]))
+            # M56 PORTABILITY: the caller must not demand a vendor credential
+            # when a SHIM owns it. _lane_key reads env -> shim -> profile .env,
+            # and treats a LOCAL endpoint as shim-served. The old read was
+            # os.environ only, which can never see a key Hermes keeps in the
+            # profile .env — so a correctly wired profile reported
+            # `no_call` and the lane silently never dispatched.
+            key = _lane_key(
+                _declared_cfg("typesafe_api_key_env")
+                or str(cfg.get("typesafe_api_key_env") or ""),
+                str(_provider_key_env(
+                    "typesafe", DEFAULTS["typesafe_api_key_env"])))
             if not key:
                 # M7b: no key -> no dispatch, no spend -> no SUPPRESSED banner.
                 return None, dict(meta, model=model, endpoint=endpoint,
