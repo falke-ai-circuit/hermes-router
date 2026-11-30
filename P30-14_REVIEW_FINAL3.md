@@ -226,13 +226,15 @@ was already past its first ownership read, so the predecessor took the `displace
 reached the guarded delete. The honest reading is "probe4 does not cover the window", which is the
 mutation that sent me to the hook-based cell. A cell that cannot fail is not a cell.
 
-**But the tree has no cell for it.** Reverted cleanup with the leg's own selection:
-`./internal/server -run TestP30` → **28 PASS 1 FAIL**, and the single failure is
-`TestP3013_RenameUnderLiveUplinkRedeclares` at **9/10 rounds** (`mut_rounds.log`: round1 exit=0,
-rounds 2–10 exit=1; base 10/10 exit=0). So the fix is covered only probabilistically, by a cell written
-for a different defect, whose own docstring does not mention the window. That is thin, not absent — but
-P30-13's close reports the re-check as verified by "4/10 fail, restored 10/10 pass" for a reason, and no
-cell in the tree states the invariant.
+**But the tree has no cell for it.** Reverted cleanup, full server package (`mut_cleanup_full.log`):
+**FAIL 311.869s, 12 names** = the known eleven **plus `TestP3013_RenameUnderLiveUplinkRedeclares`**
+(`diff f1.txt f3.txt` → one added line). Same revert on the leg's own selection
+(`./internal/server -run TestP30`) → **28 PASS 1 FAIL**, the single failure being `TestP3013` at
+**9/10 rounds** (`mut_rounds.log`: round1 exit=0, rounds 2–10 exit=1; base 10/10 exit=0). So the fix is
+covered only probabilistically, by a cell written for a different defect, whose own docstring does not
+mention the window — and that cell is flaky-shaped against the mutant (1 in 10 it does not bite). Thin,
+not absent: P30-13's close reports the re-check as verified by exactly this "4/10 fail, restored 10/10
+pass" arithmetic for that reason. No cell in the tree states the invariant.
 
 ### 6b. P22-02 ordering holds for the map, and NOT for the record (B2)
 
@@ -317,7 +319,7 @@ per mutant in `mutations.jsonl`. Every mutant: **BUILD_EXIT=0, VET_EXIT=0**, pri
 | `F7c_firstmatch` | `if matches > 1` → `if false` | `UndeclaredLinksOnATwoServerBoxDoNotFold` | 1 FAIL, 7 PASS inside P3011 |
 | `F7d_relay_serverid` | drop `ServerID: relayID` from the registration | `RealRelayDeclaresServerID` | 1 FAIL |
 | `F7d_target_guard` | guard back to target+token only, no retire | `RenameUnderLiveUplinkRedeclares` | 1 FAIL |
-| `cleanup_recheck` | unconditional `delete(s.relays, …)` | (no cell claims it) | 0 FAIL on the tree's selection; **3/3 FAIL** on `p3014_probe5`; 9/10 FAIL on `TestP3013_RenameUnderLiveUplinkRedeclares` |
+| `cleanup_recheck` | unconditional `delete(s.relays, …)` | (no cell claims it) | 0 FAIL on the tree's selection **as a set member under 1 round in 10**; full server package: 12 FAIL = known 11 + `TestP3013_RenameUnderLiveUplinkRedeclares` (311.869s); **3/3 FAIL** on `p3014_probe5`; 9/10 FAIL on `TestP3013` in isolation |
 
 Two coverage notes, both stated as coverage and not as defects:
 * `F7b_spelling` reddens **two** P3009 cells together — they share the predicate. Disjointness from
