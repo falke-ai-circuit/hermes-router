@@ -48,7 +48,7 @@ Probe cells (all against `/opt/data/tmp/p3014/probe`, head 63ad108):
 | `internal/server/p3014_probe_test.go` | `Axis1_TwoConsecutiveRenames`, `Axis2_RenameSeversALiveForwardedClient`, `Axis3_RenameToSameID`, `Axis4_GapBetweenRenameAndNextForward`, `P21_04_ReachableThroughRetirement` | the four axes |
 | `internal/server/p3014_probe2_test.go` | `Axis3b_SameIDRecreateWithNewToken`, `Axis2b_StrandedClient`, `CleanupSweep_SeveredNewerSession`, `CleanupSweep_RecordOrder` | token guard + third-fix sweep |
 | `internal/server/p3014_probe3_test.go` | `Axis2c_LiveClientTrafficIsDropped`, `RecordWrite_LandsAfterTheNewerUp` | recipient view + record write on a **copy** |
-| `internal/server/p3014_probe4_test.go` | `CleanupDelete_KeepsNewerSession` | **INCONCLUSIVE — recorded as such** (see §5) |
+| `internal/server/p3014_probe4_test.go` | `CleanupDelete_KeepsNewerSession` | **INCONCLUSIVE — recorded as such** (see §6a) |
 | `internal/server/p3014_probe5_test.go` | `CleanupRecheck_WindowIsClosed` | the deterministic window (the cell that bites) |
 | `internal/server/p3014_probe7_test.go` | `Axis2f_StrandedClientRecipientView` | upstream channel + row status + repair path |
 
@@ -319,7 +319,7 @@ per mutant in `mutations.jsonl`. Every mutant: **BUILD_EXIT=0, VET_EXIT=0**, pri
 | `F7c_firstmatch` | `if matches > 1` → `if false` | `UndeclaredLinksOnATwoServerBoxDoNotFold` | 1 FAIL, 7 PASS inside P3011 |
 | `F7d_relay_serverid` | drop `ServerID: relayID` from the registration | `RealRelayDeclaresServerID` | 1 FAIL |
 | `F7d_target_guard` | guard back to target+token only, no retire | `RenameUnderLiveUplinkRedeclares` | 1 FAIL |
-| `cleanup_recheck` | unconditional `delete(s.relays, …)` | (no cell claims it) | 0 FAIL on the tree's selection **as a set member under 1 round in 10**; full server package: 12 FAIL = known 11 + `TestP3013_RenameUnderLiveUplinkRedeclares` (311.869s); **3/3 FAIL** on `p3014_probe5`; 9/10 FAIL on `TestP3013` in isolation |
+| `cleanup_recheck` | unconditional `delete(s.relays, …)` | nearest owner `TestP3013_RenameUnderLiveUplinkRedeclares`; **no cell states the invariant** | 1 FAIL on that cell (8-mutant run reproduced), but it bites only **9/10** rounds, and `-run TestP30` as a set returned 28 PASS 1 FAIL once; full server package: 12 FAIL = known 11 + that name (311.869s); **3/3 FAIL** on `p3014_probe5` |
 
 Two coverage notes, both stated as coverage and not as defects:
 * `F7b_spelling` reddens **two** P3009 cells together — they share the predicate. Disjointness from
