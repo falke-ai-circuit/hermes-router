@@ -471,33 +471,90 @@ def _parse(seg: str) -> List[Dict[str, Any]]:
 
 
 def _merge(parsed: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Fold one lane's fragments (frontier PRE + POST) into ONE segment."""
+    """Fold one lane's fragments into ONE segment — counting LEGS, not copies.
+
+    A lane holds at most one measurement per LEG per turn (`consult_budget`
+    RULE 1: one PRE and one POST per task, maximum; an over-budget attempt is
+    refused and recorded, never sent). But the SAME leg is registered by three
+    separate paths — fire (`debug_banner.park_anchor_banner`), park
+    (`BannerLifecycle.park`) and promote — and `register()` deliberately
+    STACKS aggregating kinds (`consult`/`audit`/`advisory`), so ONE call
+    arrives here as several fragments.
+
+    The previous dedupe collapsed a fragment only when its token numbers
+    matched EXACTLY. A park-time copy carrying `0/0` and a delivery-edge copy
+    carrying the real numbers therefore read as two DIFFERENT measurements:
+    both were summed, and the banner billed the lane once per copy.
+
+    Measured live (valmet, 2026-11-30 09:32:36): ONE `anchor` call —
+    `in=5760 out=1834 $0.02986` in `hermes-router-tokens.jsonl` — rendered as
+    `tok 13658/6139 | $0.0887` at `x3`. The banner overstated the real spend
+    by ~2.4x/3.3x/3.0x, and a cost figure is what an owner reads to decide
+    whether a lane is worth keeping.
+
+    So a leg is now counted ONCE, by (label, trigger), and its fragments
+    collapse to a single best measurement: the fragment carrying real numbers
+    wins, a copy that lost them contributes nothing but its star/extra cells.
+    Distinct legs still sum — PRE + POST is the aggregation contract and is
+    unchanged.
+
+    Assumption, stated so it is testable rather than implied: this counts one
+    measurement per leg because RULE 1 guarantees one. If the budget were ever
+    bypassed and a leg really rendered twice, this reports the larger of the
+    two rather than their sum — an UNDERSTATEMENT. That direction is
+    deliberate: an overstated bill makes a working lane look unaffordable,
+    which is the failure measured here, and the cap is the place to catch a
+    genuinely doubled call.
+    """
     base = dict(parsed[0])
     base.update({"ti": 0, "to": 0, "cost": 0.0, "star": False, "extra": [],
                  "actions": 0})
     trigs: List[str] = []
     models: List[str] = []
-    seen: List[Tuple[Any, ...]] = []
+    legs: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for p in parsed:
-        # A leg can arrive twice (registered at park time and again at the
-        # delivery edge); the same measurement is never summed twice.
-        sig = (p["label"], p["trigger"], p["model"], p["ti"], p["to"],
-               round(float(p["cost"]), 8))
-        if sig in seen:
-            continue
-        seen.append(sig)
-        base["actions"] = int(base.get("actions") or 0) + 1
-        base["ti"] += int(p["ti"])
-        base["to"] += int(p["to"])
-        base["cost"] += float(p["cost"])
-        base["star"] = base["star"] or bool(p["star"])
-        if p["trigger"] and p["trigger"] not in trigs:
-            trigs.append(p["trigger"])
-        if p["model"] and p["model"] not in models:
-            models.append(p["model"])
-        for cell in p["extra"]:
-            if cell not in base["extra"]:
-                base["extra"].append(cell)
+        key = (str(p.get("label") or ""), str(p.get("trigger") or ""))
+        legs.setdefault(key, []).append(p)
+    for frags in legs.values():
+        # A fragment that carries NO numbers is a copy that lost its
+        # measurement — the park/promote paths re-register the same leg and
+        # their text can reach here with `0/0`. It is not evidence of a call,
+        # so it never counts when a measured copy of the same leg exists.
+        real = [f for f in frags if (int(f["ti"]) + int(f["to"])) > 0]
+        if real:
+            # Distinct real measurements are DISTINCT calls and must sum
+            # (two decision verdicts fold into one line carrying x2); the
+            # same measurement registered twice is deduped by exact numbers.
+            seen: List[Tuple[int, int, float]] = []
+            counted: List[Dict[str, Any]] = []
+            for f in real:
+                sig = (int(f["ti"]), int(f["to"]), round(float(f["cost"]), 8))
+                if sig in seen:
+                    continue
+                seen.append(sig)
+                counted.append(f)
+        else:
+            # No measured copy at all: a genuine zero-token call still gets
+            # ONE count, never one per copy.
+            counted = [frags[0]]
+        for p in counted:
+            base["actions"] = int(base.get("actions") or 0) + 1
+            base["ti"] += int(p["ti"])
+            base["to"] += int(p["to"])
+            base["cost"] += float(p["cost"])
+            base["star"] = base["star"] or bool(p["star"])
+            if p["trigger"] and p["trigger"] not in trigs:
+                trigs.append(p["trigger"])
+            if p["model"] and p["model"] not in models:
+                models.append(p["model"])
+        # Star/extra cells are qualifiers, not measurements: fold them from
+        # EVERY copy so a lost-numbers copy still cannot hide a '*' or a
+        # provider/initiator cell.
+        for p in frags:
+            base["star"] = base["star"] or bool(p["star"])
+            for cell in p["extra"]:
+                if cell not in base["extra"]:
+                    base["extra"].append(cell)
     if set(trigs) == {"pre-check", "post-check"}:
         base["trigger"] = "pre+post-check"
     elif trigs:

@@ -133,3 +133,51 @@ def test_identical_leg_registered_twice_is_not_double_summed(session):
     lines = _lines(tr.compose_line(session))
     assert len(lines) == 1, lines
     assert "1751/1022" in lines[0], lines[0]
+
+
+def test_copy_that_lost_its_numbers_never_inflates_the_lane(session):
+    """ONE call registered three times must render ONE call's figures.
+
+    Live specimen (valmet, 2026-11-30 09:32:36). The ledger
+    (`hermes-router-tokens.jsonl`) holds exactly ONE `anchor` call for that
+    turn: `in=5760 out=1834 $0.02986`. The delivered banner read
+
+      higher-self (frontier) | pre-check | ×3 | tok 13658/6139 | $0.0887
+
+    because the same leg is registered by three paths — fire
+    (`debug_banner.park_anchor_banner`), park (`BannerLifecycle.park`) and
+    promote — and `register()` deliberately STACKS aggregating kinds. The old
+    dedupe keyed on token numbers, so a park-time copy carrying `0/0` and the
+    measured copy carrying the real figures read as two different
+    measurements and BOTH were summed.
+
+    A cost figure is what the owner reads to decide whether a lane is worth
+    keeping, so a 3x overstatement is not cosmetic: it makes a working lane
+    look unaffordable.
+    """
+    lost_numbers = ("· router · higher-self (frontier) | pre-check | "
+                    "anthropic/claude-sonnet-5.5 @ 127.0.0.1:8680 | "
+                    "tok 0/0 | $0.0000")
+    real = ("· router · higher-self (frontier) | pre-check | "
+            "anthropic/claude-sonnet-5.5 @ 127.0.0.1:8680 | "
+            "tok 5760/1834 | $0.02986")
+    tr.register(session, "\n".join([real, lost_numbers, lost_numbers]),
+                kind="anchor")
+    lines = _lines(tr.compose_line(session))
+    assert len(lines) == 1, lines
+    # ONE call: no ×N, and the real figures — not 3x them.
+    assert "×" not in lines[0], lines[0]
+    assert "5760/1834" in lines[0], lines[0]
+    assert "13658" not in lines[0], lines[0]
+    assert "$0.0299" in lines[0], lines[0]
+
+
+def test_zero_token_leg_with_copies_still_counts_once(session):
+    """A genuine zero-token call counts ONE, never one per copy."""
+    zero = ("· router · higher-self (frontier) | pre-check | "
+            "anthropic/claude-sonnet-5.5 @ 127.0.0.1:8680 | "
+            "tok 0/0 | $0.0000")
+    tr.register(session, "\n".join([zero, zero, zero]), kind="anchor")
+    lines = _lines(tr.compose_line(session))
+    assert len(lines) == 1, lines
+    assert "×" not in lines[0], lines[0]
