@@ -3916,7 +3916,15 @@ def _systemone_native_payload(envelope: Dict[str, Any],
                str(s1.get("causal_context") or "")[:1200],
                ("\nSURROUNDING CONTEXT:\n%s" % sctx[:2000]) if sctx else "",
                ("\nTASK: %s" % _task[:200]) if _task else ""))
-        _payload_model = (_require_lane_model(cfg, "jev_native_model")
+        # M56 SHIM-PORTABILITY: the WIRE model is what the shim routes on, and
+        # the shim only recognises the ROLE NAME ("decision"). This read used
+        # the DEFAULTS-merged cfg, so it emitted "jev-latest" — an alias the
+        # shim cannot route, which falls through to the Nous passthrough at
+        # /v1/systemone and 404s (measured 2026-11-30: the lane armed with
+        # model=decision yet every dispatch died backend_http_404, because
+        # THIS line still put the alias on the wire).
+        _payload_model = (_lane_choice(cfg, "jev_native_model")
+                          or _require_lane_model(cfg, "jev_native_model")
                           or _jev_dispatch_model(cfg))
         if not _payload_model:
             # M56 ITEM 1: no configured model on this path = no envelope. The
