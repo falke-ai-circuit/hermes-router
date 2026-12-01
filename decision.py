@@ -4104,14 +4104,46 @@ def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
     resolves (core aux client -> core runtime-shaped client), so base+key
     pairing is core's job, never ours. Never raises; '' -> caller fails open.
     """
-    for key in ("jev_dispatch_model", "jev_native_model", "jev_model",
-                "model"):
+    # M56 FIX v2 (2026-12-01) — PRECEDENCE. Order is: explicit caller cfg ->
+    # DECLARED config -> generic `model` -> host model.
+    #
+    # Rung 1: explicit jev keys in the caller cfg (tests / direct callers).
+    # Only when they DIFFER from the shipped default: a merged cfg cannot
+    # otherwise prove the operator chose them (set-vs-unset destroyed by merge).
+    for key in ("jev_dispatch_model", "jev_native_model", "jev_model"):
         try:
             v = str(cfg.get(key) or "").strip()
         except Exception:  # noqa: BLE001 — cfg is caller-supplied
             v = ""
         if v and str(DEFAULTS.get(key) or "") != v:
             return v
+    # Rung 2: the DECLARED path — authoritative even when it EQUALS the shipped
+    # default. Measured on the virgin canary 2026-12-01: config declared
+    # jev_native_model=jev-latest, which is exactly the DEFAULTS value, so
+    # rung 1's guard skipped it and the generic `model` key then won —
+    # decision_armed logged the host model (upstage/solar-mini-4-5) while a
+    # fresh import resolved jev-latest. Set-vs-unset destroyed by merge: the
+    # guard's job is to detect UNSET, never to overrule declared config.
+    # `jev-latest` IS the universal id, so this rung is what makes the portable
+    # value survive on both venues.
+    # See also the M56 note below: _cfg() only carries the `decision:`
+    # sub-block while schema.py declares these TOP-LEVEL.
+    try:
+        from .core import config_access as _ca
+
+        for key in ("jev_native_model", "jev_model"):
+            declared = str(_ca.get(key, "") or "").strip()
+            if declared:
+                return declared
+    except Exception:  # noqa: BLE001 — fail open to the next rung
+        pass
+    # Rung 3: the generic `model` key (host-pinned model id).
+    try:
+        _generic = str(cfg.get("model") or "").strip()
+    except Exception:  # noqa: BLE001
+        _generic = ""
+    if _generic and str(DEFAULTS.get("model") or "") != _generic:
+        return _generic
     # M56 FIX: the merged cfg above only ever carries the `decision:` SUB-BLOCK,
     # while core/schema.py declares jev_native_model / jev_model TOP-LEVEL under
     # hermes_router. _cfg() therefore could never see them, so a profile that

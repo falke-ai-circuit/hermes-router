@@ -211,6 +211,13 @@ print(json.dumps({
     "declared_model": D._declared_cfg("jev_native_model"),
     "lane_model": D._lane_choice(cfg, "jev_native_model"),
     "dispatch_model": D._jev_dispatch_model(cfg),
+    # THE LIVE-GATEWAY SHAPE: in production the merged cfg ALSO carries a
+    # generic `model` key (the host model). A venue probe that only ever
+    # passes an empty `model` cannot see a precedence bug, which is exactly
+    # how the 2026-12-01 canary defect survived a green matrix. Resolve the
+    # same config with that key populated.
+    "dispatch_model_with_host": D._jev_dispatch_model(
+        dict(cfg, model=str(CA.agent_model() or ""))),
     "lane_key": D._lane_key(key_env, default_key_env),
     "backend": cfg.get("backend"),
     "payload": payload,
@@ -692,3 +699,56 @@ def test_live_shim_accepts_the_portable_model_id(matrix):
         "  direct        : 200 for the same payload (measured)\n"
         "  fix belongs in the shim's role table, not in the lane"
         % (res.get("model_on_wire"), res["code"], res["body"]))
+
+
+# ---------------------------------------------------------------------------
+# G — PRECEDENCE: the declared jev model must outrank the generic `model` key
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("venue", DECLARING_ROWS)
+def test_G_declared_model_outranks_the_generic_model_key(matrix, venue):
+    """A declared jev model survives even when cfg ALSO carries `model`.
+
+    THE DEFECT THIS PINS (measured on the virgin canary 2026-12-01):
+
+      the canary declared `jev_native_model: jev-latest`, which is byte-identical
+      to `DEFAULTS["jev_native_model"]`. The precedence loop skipped every jev
+      key whose value EQUALLED the default (its job was to detect "unset" in a
+      DEFAULTS-merged cfg), then fell through to the generic `model` key — which
+      in a live gateway carries the HOST model. So `decision_armed` logged
+      `model=upstage/solar-mini-4-5` while a fresh import of the same config
+      resolved `jev-latest`, and the lane dispatched on the host model on both
+      venues. A status-code probe cannot see this; only the resolved value can.
+
+    The venue probe passes an empty `model`, so `dispatch_model` alone stayed
+    green through the whole defect. `dispatch_model_with_host` is the field that
+    bites. Set-vs-unset destroyed by merge: the guard must detect UNSET, never
+    overrule a declared value.
+    """
+    row = matrix[venue]
+    assert row["dispatch_model_with_host"] == VENUES[venue]["model"], (
+        "venue %r resolved %r with the host model present in cfg, expected the "
+        "declared %r — the generic `model` key overruled the declared jev model"
+        % (venue, row["dispatch_model_with_host"], VENUES[venue]["model"]))
+    assert row["dispatch_model_with_host"] != HOST_MODEL, (
+        "venue %r fell back to the host model %r while the config declared %r"
+        % (venue, HOST_MODEL, VENUES[venue]["model"]))
+
+
+def test_G2_declared_value_equal_to_default_is_still_honoured(matrix):
+    """The universality value IS the shipped default — that must not disqualify it.
+
+    `jev-latest` is both `DEFAULTS["jev_native_model"]` and the portable model id
+    the vendor accepts directly. A precedence rule that treats "equals default"
+    as "not chosen" therefore discards precisely the value this whole feature
+    exists to make portable.
+    """
+    from hermes_router import decision as D
+
+    assert VENUES["direct"]["model"] == D.DEFAULTS["jev_native_model"], (
+        "fixture drift: the direct venue no longer declares the shipped default "
+        "(%r vs %r) — this pin is only meaningful while they are equal"
+        % (VENUES["direct"]["model"], D.DEFAULTS["jev_native_model"]))
+    row = matrix["direct"]
+    assert row["dispatch_model_with_host"] == D.DEFAULTS["jev_native_model"], (
+        "a declared value equal to the shipped default was discarded: got %r"
+        % (row["dispatch_model_with_host"],))
