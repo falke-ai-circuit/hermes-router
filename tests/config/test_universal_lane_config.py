@@ -752,3 +752,50 @@ def test_G2_declared_value_equal_to_default_is_still_honoured(matrix):
     assert row["dispatch_model_with_host"] == D.DEFAULTS["jev_native_model"], (
         "a declared value equal to the shipped default was discarded: got %r"
         % (row["dispatch_model_with_host"],))
+
+
+# ---------------------------------------------------------------------------
+# H — WIRING IS PRESENCE, NOT DIFFERENCE
+# ---------------------------------------------------------------------------
+def test_H_presence_not_difference():
+    """A declared VENDOR-DEFAULT key name must still wire `jev_native`.
+
+    THE DEFECT THIS PINS (measured on the virgin canary 2026-12-01):
+
+      For `backend: jev_native`, `_operator_wired` asked "does the declared key
+      env DIFFER from DEFAULTS" instead of "did the operator declare one".
+      `TYPESAFE_API_KEY` IS the shipped default name and the ONLY correct value
+      for the direct vendor, so a profile wiring the direct vendor was read as
+      UNWIRED, took the jev_host aux path, and 404'd
+      (`midturn_suppressed reason=backend_http_404`) because the host has no
+      model called `jev-latest`.
+
+      Net: the direct vendor was UNREACHABLE using its own default key name.
+      Only a shim — whose key env is named something else, e.g. SHIM_API_KEY —
+      could wire the lane. That is the opposite of portable.
+
+    SCOPED TO jev_native ON PURPOSE. `backend: jev` is the historical openrouter
+    adapter and its aux-path contract is pinned by
+    test_call_backend_legacy_key_env_contract_unchanged and the r19 pipeline pin;
+    a presence-only predicate applied to BOTH backends broke those three pins
+    (measured: 3 new reds). The two contracts are not interchangeable.
+    """
+    import inspect
+
+    from hermes_router import decision as D
+
+    src = inspect.getsource(D.call_backend)
+
+    # The native branch reads DECLARED presence, not difference.
+    assert '_declared_cfg("typesafe_api_key_env")' in src, (
+        "call_backend no longer reads the DECLARED key env for jev_native — "
+        "presence-based wiring was reverted to difference-based")
+
+    # And the legacy `jev` contract is preserved: it must NOT be presence-only.
+    assert 'if backend == "jev":' in src, (
+        "the jev / jev_native split is gone; the legacy openrouter aux-path "
+        "contract and the native vendor contract have been conflated again")
+
+    # The old difference-based expression must not be the native predicate.
+    assert ('_lane_choice(cfg, "typesafe_api_key_env") not in (' in src), (
+        "expected the difference-based form to survive ONLY in the legacy branch")

@@ -4534,11 +4534,68 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
             # profile that pinned the key env looked IDENTICAL and every
             # jev_native profile silently degraded to the aux host path. Read
             # what config DECLARES; the defaults are not evidence of a choice.
-            _operator_wired = (
-                _lane_choice(cfg, "typesafe_api_key_env") not in (
-                    "", DEFAULTS["typesafe_api_key_env"])
-                or _lane_choice(cfg, "api_key_env") not in (
-                    "", DEFAULTS["api_key_env"]))
+            #
+            # M56 FIX v2 (2026-12-01) — PRESENCE, not difference — but ONLY
+            # for `jev_native`. Two distinct contracts live behind this line and
+            # conflating them is what made the earlier patch too broad:
+            #
+            #   backend == "jev"        -> the HISTORICAL openrouter adapter.
+            #     D3's pins require the aux path (endpoint composed from
+            #     providers.openrouter.base_url, jev_model on the wire). An
+            #     operator-declared key env must NOT divert it to typesafe;
+            #     test_call_backend_legacy_key_env_contract_unchanged and the
+            #     r19 pipeline pin both encode that contract, and a presence-only
+            #     predicate broke all three of them (measured: 3 new reds).
+            #
+            #   backend == "jev_native" -> the D3 systemone/native adapter. Here
+            #     a declared key env means "dial the vendor endpoint myself".
+            #     The old predicate asked "does the declared value DIFFER from
+            #     DEFAULTS", which is a different question from "did the operator
+            #     declare it": `TYPESAFE_API_KEY` IS the shipped default name and
+            #     the ONLY correct value for the direct vendor, so the direct
+            #     vendor was read as UNWIRED, took the aux path and 404'd
+            #     (`midturn_suppressed reason=backend_http_404`) because the host
+            #     has no model called `jev-latest`. Net: the direct vendor was
+            #     UNREACHABLE using its own default key name, and only a shim
+            #     (key env named something else, e.g. SHIM_API_KEY) could wire
+            #     the lane — the opposite of portable.
+            #
+            # Set-vs-unset destroyed by merge, one layer above test_G's bug:
+            # same class, different key, different backend.
+            if backend == "jev":
+                # UNCHANGED legacy contract — both keys, difference-based, exactly
+                # as before this fix. The r19 pins pass `api_key_env` in the
+                # caller cfg and require the openrouter adapter to run (endpoint
+                # composed from providers.openrouter.base_url, and the
+                # missing-key fail-open reason). Narrowing this to the typesafe
+                # key alone diverted them to the aux path and reddened both.
+                _operator_wired = (
+                    _lane_choice(cfg, "typesafe_api_key_env") not in (
+                        "", DEFAULTS["typesafe_api_key_env"])
+                    or _lane_choice(cfg, "api_key_env") not in (
+                        "", DEFAULTS["api_key_env"]))
+            else:
+                # `api_key_env` is deliberately NOT consulted for jev_native: it
+                # belongs to the openrouter/aux adapter, and reading it from the
+                # file would step over callers that pass it to select aux. The
+                # native wiring question is only ever "did the operator declare
+                # PRESENCE answers it, not difference, because TYPESAFE_API_KEY
+                # is both the shipped default name and the only correct value
+                # for the direct vendor. NOTE the two arms are NOT the same
+                # question and `_lane_choice` may not be used here: it falls back
+                # to the merged DEFAULTS value, which is always truthy and would
+                # wire EVERY jev_native profile to typesafe — including the
+                # virgin-host shape that must ride the aux seam (measured:
+                # test_call_backend_routes_host_shape_to_aux_seam).
+                #   arm 1: config declares a typesafe key env (presence)
+                #   arm 2: the CALLER supplied one that differs from the default
+                #          (the direct-caller/test contract, e.g. M59_TK)
+                _caller_keyenv = str(
+                    (cfg or {}).get("typesafe_api_key_env") or "").strip()
+                _operator_wired = bool(
+                    _declared_cfg("typesafe_api_key_env")
+                    or (_caller_keyenv
+                        and _caller_keyenv != DEFAULTS["typesafe_api_key_env"]))
             if not _operator_wired:
                 content_h, meta_h, reason_h = _call_jev_host(
                     envelope, prompt, cfg, timeout)
