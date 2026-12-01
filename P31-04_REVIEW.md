@@ -425,7 +425,7 @@ claim · E5 = document assertion I did not verify.
 | 11 | F6: two different server ids coexist | `uplink.go:133` vs `servers.go:378` | E1 |
 | 12 | `peer_hello.id` is a persisted peer key | `servers.go:202-215`; `relay_identity.go` bind | E1 |
 | 13 | Registration parse is the agent's first frame, not `relay_register` | `relay_ws.go:245-249` (relay_register) vs `:478` (agent) | E1 |
-| 14 | `crypto/hkdf` + `crypto/ecdh` build and agree at `go 1.22` | my probe: `ok agree=true shared=32`, exit 0 | E3 |
+| 14 | `crypto/hkdf` + `crypto/ecdh` build and agree at `go 1.22`, **but `go vet` refuses at that directive** | 4-cell cold-cache matrix: build 0 · run `agree=true shared=32` · **vet FAIL `hkdf.Key requires go1.24 or later (module is go1.22)`** · vet clean at `go 1.24` | E3 |
 | 15 | Tree builds and vets clean at HEAD | `go build ./...` 0; `go vet ./internal/server` 0 | E3 |
 | 16 | P31-02's 12/12 spike checks reproduce | `bash verify_p31_02.sh` → ALL AD-HOC CHECKS PASSED | E3 |
 | 17 | §6.2's route has no specified producer | P31-03 §4 line 142 vs §6.2; tree: `relay.go:787-796` | E2 |
