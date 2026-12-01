@@ -272,9 +272,19 @@ moment the fleet is mid-cutover. Fix: specify the detection and the timeout in �
    failures) instead of trusting its reported 12/12.
 2. **K29/D22 was the one claim the whole no-dependency argument rests on, and no surviving artefact
    proves it.** P31-03 cites a `/tmp/hkdfprobe`; P31-02's spike `go.mod` says `go 1.25`, so neither proves
-   `crypto/hkdf` works under this repo's `go 1.22` directive. *Addressed:* built and ran my own probe at
-   `go 1.22` on the 1.25 toolchain — `ok agree=true shared=32 key=e6c760ad`, exit 0
-   (`/opt/data/tmp/probe123/P31/rv_hkdf`). K29 holds; no `go.mod` bump needed.
+   `crypto/hkdf` works under this repo's `go 1.22` directive. *Addressed, and the claim is **half false**.*
+   My probe at `go 1.22` on the 1.25 toolchain (`/opt/data/tmp/probe123/P31/rv_hkdf`):
+   `go build` → exit 0 cold, `go run` → `ok agree=true shared=32` (X25519 both sides agree, 32B secret,
+   HKDF key derived) — so **the code compiles and runs**, which is what K29 literally asserts. But
+   **`go vet` at `go 1.22` fails, cold and reproducibly**: `./main.go:29:19: hkdf.Key requires go1.24 or
+   later (module is go1.22)`, and the same probe vets clean at `go 1.24`. D22's "no `go.mod` bump needed"
+   is therefore wrong for any build that gates on vet — and this set's own harness does:
+   `verify_p31_02.sh:26` runs `go vet`. Bumping the directive to `go 1.24` is the honest fix; asserting
+   "no bump" and then running vet is a gate that fails on the first CI run. **Correction to my own
+   earlier claim in this review: I first recorded "K29 holds; no bump needed" from `go run` alone. That
+   was a warm-path result that vet contradicts — the corrected position is above.**
+   Residual: `go build` passing at 1.22 while `go vet` refuses at 1.22 is itself unexplained by me; a
+   coder must reconcile those two gates before relying on either.
 3. **Citation drift.** I am reviewing three documents that cite a worktree which another lane is actively
    editing; a review that reads the working tree would certify line numbers that do not exist at `198fd0b`.
    *Addressed:* all citations re-read from `git show HEAD:` in a detached clean worktree.
