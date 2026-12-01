@@ -1,0 +1,13 @@
+probe:    /opt/data/tmp/probe123/P31/rv_hkdf/main.go
+directive under test: go 1.22
+
+A PASS  go1.22 build exit 0
+        ok agree=true shared=32 key=5b45b980
+B PASS  go1.22 run: both X25519 sides agree, 32B secret, HKDF key derived
+C PASS  go1.22 vet refused: hkdf.Key requires go1.24 or later (module is go1.22)
+D PASS  go1.24 vet clean => the gate is the directive, not the code
+E PASS  negative control: removing crypto/hkdf breaks the build
+
+directive restored: go 1.22
+5 cells, fail=0
+AD-HOC CHECKS PASSED

@@ -1,0 +1,34 @@
+package main
+
+import (
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+)
+
+func main() {
+	a, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	b, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	p, err := a.ECDH(b.PublicKey())
+	if err != nil {
+		panic(err)
+	}
+	q, err := b.ECDH(a.PublicKey())
+	if err != nil {
+		panic(err)
+	}
+	s := sha256.Sum256(p)
+	out, err := hkdf.Key(sha256.New, s[:], []byte("salt"), "probe/l2/v1 c2s", 32)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("ok agree=%v shared=%d key=%x\n", string(p) == string(q), len(p), out[:4])
+}
