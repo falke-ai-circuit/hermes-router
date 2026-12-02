@@ -221,6 +221,17 @@ def _zero_network_guard(monkeypatch, request):
     _MODEL_KEY_ENV_VARS = (
         "MINIMAX_API_KEY", "VENICE_API_KEY", "OPENROUTER_API_KEY",
         "NOUS_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+        # M56 (2026-12-02): the decision lane now resolves its bearer through
+        # `decision._lane_key`, which reads the profile `.env` beside the
+        # resolved config — not just os.environ. That made a key this guard had
+        # never had to strip reachable: measured `_lane_key("D3_KEY_MISSING",
+        # "TYPESAFE_API_KEY")` returned a REAL 108-char live credential from
+        # /opt/data/.env during `test_jev_native_missing_key_fail_open`, so the
+        # turn took the native branch and the socket tripwire fired on
+        # api.typesafe.ai:443. Strip it (and the shim-local alias) here: a test
+        # asking for the missing-key path must not be handed ambient profile
+        # state. Production key resolution is untouched — this is test-infra.
+        "TYPESAFE_API_KEY", "SHIM_API_KEY",
     )
     for _var in _MODEL_KEY_ENV_VARS:
         monkeypatch.delenv(_var, raising=False)

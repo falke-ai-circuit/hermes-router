@@ -195,9 +195,20 @@ def test_jev_native_missing_key_fail_open(_reset, monkeypatch):
     cfg = _enable(monkeypatch, backend="jev_native",
                   typesafe_api_key_env="D3_KEY_MISSING")
     monkeypatch.delenv("D3_KEY_MISSING", raising=False)
+    # M56 (2026-12-02): this test asks what happens when NO credential can be
+    # found, so it must not be handed ambient profile state. `_lane_key` falls
+    # back to the `.env` beside the resolved config (a documented production
+    # behaviour), and under pytest `config_access.config_path()` resolves to the
+    # real install — so a live 108-char TYPESAFE_API_KEY from /opt/data/.env was
+    # satisfying the lookup, taking the native branch and firing the socket
+    # tripwire at api.typesafe.ai:443. Pin the resolver to the test's own
+    # intent: nothing resolves. The assertions below are UNCHANGED.
+    monkeypatch.setattr(decision, "_lane_key", lambda *a, **k: "")
     content, meta, reason = decision.call_backend(_envelope(cfg), cfg)
     assert content is None
     assert reason == decision.REASON_BACKEND_ERROR
+    # and prove the "no key -> no dispatch" contract, not just the return shape
+    assert meta.get("no_call") is True
 
 
 def test_jev_native_422_fail_open_backend_error(_reset, monkeypatch):

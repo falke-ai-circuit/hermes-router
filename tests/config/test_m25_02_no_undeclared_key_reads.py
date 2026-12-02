@@ -72,6 +72,19 @@ UNRESOLVED_PASSTHROUGH = {
     ("core/config_access.py", "sub_block"),
     ("core/config_access.py", "get"),   # require()'s delegation to get()
     ("features/envelope/unified.py", "get"),
+    # M56 (2026-12-02): decision.py gained the DECLARED-key reader
+    # (`_declared_cfg(key)`), a generic accessor in the same shape as
+    # config_access.require() -> get(): the key is a PARAMETER, so no static
+    # matcher can derive a literal prefix. Reviewed before pinning — every
+    # caller in the tree passes a literal ("jev_native_model", "jev_model",
+    # "typesafe_endpoint", "typesafe_api_key_env"), and the two in-module
+    # `for key in (...)` loops iterate a literal tuple. This is a pass-through
+    # by construction, not an invented namespace: GATE 1 (static reads) still
+    # names each key exactly, and it is that gate which guards the schema.
+    # NOTE the pin is keyed by (file, kind), so it covers every unresolved
+    # `get` in decision.py at once — the same bluntness config_access.py above
+    # already carries. GATE 1 remains the sharp one.
+    ("decision.py", "get"),
 }
 
 

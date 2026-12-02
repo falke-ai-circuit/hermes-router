@@ -173,8 +173,16 @@ def test_d3_sync_consult_hard_capped_below_runner_budget(r20_reset, monkeypatch)
     still running"), leaving the billed consult's parked banner with no
     consume edge."""
     from hermes_router import router_core as rc
+    # M56 (2026-12-02): the fixture value must sit ABOVE the cap to exercise the
+    # clamp. It used to be 45 because HOOK_SYNC_CAP was 45 (HOST_HOOK_KILL_S 60 -
+    # HOOK_WORK_MARGIN_S 15). The render-window fix raised HOST_HOOK_KILL_S to
+    # 180, so the cap became 165 and a 45s knob now sits BELOW it — nothing to
+    # clamp, and this pin went red without the clamp changing. Derive the probe
+    # from the cap instead of pinning a number that decays when the host
+    # deadline moves: the assertion under test is "configured > cap => cap".
+    _over_cap = ca.HOOK_SYNC_CAP + 30.0
     monkeypatch.setattr(rc, "_complexity_cfg",
-                        lambda: {"audit_sync_seconds": 45})
+                        lambda: {"audit_sync_seconds": _over_cap})
     assert ca.audit_sync_seconds() == ca.HOOK_SYNC_CAP
     assert ca.HOOK_SYNC_CAP == tp.HOOK_WORK_BUDGET_S < tp.HOST_HOOK_KILL_S
     monkeypatch.setattr(rc, "_complexity_cfg",
