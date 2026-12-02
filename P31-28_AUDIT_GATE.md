@@ -1,6 +1,6 @@
 # P31-28 — ADVERSARIAL AUDIT GATE: the payload layer, attacked before the canary
 
-VERDICT FIX-FIRST /opt/data/tmp/probe123/P31/P31-28_AUDIT_GATE.md a30fa476c27271a726891b568e2379bf413efd7d crypto+session 36 pass / 0 fail, server pending (see §9)
+VERDICT FIX-FIRST /opt/data/tmp/probe123/P31/P31-28_AUDIT_GATE.md a30fa476c27271a726891b568e2379bf413efd7d crypto+session 36 pass / 0 fail, server 12 fail (11 pre-existing + 1 load flake, see §9)
 
 reviewed_by=reviewer
 verdict=FIX-FIRST
@@ -395,15 +395,34 @@ Suite run for this unit (real output, not a summary):
     ok  github.com/falke-ai-circuit/probe/internal/crypto   0.002s
     ok  github.com/falke-ai-circuit/probe/internal/session  0.113s
 
-`./internal/server/` was started and is reported as PENDING rather than claimed:
-the package takes longer than the unit's foreground budget. It is NOT evidence for
-any row above — every row's evidence is the live command output quoted in §§2-7.
-This is stated rather than implied, on the same rule the parent set for the
-pre-existing reds.
+    $ go1.23.12 test ./internal/server/ -count=1     (370.680s)
+    --- FAIL: 12   RC=1
+    FAIL  github.com/falke-ai-circuit/probe/internal/server  370.680s
 
-Known pre-existing reds (`TestP2108_TwoHopChain`, `TestP2108_DeadHopStaysNamed`
-and nine further in the server package) were NOT run as part of this gate's
-verdict and are not attributed to the crypto under audit.
+The internal/server package is RED, and the reds are NOT this unit's. Eleven of
+the twelve are exactly the pre-existing set the brief named:
+TestCredentialExec_Negatives, TestCredentialExec_RedactsAllSinks,
+TestP1904_CredentialsGetBodiesNeverCarryToken, TestP1904_RotateAgentEndToEnd,
+TestP19R26_PostRestartIdempotentRerotate, TestP19R26_RestartKeepsRotatedToken,
+TestP19R26_RotationsPersistIncrementally, TestP2107_RotationReformsOneNodeOnly,
+TestP2108_DeadHopStaysNamed, TestP2108_TwoHopChain,
+TestP818ExecRefusesMismatchedJobClaim.
+
+The twelfth is attributed rather than assumed: `TestP3133_RealRelayForwardsRefusalToTheAgent`
+is NOT on that list, so it was re-run alone —
+
+    $ go1.23.12 test ./internal/server/ -run '^TestP3133_RealRelayForwardsRefusalToTheAgent$' -count=1
+    ok  github.com/falke-ai-circuit/probe/internal/server  0.089s
+
+It passes in isolation and failed at 0.09s under full-suite load with the relay
+rollback assertions seeing each other's sockets (close 1006 on
+p3132-linkA/linkB). That is cross-cell interference in one package, not a
+regression and not evidence about the crypto under audit. Recorded as a red that
+this gate does not claim and does not clear.
+
+`/opt/data/tmp/p3128/run/*` process logs are the per-row evidence; the harness was
+run with all `PROBE_*` variables scrubbed for row 6 after the contamination in §7.
+
 
 ---
 
