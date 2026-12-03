@@ -4639,8 +4639,15 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
                     "typesafe", DEFAULTS["typesafe_api_key_env"])))
             if not key:
                 # M7b: no key -> no dispatch, no spend -> no SUPPRESSED banner.
+                # M56-audit: `no_key` names WHY. `no_call` alone is not proof
+                # this branch ran — four other returns in this function set it
+                # (model_config_missing, empty payload, unadmissible envelope,
+                # unknown backend), so a mutant that deleted this guard still
+                # satisfied a `no_call`-only assertion by falling through to the
+                # jev fallback. A reason field belongs to the branch that has
+                # the reason.
                 return None, dict(meta, model=model, endpoint=endpoint,
-                                  no_call=True,
+                                  no_call=True, no_key=True,
                                   latency_s=round(time.time() - t0, 2),
                                   backend="jev_native"), \
                     REASON_BACKEND_ERROR

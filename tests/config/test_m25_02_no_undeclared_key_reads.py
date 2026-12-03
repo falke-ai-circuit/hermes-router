@@ -79,11 +79,20 @@ UNRESOLVED_PASSTHROUGH = {
     # caller in the tree passes a literal ("jev_native_model", "jev_model",
     # "typesafe_endpoint", "typesafe_api_key_env"), and the two in-module
     # `for key in (...)` loops iterate a literal tuple. This is a pass-through
-    # by construction, not an invented namespace: GATE 1 (static reads) still
-    # names each key exactly, and it is that gate which guards the schema.
-    # NOTE the pin is keyed by (file, kind), so it covers every unresolved
-    # `get` in decision.py at once — the same bluntness config_access.py above
-    # already carries. GATE 1 remains the sharp one.
+    # by construction, not an invented namespace.
+    #
+    # CORRECTION (M56-audit, 2026-12-02): an earlier revision of this comment
+    # claimed "GATE 1 (static reads) still names each key exactly, and it is
+    # that gate which guards the schema" / "GATE 1 remains the sharp one".
+    # That is FALSE. GATE 1 is M25-01 — it scans hardcoded ENDPOINTS, PORTS and
+    # ABSOLUTE PATHS. It does not scan config key reads at all, so it cannot
+    # name a key here. The key-read rule is enforced by THIS test (static half)
+    # and by tests/config/test_p4_schema_budgets.py::test_c_every_get_path_in_schema,
+    # which the tree records as a PINNED RED — that pin is the sharp gate for
+    # these parameterized reads, and nothing sharper sits behind it. The pin
+    # below is a blunt pass-through allowance: it covers every unresolved `get`
+    # in decision.py at once, the same bluntness config_access.py above
+    # already carries, and it is NOT a second gate.
     ("decision.py", "get"),
 }
 

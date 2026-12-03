@@ -208,7 +208,17 @@ def test_jev_native_missing_key_fail_open(_reset, monkeypatch):
     assert content is None
     assert reason == decision.REASON_BACKEND_ERROR
     # and prove the "no key -> no dispatch" contract, not just the return shape
+    #
+    # M56-audit (2026-12-02): `no_call` alone is VACUOUS here. Four other
+    # returns in call_backend set it (model_config_missing, empty payload,
+    # unadmissible envelope, unknown backend), and the jev FALLBACK also sets
+    # it — measured: a mutant with this branch's guard deleted (`if not key
+    # and False:`) still passed a `no_call`-only assertion, falling through to
+    # backend='jev' at openrouter. `no_key` is set by this branch and no other,
+    # so it names the reason rather than merely reporting that nothing happened.
+    assert meta.get("no_key") is True
     assert meta.get("no_call") is True
+    assert meta.get("backend") == "jev_native"
 
 
 def test_jev_native_422_fail_open_backend_error(_reset, monkeypatch):
