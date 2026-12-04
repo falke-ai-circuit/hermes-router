@@ -349,3 +349,180 @@ def peek_unconsumed_post(session_id: str, max_scan: int = 50) -> Optional[dict]:
         return None
     except Exception:  # noqa: BLE001
         return None
+
+
+# ---------------------------------------------------------------------------
+# SWAP ENVELOPES — the durable half of the M53-06 swap record.
+#
+# THE DEFECT THIS FIXES (measured on the live fleet, 363 swapped sessions):
+#   the envelope lived only in `assimilation._SWAP_ENVELOPES`, a module-level
+#   dict bounded at 512. The note it carries is attached on the NEXT turn, so a
+#   gateway bounce, a worker change or an LRU eviction between the swap and the
+#   next request lost it outright — an explicit drop path logged
+#   `reason=process_restart`. 180 of 363 swapped renders (50%) shipped
+#   FRAMELESS as a result.
+#
+# The render already lives here, so the envelope is persisted HERE, in the same
+# append-only file, as its own row: no second store, no new file family.
+# Readers that walk renders filter `stage == "POST"` (`_history_reconcile_pass`,
+# `peek_unconsumed_post`, the inbox audit), so an ENVELOPE row is inert to them
+# by construction and cannot mispair a refusal with a render.
+#
+# `noted` is the one-shot flag: it rides the SAME row, amended in place when a
+# note has been attached for that envelope. Without it a restart-recovered
+# envelope would re-note every turn instead of once.
+# ---------------------------------------------------------------------------
+
+ENVELOPE_STAGE = "ENVELOPE"
+_ENVELOPE_SCAN = 50          # rows scanned from the tail, newest first
+_ENVELOPE_MAX_CHARS = 4000   # defensive cap on one stored envelope
+_ENVELOPE_TAIL_BYTES = 262144  # only the tail of the inbox is ever read
+
+
+def _tail_lines(path: str, max_bytes: int = _ENVELOPE_TAIL_BYTES) -> List[str]:
+    """The last `max_bytes` of a file as lines, newest last. Never raises.
+
+    The inbox is append-only and rotates at 8 MB; a whole-file read on every
+    llm request would be the wrong cost for a per-turn note. The first line of
+    the window may be a partial record, so it is dropped unless the window is
+    the whole file.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                blob = fh.read()
+                blob = blob.split(b"\n", 1)[1] if b"\n" in blob else b""
+            else:
+                blob = fh.read()
+        return blob.decode("utf-8", "replace").splitlines()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("uncensored-router inbox tail read failed: %s", exc)
+        return []
+
+
+def write_swap_envelope(session_id: str, env: dict) -> bool:
+    """Append one swap envelope to the render inbox. Never raises.
+
+    CALLER CONTRACT
+        session_id  required; no session, no row
+        env         the envelope dict; only its sha/size metadata is stored
+                    (the body itself is the POST row's `render`), so a record
+                    that never had bytes writes nothing.
+
+    Append-only, like every other write in this module: no lock, no
+    read-modify-write, so a concurrent render append can never be clobbered.
+    """
+    try:
+        if not isinstance(env, dict) or not env:
+            return False
+        sid = str(session_id or env.get("session_id") or "")
+        if not sid or not str(env.get("render_sha") or ""):
+            return False
+        row = {
+            "ts": round(time.time(), 3),
+            "stage": ENVELOPE_STAGE,
+            "session_id": sid,
+            "noted": False,
+            "envelope": dict(env),
+        }
+        path = _inbox_path()
+        d = os.path.dirname(path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        _maybe_rotate(path)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False)[:_ENVELOPE_MAX_CHARS]
+                     + "\n")
+        return True
+    except Exception as exc:  # noqa: BLE001 — capture never breaks delivery
+        logger.warning("uncensored-router swap-envelope write failed: %s", exc)
+        return False
+
+
+def read_swap_envelope(session_id: str,
+                       max_scan: int = _ENVELOPE_SCAN) -> Optional[dict]:
+    """The newest persisted swap envelope for this session, or None.
+
+    NEVER raises: a read failure is a missing envelope, exactly as before.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return None
+        path = _inbox_path()
+        if not os.path.exists(path):
+            return None
+        with open(path, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+        for line in reversed(lines[-max(1, int(max_scan)) * 4:]):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue        # torn final line
+            if not isinstance(rec, dict) or rec.get("stage") != ENVELOPE_STAGE:
+                continue
+            if str(rec.get("session_id") or "") != sid:
+                continue
+            env = rec.get("envelope")
+            if isinstance(env, dict) and env:
+                out = dict(env)
+                out["noted"] = bool(rec.get("noted"))
+                return out
+        return None
+    except Exception as exc:  # noqa: BLE001 — a read never breaks a turn
+        logger.debug("uncensored-router swap-envelope read failed: %s", exc)
+        return None
+
+
+def mark_swap_envelope_noted(session_id: str, render_sha: str) -> bool:
+    """Set `noted` on the newest envelope row for this session + render.
+
+    One fact, one place: the flag rides the envelope row that already carries
+    the swap, so no sidecar and no second store. Idempotent. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        sha = str(render_sha or "")
+        if not sid:
+            return False
+        path = _inbox_path()
+        if not os.path.exists(path):
+            return False
+        with open(path, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+        for i in range(len(lines) - 1, -1, -1):
+            line = lines[i].strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict) or rec.get("stage") != ENVELOPE_STAGE:
+                continue
+            if str(rec.get("session_id") or "") != sid:
+                continue
+            env = rec.get("envelope")
+            if not isinstance(env, dict):
+                continue
+            if sha and str(env.get("render_sha") or "") != sha:
+                continue
+            if rec.get("noted"):
+                return True
+            rec["noted"] = True
+            lines[i] = json.dumps(rec, ensure_ascii=False)[:_ENVELOPE_MAX_CHARS] + "\n"
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.writelines(lines)
+            os.replace(tmp, path)
+            return True
+        return False
+    except Exception as exc:  # noqa: BLE001 — a flag never breaks a turn
+        logger.debug("uncensored-router swap-envelope flag failed: %s", exc)
+        return False
+

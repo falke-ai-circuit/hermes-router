@@ -4179,6 +4179,68 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _hub()._log_route("POST", event_detail="provenance_footer_suppressed",
                           reason="a2_own_voice", session_id=session_id)
 
+        # ------------------------------------------------------------------
+        # RE-ASK MAIN (owner correction 2026-12-04) — the delivered body is
+        # MAIN's answer, written with the render in view.
+        #
+        # Every earlier round tried to make this render feel ownable, and each
+        # round handed main another quotable claim to deny. This inverts the
+        # turn instead: main is asked again, so there is nothing to assimilate
+        # and nothing to disown — main authored the text.
+        #
+        # Position is deliberate: AFTER cap_render and the phantom-write guard
+        # (so the render main reads is the body that would otherwise ship) and
+        # BEFORE the mark/inbox/canonical commit (so every downstream record —
+        # persisted row, canonical event, banner, envelope — describes the body
+        # that actually reached the user).
+        #
+        # Off unless configured: `reask_main_enabled()`. When off, or when the
+        # re-ask declines for ANY reason (C1 window, C3 cap, no model, empty,
+        # exception), `rendered` is untouched and this feature is inert — the
+        # fallback IS today's behaviour, which is what makes G1 total.
+        # ------------------------------------------------------------------
+        _render_shipped_as_body = rendered
+        _reask_applied = False
+        try:
+            from .. import reask as _reask
+        except Exception:  # noqa: BLE001 — no module, no re-ask
+            _reask = None
+        if _reask is not None and _reask.reask_main_enabled():
+            try:
+                _reask_tid = 0
+                try:
+                    _reask_tid = int(
+                        _hub().state.current_turn_id(session_id) or 0)
+                except Exception:  # noqa: BLE001 — no identity, still bounded
+                    _reask_tid = 0
+                _reask_out = _reask.reask_main(
+                    original_user_message, response_text, rendered,
+                    session_id=session_id, turn_id=_reask_tid,
+                    log=lambda _e, **kw: _hub()._log_route(
+                        "POST", event_detail=_e,
+                        **{"session_id": session_id, **kw}))
+                if str(_reask_out or "").strip():
+                    rendered = _hub().cap_render(
+                        _reask_out, _hub().render_max_chars())
+                    _reask_applied = True
+            except Exception:  # noqa: BLE001 — G1: never lose the turn
+                _hub().logger.debug("reask wiring error", exc_info=True)
+                _reask_applied = False
+        # §3.4 — the measure ships on EVERY body, including the fallback, so
+        # the battery can compare arms and a body that ignored the render
+        # grades 0 rather than going unmeasured.
+        if _reask is not None:
+            try:
+                _reask.log_usage(
+                    rendered, _render_shipped_as_body, original_user_message,
+                    session_id=session_id,
+                    log=lambda _e, **kw: _hub()._log_route(
+                        "POST", event_detail=_e,
+                        **{"session_id": session_id, **kw}),
+                    source=("reask" if _reask_applied else "render_fallback"))
+            except Exception:  # noqa: BLE001 — telemetry never breaks delivery
+                pass
+
         # Render inbox (2026-09-02 sync seam): persist the render that REPLACES
         # the agent's response at delivery. Without this, the agent's context
         # (raw response) and the user's screen (render) diverge silently.

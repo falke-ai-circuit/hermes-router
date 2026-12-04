@@ -902,27 +902,70 @@ def note_swap_envelope(session_id: str, *, turn_id: str = "",
             _SWAP_ENVELOPES[sid] = env
             while len(_SWAP_ENVELOPES) > _SWAP_ENV_MAX:
                 _SWAP_ENVELOPES.pop(next(iter(_SWAP_ENVELOPES)))
+        # D1 (2026-12-04): PERSIST, because the note is attached on the NEXT
+        # turn and the dict above does not survive a bounce, a worker change or
+        # its own 512-entry LRU. Measured: 180 of 363 swapped renders (50%)
+        # shipped frameless, with an explicit `reason=process_restart` drop.
+        # One store (D2): the row goes to render_inbox, beside the render it
+        # describes — not a second file family.
+        _persisted = False
+        try:
+            from . import render_inbox as _rin
+
+            _persisted = bool(_rin.write_swap_envelope(sid, env))
+        except Exception as exc:  # noqa: BLE001 — a write never breaks a turn
+            logger.warning("assimilation: envelope persist failed: %s", exc)
         _frame_log(sid, "swap_envelope_written",
                    reason=str(route_reason or ""),
                    render_sha=env["render_sha"],
                    render_chars=env["render_chars"],
-                   domain=env["domain"], turn_id=env["turn_id"])
+                   domain=env["domain"], turn_id=env["turn_id"],
+                   persisted=1 if _persisted else 0)
         return dict(env)
     except Exception:  # noqa: BLE001 — an envelope never breaks a turn
         return {}
 
 
 def read_swap_envelope(session_id: Any) -> Dict[str, Any]:
-    """The latest swap envelope for this session ({} when none)."""
+    """The latest swap envelope for this session ({} when none).
+
+    DISK FIRST, cache second (D1/D2). A restart between the swap and the next
+    request used to lose the envelope entirely — the explicit
+    `reason=process_restart` drop path — so the render shipped with no note.
+    Reading through to the persisted row is what makes the note survive it.
+    The cache is consulted only when disk has no record (a failed write, or an
+    envelope written by an older build), so it can never contradict a durable
+    row.
+    """
     try:
-        env = _SWAP_ENVELOPES.get(str(session_id or ""))
-        return dict(env) if isinstance(env, dict) else {}
+        sid = str(session_id or "")
+        if not sid:
+            return {}
+        env: Any = None
+        try:
+            from . import render_inbox as _rin
+
+            env = _rin.read_swap_envelope(sid)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("assimilation: envelope read failed: %s", exc)
+        if isinstance(env, dict) and env:
+            with _MARK_LOCK:
+                _SWAP_ENVELOPES[sid] = dict(env)
+            return dict(env)
+        cached = _SWAP_ENVELOPES.get(sid)
+        return dict(cached) if isinstance(cached, dict) else {}
     except Exception:  # noqa: BLE001
         return {}
 
 
 def clear_swap_envelopes() -> None:
-    """Test hook: forget every swap envelope."""
+    """Test hook: forget every CACHED swap envelope.
+
+    Persisted rows are left alone on purpose: tests redirect the inbox path to
+    a tmp dir (tests/conftest.py), so nothing here reaches a live profile home.
+    Clearing the cache WITHOUT clearing disk is also how the restart is
+    simulated in the gates — the surviving row is the thing under test.
+    """
     try:
         with _MARK_LOCK:
             _SWAP_ENVELOPES.clear()
