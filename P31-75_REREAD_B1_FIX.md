@@ -426,3 +426,29 @@ defect is the deliverable, not a broken test. The same re-run reproduced both ba
 Shipped chain re-run without the probes, same toolchain: 12 cells
 (`TestP3169_|P3170_|P3171_|P3172_|P3174_|P2805_`) → `ok … 13.110s`, 0 FAIL.
 All three worktrees porcelain=0 (wt-p3175, wt-p3175base, wt-p3001).
+
+### 13.1 The verifier itself (because a red finding makes `go test` exit code meaningless)
+
+Two of the seven cells are REQUIRED to be red — they are the §4/§8 findings, so a plain `go test`
+exit code can never be green and "tests pass" would be the wrong assertion. The probes therefore
+carry an expected-outcome manifest, `p3175_probes/verify_p3175.sh`: it stages the cells into the
+tree, runs them, asserts each cell landed on its DOCUMENTED side (5 PASS / 2 FAIL), flags any
+undocumented cell, and always removes the staged files.
+
+```
+$ bash /opt/data/tmp/probe123/p3175_probes/verify_p3175.sh
+== build ==                build rc=0
+  OK    TestP3175_Q1_PerAgentCarryOwnAttack                  PASS
+  OK    TestP3175_Q2_OfferNameVsRegistrationName             FAIL
+  OK    TestP3175_Q2_PostureKeyTable                         PASS
+  OK    TestP3175_Q2_SealedUnreadableGetsNoExchange          PASS
+  OK    TestP3175_Q3_PeekInstallsNothing                     PASS
+  OK    TestP3175_Q3_UnauthenticatedOfferChoosesDisposition  FAIL
+  OK    TestP3175_Q4_PerAgentCarryE2EOff                     PASS
+PASS: 7 cells landed on their documented side (5 green, 2 red-by-design = the §4/§8 findings)
+VERIFY_RC=0     (worktree porcelain after the run: 0)
+```
+
+First draft of that script read the tree WITHOUT staging (so it depended on leftovers and reported
+7 MISSING when the tree was clean) and left staged copies behind. Both are fixed; it is idempotent
+from a clean tree now, which is the only state worth verifying from.
