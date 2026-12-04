@@ -206,7 +206,12 @@ The mechanism is real (§3), but no deployment can turn it on:
 
 ```
 grep -rn "SetAgentSec(\|SetPayloadSeal(" --include=*.go . | grep -v vendor | grep -v _test.go
-(no output)
+./internal/server/agent_sec.go:200:func (s *Server) SetAgentSec(v string) error {
+./internal/server/payload_seal_posture.go:87:func (s *Server) SetPayloadSeal(v string) error {
+
+grep -rn "SetAgentSec(\|SetPayloadSeal(" --include=*.go . | grep -v vendor | grep -v _test.go \
+  | grep -v "func (s \*Server)"
+(no output — zero call sites; the two lines above are the declarations themselves)
 ```
 
 - `SetAgentSec` is declared (`internal/server/agent_sec.go:200`) and called **only** from tests.
