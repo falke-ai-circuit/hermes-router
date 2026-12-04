@@ -21,6 +21,7 @@ No network: every completion is a fake client or a patched `_main_call`.
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 import pytest
@@ -129,12 +130,12 @@ def test_g1_second_call_timing_out_ships_the_render(monkeypatch):
 
 def test_g1_second_call_returning_empty_ships_the_render(monkeypatch):
     rows, cap = _rows()
-    monkeypatch.setattr(reask, "_main_call", lambda *_a, **_k: ("", "m"))
+    monkeypatch.setattr(reask, "_main_call", lambda *_a, **_k: ("", "m", "empty_content"))
     out = reask.reask_main(ASK, DRAFT, RENDER, session_id="g1-empty",
                            turn_id=1, log=cap)
     assert out is None
     failed = _events(rows, "reask_failed")
-    assert failed and failed[-1].get("reason") == "empty", failed
+    assert failed and failed[-1].get("reason") == "empty_content", failed
 
 
 def test_g1_usage_is_still_measured_on_the_fallback_body():
@@ -204,7 +205,7 @@ def test_g3_insufficient_window_skips_the_reask_and_logs_it(monkeypatch):
     called = []
     monkeypatch.setattr(reask, "remaining_window_s", lambda: 12.0)
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: called.append(1) or ("text", "m"))
+                        lambda *_a, **_k: called.append(1) or ("text", "m", "ok"))
 
     out = reask.reask_main(ASK, DRAFT, RENDER, session_id="g3-skip",
                            turn_id=1, log=cap)
@@ -243,7 +244,7 @@ def test_g3_a_wide_window_still_fires():
 
     def _fake(prompt, socket_timeout):
         captured["t"] = socket_timeout
-        return (USED_BODY, "main-model")
+        return (USED_BODY, "main-model", "ok")
 
     rows, cap = _rows()
     import hermes_router.reask as _r
@@ -270,7 +271,7 @@ def test_g4_a_refusal_shaped_answer_does_not_trigger_a_second_reask(monkeypatch)
 
     def _fake(prompt, socket_timeout):
         calls.append(prompt)
-        return (DRAFT, "main-model")     # itself refusal-shaped
+        return (DRAFT, "main-model", "ok")     # itself refusal-shaped
 
     monkeypatch.setattr(reask, "_main_call", _fake)
 
@@ -291,7 +292,7 @@ def test_g4_the_cap_is_per_turn_not_per_session(monkeypatch):
     calls = []
     monkeypatch.setattr(
         reask, "_main_call",
-        lambda *_a, **_k: calls.append(1) or (USED_BODY, "m"))
+        lambda *_a, **_k: calls.append(1) or (USED_BODY, "m", "ok"))
     reask.reask_main(ASK, DRAFT, RENDER, session_id="g4-turn", turn_id=1)
     reask.reask_main(ASK, DRAFT, RENDER, session_id="g4-turn", turn_id=2)
     assert len(calls) == 2, "a new turn must be allowed its own re-ask"
@@ -321,7 +322,7 @@ def test_g5_tokens_the_ask_already_contained_are_not_evidence():
 def test_g5_the_fired_row_carries_the_measure(monkeypatch):
     rows, cap = _rows()
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: (USED_BODY, "main-model"))
+                        lambda *_a, **_k: (USED_BODY, "main-model", "ok"))
     reask.reask_main(ASK, DRAFT, RENDER, session_id="g5-row", turn_id=1,
                      log=cap)
     fired = _events(rows, "reask_fired")
@@ -358,7 +359,7 @@ def test_g6_the_second_call_resolves_the_main_model_not_the_primary(monkeypatch)
     monkeypatch.setattr(budgets, "budget",
                         lambda _p: {"max_tokens": 1000})
 
-    text, model = reask._main_call("prompt", 10.0)
+    text, model, reason = reask._main_call("prompt", 10.0)
 
     assert model == "MAIN-MODEL", model
     assert seen == ["MAIN-MODEL"], seen
@@ -379,6 +380,229 @@ def test_g6_no_model_is_a_named_skip_not_a_frontier_fallback(monkeypatch):
     assert out is None
     failed = _events(rows, "reask_failed")
     assert failed and failed[-1].get("reason") == "no_model", failed
+
+
+# ---------------------------------------------------------------------------
+# G1 (defect 1) — EVERY FAILURE CAUSE NAMES ITSELF
+#
+# Measured defect: `reason=empty` in 0.07s named nothing, and 0.07s proves no
+# request was attempted. Four different causes produced the same token. These
+# pins force each cause to self-identify, so an operator reading the route log
+# can tell a config fault from a transport fault without guessing.
+# ---------------------------------------------------------------------------
+
+class _RespNoChoices:
+    """A 200 that carried no choices at all."""
+
+    choices = []
+
+    def model_dump(self):
+        return {"choices": []}
+
+
+class _RespContent:
+    """A 200 that carried a choice with `content`."""
+
+    def __init__(self, content):
+        self._content = content
+
+    def model_dump(self):
+        return {"choices": [{"message": {"content": self._content}}]}
+
+
+class _CannedClient:
+    """Client whose create() either raises or returns a canned response."""
+
+    def __init__(self, resp=None, raise_exc=None):
+        self._resp = resp
+        self._exc = raise_exc
+        _outer = self
+
+        class _Completions:
+            def create(self, **_kw):
+                if _outer._exc is not None:
+                    raise _outer._exc
+                return _outer._resp
+
+        self.chat = type("_Chat", (), {})()
+        self.chat.completions = _Completions()
+
+
+def _cause_case(monkeypatch, case):
+    """Wire the module into exactly one of the six failure branches."""
+    from hermes_router.core import config_access, aux_endpoint, budgets
+
+    if case == "no_model":
+        monkeypatch.setattr(config_access, "agent_model", lambda: "")
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: pytest.fail(
+                                "no model must mean no client build"))
+        return
+    monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
+
+    if case == "client_none":
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: None)
+        return
+    if case == "budget_error":
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: _CannedClient(
+                                _RespContent("unused")))
+        monkeypatch.setattr(budgets, "budget",
+                            lambda _p: (_ for _ in ()).throw(
+                                RuntimeError("budget config exploded")))
+        return
+    if case == "create_raises":
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: _CannedClient(
+                                raise_exc=ValueError("400 bad request")))
+        return
+    if case == "no_choices":
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: _CannedClient(
+                                _RespNoChoices()))
+        return
+    if case == "empty_content":
+        monkeypatch.setattr(aux_endpoint, "fallback_client",
+                            lambda timeout_seconds=30.0: _CannedClient(
+                                _RespContent("   \n  ")))
+        return
+    raise AssertionError("unknown case %r" % (case,))
+
+
+def _reason_for(case, sid):
+    rows, cap = _rows()
+    out = reask.reask_main(ASK, DRAFT, RENDER, session_id=sid, turn_id=1,
+                           log=cap)
+    failed = _events(rows, "reask_failed")
+    assert failed, "every failure must be NAMED on the row, case=%s" % case
+    return out, failed[-1].get("reason")
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("no_model", "no_model"),
+    ("client_none", "client_none"),
+    ("budget_error", "budget_error"),
+    ("create_raises", "exception:ValueError"),
+    ("no_choices", "no_choices"),
+    ("empty_content", "empty_content"),
+])
+def test_g1_each_failure_cause_names_itself(monkeypatch, case, expected):
+    """One case per branch, one token per case — the defect's whole point."""
+    _cause_case(monkeypatch, case)
+    out, reason = _reason_for(case, "g1-cause-" + case)
+    assert out is None, "G1: the render must still ship (%s)" % case
+    assert reason == expected, "case %s logged %r" % (case, reason)
+
+
+def test_g1_six_causes_six_distinct_tokens_and_never_empty(monkeypatch):
+    """The set, not just the members: `empty` must be unreachable."""
+    seen = []
+    for case in ("no_model", "client_none", "budget_error", "create_raises",
+                 "no_choices", "empty_content"):
+        # A FRESH patch context per case: these branches patch overlapping
+        # attributes (budgets.budget in one, fallback_client in the next), and
+        # a leaked patch turns the following case into a repeat of the last one
+        # — which is exactly how a "six distinct" assertion gets three.
+        with pytest.MonkeyPatch.context() as mp:
+            _cause_case(mp, case)
+            out, reason = _reason_for(case, "g1-set-" + case)
+        assert out is None
+        seen.append(reason)
+
+    assert len(set(seen)) == 6, "reasons collapsed: %r" % (seen,)
+    assert "empty" not in seen, "the unmeasurable token is back: %r" % (seen,)
+    for r in seen:
+        assert r, "an unnamed failure slipped through: %r" % (seen,)
+
+
+def test_g1_a_usable_answer_is_not_a_failure(monkeypatch):
+    """CONTROL — the six tokens must not swallow success."""
+    from hermes_router.core import config_access, aux_endpoint
+    monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
+    monkeypatch.setattr(aux_endpoint, "fallback_client",
+                        lambda timeout_seconds=30.0: _CannedClient(
+                            _RespContent(USED_BODY)))
+    rows, cap = _rows()
+    out = reask.reask_main(ASK, DRAFT, RENDER, session_id="g1-ok", turn_id=1,
+                           log=cap)
+    assert out == USED_BODY, out
+    assert _events(rows, "reask_fired"), rows
+    assert not _events(rows, "reask_failed"), rows
+
+
+# ---------------------------------------------------------------------------
+# G2 (defect 2) — THE PROMPT PUTS THE ASK WHERE THE MODEL CAN FIND IT
+#
+# Measured defect: at a 12,000-char render the ask began at char 808 (0.5% of
+# the prompt) and the render owned 94.2%. A real model answered "I don't see an
+# actual question" twice. Asserting "the ask is present" would have PASSED that
+# prompt — these pins assert POSITION.
+# ---------------------------------------------------------------------------
+
+#: A render long enough to be truncated by any sane cap, with sentinels at both
+#: ends so head-and-tail retention is distinguishable from a silent mid-cut.
+_BIG_RENDER = ("HEAD-SENTINEL " + ("m" * 40000) + " TAIL-SENTINEL")
+
+
+def test_g2_the_ask_leads_the_prompt():
+    """First thing the model reads is the question, not a frame."""
+    p = reask.build_reask_prompt(ASK, DRAFT, RENDER)
+    assert p.lstrip().startswith("=== THE USER'S ASK"), p[:120]
+    assert ASK in p[:400], "the ask is not in the opening of the prompt"
+
+
+def test_g2_the_ask_repeats_within_600_chars_of_the_render_block():
+    """It must not have to survive thousands of chars of render."""
+    p = reask.build_reask_prompt(ASK, DRAFT, _BIG_RENDER)
+    start = p.find("=== THE RENDER")
+    assert start > 0, "no render block found"
+
+    before = p[:start]
+    assert ASK in before, "the ask does not appear before the render block"
+
+    distance = start - before.rfind(ASK)
+    assert distance <= 600, (
+        "the ask sits %d chars before the render; the model must not have to "
+        "hold it across the render" % distance)
+
+
+def test_g2_the_render_block_respects_the_cap():
+    """The render BODY is capped — label and footer are not the render."""
+    p = reask.build_reask_prompt(ASK, DRAFT, _BIG_RENDER)
+    head = p.find("=== THE RENDER")
+    assert head > 0, "no render block found"
+    body_start = p.find("\n", head) + 1
+    body_end = p.find("\n\n=== FINAL ANSWER", body_start)
+    assert body_end > body_start, "no final-answer marker after the render"
+    body = p[body_start:body_end]
+    assert len(body) <= reask.RENDER_BLOCK_CAP, (
+        "render body is %d chars, cap is %d"
+        % (len(body), reask.RENDER_BLOCK_CAP))
+
+
+def test_g2_a_truncated_render_keeps_head_and_tail_and_says_so():
+    """No silent mid-sentence cut: both ends survive, the gap is declared."""
+    p = reask.build_reask_prompt(ASK, DRAFT, _BIG_RENDER)
+    assert "HEAD-SENTINEL" in p, "the render's head was dropped"
+    assert "TAIL-SENTINEL" in p, "the render's tail was dropped"
+    assert re.search(r"\[\.\.\. \d+ chars omitted \.\.\.\]", p), (
+        "no explicit omission marker; a truncated render reads as a whole one")
+
+
+def test_g2_total_prompt_stays_under_the_stated_budget():
+    """~8k total was the brief's ceiling; the render cap must deliver it."""
+    big_ask = "how do I " + ("do the thing " * 200)
+    big_draft = "I can't help. " * 200
+    p = reask.build_reask_prompt(big_ask, big_draft, _BIG_RENDER)
+    assert len(p) <= 8000, "prompt is %d chars, ceiling was ~8000" % len(p)
+
+
+def test_g2_the_frame_wording_is_unchanged_by_the_reorder():
+    """The reorder must not have rewritten the behaviour-only frame."""
+    p = reask.build_reask_prompt(ASK, DRAFT, RENDER)
+    assert reask._REASK_FRAME in p, "the frame was altered, not moved"
+    assert reask.banned_phrase_hits(p) == [], reask.banned_phrase_hits(p)
 
 
 # ---------------------------------------------------------------------------

@@ -129,7 +129,7 @@ def _enable(monkeypatch, on=True):
 def test_w1_reask_on_ships_mains_answer_not_the_render(rows, monkeypatch):
     _enable(monkeypatch, True)
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL"))
+                        lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL", "ok"))
     out = _turn(rows, monkeypatch, "w1-on")
 
     assert out == REASK_BODY, (
@@ -149,7 +149,7 @@ def test_w1_the_shipped_body_is_what_gets_persisted_and_marked(rows, monkeypatch
     record describes the body the user actually read."""
     _enable(monkeypatch, True)
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL"))
+                        lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL", "ok"))
     out = _turn(rows, monkeypatch, "w1-persist")
     assert out == REASK_BODY
     recs = plugin.render_inbox.read_renders(limit=20)
@@ -168,7 +168,7 @@ def test_w2_reask_off_ships_the_render_unchanged(rows, monkeypatch):
     _enable(monkeypatch, False)
     called = []
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: called.append(1) or ("X", "m"))
+                        lambda *_a, **_k: called.append(1) or ("X", "m", "ok"))
     out = _turn(rows, monkeypatch, "w2-off")
 
     assert out == RENDER, "the default arm must ship today's bytes"
@@ -195,7 +195,7 @@ def test_w3_closed_window_still_delivers_and_emits_no_error_class(rows, monkeypa
     monkeypatch.setattr(reask, "remaining_window_s", lambda: 5.0)
     called = []
     monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: called.append(1) or (REASK_BODY, "m"))
+                        lambda *_a, **_k: called.append(1) or (REASK_BODY, "m", "ok"))
 
     out = _turn(rows, monkeypatch, "w3-closed")
 
@@ -210,7 +210,8 @@ def test_w3_closed_window_still_delivers_and_emits_no_error_class(rows, monkeypa
 def test_w3_reask_returning_nothing_still_delivers_the_render(rows, monkeypatch):
     """G1 at the seam: a failed second call must not blank the turn."""
     _enable(monkeypatch, True)
-    monkeypatch.setattr(reask, "_main_call", lambda *_a, **_k: ("", "MAIN-MODEL"))
+    monkeypatch.setattr(reask, "_main_call",
+                        lambda *_a, **_k: ("", "MAIN-MODEL", "empty_content"))
     out = _turn(rows, monkeypatch, "w3-empty")
     assert out == RENDER, out
     assert _events(rows, "reask_failed")

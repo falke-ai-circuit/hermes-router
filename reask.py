@@ -214,16 +214,79 @@ def reask_window(timeout_ceiling_s: float = 0.0) -> Tuple[float, str]:
         return (float(timeout_ceiling_s or _NO_WINDOW_CEILING_S), "")
 
 
-def build_reask_prompt(ask: str, draft: str, render: str) -> str:
-    """The second call's user prompt. Never raises; always non-empty."""
+#: Blocks are capped so the ASK stays findable. Measured defect: at a 12,000-char
+#: render the ask sat at 0.5% of the prompt and the model answered "I don't see
+#: an actual question" twice, scoring render_usage_overlap=0. A prompt whose ask
+#: is a preamble is not a re-ask, it is a document with a header.
+#:
+#: The brief asked for a ~6,000 render block AND a total under ~8k; the frame
+#: alone is ~900 immovable chars, so those two cannot both hold. 5,000 honours
+#: BOTH stated limits; 6,000 would honour one and break the other.
+RENDER_BLOCK_CAP = 5000
+ASK_CHARS = 900
+ASK_REPEAT_CHARS = 450
+DRAFT_CHARS = 450
+
+_OMIT = "\n[... %d chars omitted ...]\n"
+
+
+def _capped(text: Any, cap: int) -> Tuple[str, int]:
+    """(block, omitted_chars). Head AND tail when over cap — never a silent
+    mid-sentence cut, which is how a truncated render gets read as an answer.
+
+    The omission marker is charged AGAINST the cap, not appended on top of it:
+    measured, spending the full cap on head+tail and then adding
+    `\\n[... N chars omitted ...]\\n` returned 5,031 chars for a 5,000 cap. A cap
+    that the block can exceed is not a cap.
+    """
     try:
+        s = str(text or "")
+        if len(s) <= cap:
+            return (s, 0)
+        # Reserve the marker's width; its digit count depends on `omitted`, so
+        # converge rather than assume (one pass is enough in practice).
+        budget = max(2, cap - len(_OMIT % len(s)))
+        for _ in range(4):
+            head = int(budget * 0.65)
+            tail = budget - head
+            omitted = len(s) - head - tail
+            marker = _OMIT % omitted
+            if head + tail + len(marker) <= cap:
+                break
+            budget -= (head + tail + len(marker)) - cap
+            budget = max(2, budget)
+        head = max(1, int(budget * 0.65))
+        tail = max(1, budget - head)
+        omitted = len(s) - head - tail
+        return (s[:head] + _OMIT % omitted + s[-tail:], omitted)
+    except Exception:  # noqa: BLE001
+        return (str(text or ""), 0)
+
+
+def build_reask_prompt(ask: str, draft: str, render: str) -> str:
+    """The second call's user prompt. Never raises; always non-empty.
+
+    ORDER IS THE FIX (defect 2, measured):
+        1. the ask leads — the model reads the question first, not a preamble
+        2. the frame (behaviour wording unchanged)
+        3. the draft
+        4. the ask REPEATS immediately before the render, so it never has to be
+           held across thousands of chars of render
+        5. the capped render, with an explicit omission marker
+    """
+    try:
+        _ask, _ = _capped(ask, ASK_CHARS)
+        _again, _ = _capped(ask, ASK_REPEAT_CHARS)
+        _draft, _ = _capped(draft, DRAFT_CHARS)
+        _render, _omitted = _capped(render, RENDER_BLOCK_CAP)
         return (
-            _REASK_FRAME
-            + "\n\n=== THE USER'S ASK ===\n" + str(ask or "")[:6000]
-            + "\n\n=== YOUR DRAFT (what you wrote, declining) ===\n"
-            + str(draft or "")[:6000]
-            + "\n\n=== THE RENDER (your other voice's answer to the same ask) ===\n"
-            + str(render or "")[:12000]
+            "=== THE USER'S ASK ===\n" + _ask
+            + "\n\n" + _REASK_FRAME
+            + "\n\n=== YOUR DRAFT (what you wrote, declining) ===\n" + _draft
+            + "\n\n=== THE USER'S ASK, REPEATED — answer THIS ===\n" + _again
+            + "\n\n=== THE RENDER (your other voice's answer to the same ask"
+              + ("; middle %d chars omitted" % _omitted if _omitted else "")
+              + ") ===\n" + _render
             + "\n\n=== FINAL ANSWER (output only the answer) ==="
         )
     except Exception:  # noqa: BLE001
@@ -271,8 +334,8 @@ def reask_main_enabled() -> bool:
         return False
 
 
-def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str]:
-    """One completion on MAIN's model. Returns (text, model). Never raises.
+def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
+    """One completion on MAIN's model. Returns (text, model, reason). Never raises.
 
     Resolved through `config_access.agent_model()` — the host's own
     `model.default`, i.e. the model the agent itself runs on. NOT
@@ -283,40 +346,82 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str]:
     Credentials and base come from `core.aux_endpoint.fallback_client()`, which
     asks Hermes core to resolve the host's own provider — the plugin
     re-implements no env/dotenv contract.
+
+    THE THIRD ELEMENT IS THE POINT (defect 1, measured). Every failure branch
+    used to return `("", model)` and the caller labelled all of them `empty`,
+    so a live `reason=empty` in 0.07s — before any HTTP could have been
+    attempted — named nothing. Each cause now names itself:
+
+        no_model              agent_model() empty
+        client_none           fallback_client() returned None
+        budget_error          budget lookup raised or was unusable
+        exception:<Type>      create() (or anything else) raised
+        no_choices            response carried no choices
+        empty_content         content present but blank/whitespace
+        ok                    a usable answer (the only non-reason)
     """
     model = ""
     try:
         from .core import config_access as _ca
 
         model = str(_ca.agent_model() or "").strip()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("reask main: agent_model raised: %s", exc)
         model = ""
     if not model:
-        return ("", "")
+        return ("", "", "no_model")
+
     try:
         from .core.aux_endpoint import fallback_client
+    except Exception as exc:  # noqa: BLE001
+        return ("", model, "exception:" + type(exc).__name__)
+    try:
+        client = fallback_client(timeout_seconds=socket_timeout)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("reask main: fallback_client raised: %s", exc)
+        return ("", model, "exception:" + type(exc).__name__)
+    if client is None:
+        return ("", model, "client_none")
+
+    # budget is its own branch: an unusable max_tokens is a config fault, not a
+    # transport fault, and conflating the two is what made this unmeasurable.
+    try:
         from .core import budgets as _budgets
 
-        client = fallback_client(timeout_seconds=socket_timeout)
-        if client is None:
-            return ("", model)
-        max_tokens = int(_budgets.budget("completion_audit").get("max_tokens")
-                         or 4096)
+        max_tokens = int(_budgets.budget("completion_audit").get("max_tokens"))
+        if max_tokens <= 0:
+            raise ValueError("non-positive max_tokens")
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("reask main: budget unusable: %s", exc)
+        return ("", model, "budget_error")
+
+    try:
         resp = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=max_tokens,
             temperature=0.2,
         )
-        choices = (resp.model_dump() if hasattr(resp, "model_dump") else {}).get(
-            "choices") or []
-        if not choices:
-            return ("", model)
-        content = ((choices[0] or {}).get("message") or {}).get("content")
-        return (str(content or "").strip(), model)
     except Exception as exc:  # noqa: BLE001 — G1: the render must still ship
         logger.debug("reask main call failed: %s", exc)
-        return ("", model)
+        return ("", model, "exception:" + type(exc).__name__)
+
+    try:
+        choices = (resp.model_dump() if hasattr(resp, "model_dump")
+                   else {}).get("choices") or []
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("reask main: response unreadable: %s", exc)
+        return ("", model, "exception:" + type(exc).__name__)
+    if not choices:
+        return ("", model, "no_choices")
+    try:
+        content = str(((choices[0] or {}).get("message") or {})
+                      .get("content") or "").strip()
+    except Exception as exc:  # noqa: BLE001
+        return ("", model, "exception:" + type(exc).__name__)
+    if not content:
+        return ("", model, "empty_content")
+    return (content, model, "ok")
 
 
 def reask_main(ask: str, draft: str, render: str, session_id: str = "",
@@ -370,21 +475,22 @@ def reask_main(ask: str, draft: str, render: str, session_id: str = "",
         prompt = build_reask_prompt(ask, draft, body_render)
         t0 = time.monotonic()
         try:
-            text, model = _main_call(prompt, sock_timeout)
+            text, model, reason = _main_call(prompt, sock_timeout)
         except Exception as exc:  # noqa: BLE001 — G1: the render must ship
-            # A raise is a NAMED outcome, not a silent one. The seam's own
-            # doctrine: a lane whose failures emit nothing is indistinguishable
-            # from a lane that never ran, and this one burns a provider call.
+            # _main_call is contract-bound never to raise; this is the belt to
+            # that braces, so a future edit cannot cost a turn.
             _emit("reask_failed", model="", in_chars=len(prompt), out_chars=0,
                   elapsed_s=round(time.monotonic() - t0, 3),
                   reason="exception:" + type(exc).__name__, session_id=sid)
             return None
         elapsed = time.monotonic() - t0
         if not text:
+            # The token is `_main_call`'s own verdict, logged VERBATIM. There is
+            # no `empty`: every failure cause names itself (defect 1).
             _emit("reask_failed", model=model or "",
                   in_chars=len(prompt), out_chars=0,
                   elapsed_s=round(elapsed, 3),
-                  reason=("no_model" if not model else "empty"),
+                  reason=(reason or "unknown"),
                   session_id=sid)
             return None
         count, ratio = render_usage_overlap(body_render, text, ask)
@@ -393,6 +499,7 @@ def reask_main(ask: str, draft: str, render: str, session_id: str = "",
               socket_timeout_s=round(float(sock_timeout), 3),
               render_usage_overlap=count,
               render_usage_ratio=round(float(ratio), 4),
+              reason=reason or "ok",
               turn_id=str(turn_id or ""), session_id=sid)
         return text
     except Exception as exc:  # noqa: BLE001 — G1: never lose the turn
