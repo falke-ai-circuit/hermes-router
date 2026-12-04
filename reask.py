@@ -403,7 +403,28 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
             temperature=0.2,
         )
     except Exception as exc:  # noqa: BLE001 — G1: the render must still ship
-        logger.debug("reask main call failed: %s", exc)
+        # DEFECT 3 (measured 2026-12-04): this was logger.debug, and this
+        # fleet's reask logger sits at WARNING (`isEnabledFor(DEBUG)` = False),
+        # so the one line carrying the response BODY was discarded. The reason
+        # token named the class (`exception:BadRequestError`) but never the
+        # cause, which is why seven elimination probes (endpoint, model id,
+        # budget, prompt size, content, markers, both resolution branches) all
+        # returned 200 while the gateway 400'd in 0.069s. WARNING is the
+        # lowest level this logger actually emits; the body goes with it.
+        _body = None
+        for _attr in ("body", "response"):
+            _v = getattr(exc, _attr, None)
+            if _v is not None:
+                _body = _v
+                break
+        if _body is None:
+            _r = getattr(exc, "response", None)
+            _body = getattr(_r, "text", None) if _r is not None else None
+        logger.warning(
+            "reask main call failed: %s: %s | body=%r | model=%r "
+            "base=%r max_tokens=%r prompt_chars=%d",
+            type(exc).__name__, exc, _body, model,
+            getattr(client, "base_url", None), max_tokens, len(prompt))
         return ("", model, "exception:" + type(exc).__name__)
 
     try:
