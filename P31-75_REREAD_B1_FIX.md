@@ -396,3 +396,33 @@ logs:                  /opt/data/tmp/probe123/P31/logs/p3175_suite_run{1,2,3}.lo
 reviewed_by: reviewer (B1-reread — independent re-review; I authored P31-73, the review that found this arm, and this is the same question re-measured at the fix)
 verdict: FIX-FIRST — B1 IS CLOSED on the per-agent arm P31-73 measured open (Q1: no sec_challenge, record=false, hello forwarded verbatim 329/329 at 47689cc, 3/3 runs; mutation forcing the guard back to the principal flips my cell AND the shipped cell RED while both controls stay green, mutant restored to MUTANT=0 and porcelain empty). The unification is real: one predicate, three call sites, name-aware, both postures proven (E2E-active sealed offer; E2E-off cleartext name), P2805 6/6 green plus 12 chain cells green — the strong/weak rule is correct and the first attempt's failure is not merely moved. But the mechanism that closed it hands a DISPOSITION DECISION to an unauthenticated name: an UNSIGNED cleartext sec_hello naming a relay_all agent makes this hop CARRY a channel whose principal policy is local — measured carried=0 at base f5662a8, carried=1 at head 47689cc (§4), so this is a capability the hop did not have before, not a re-description. `relayedOfferFor` parses before the pin/deny check and the answer is recorded for the channel's life. Also named, not fixed: the offer-name/registration-name split means P31-72's drop keys on vc.agentID while the record is filed under the offer name, so the record survives channel_close (pre-existing at base, but this unit makes the disposition follow the offer name); P31-71's floor then refuses fail-closed under the other id with a reason string that would be false for a peer that did negotiate. Sealed-offer bypass of a NAME row: NO — an un-openable sealed frame yields no name, falls to the weak key, records nothing, and is refused E2E_KEY_REQUIRED (§3). Suite: run4 (clean, probes out of the package, GOROOT=go1.25.0-stock) 730 PASS / 11 FAIL, all 11 baseline, extra vs baseline EMPTY; run1 rolled one extra, TestP2313_OneHopRelayedAgentAlive, proven at BOTH heads (1/10 head, 2/8 base, fails alone at :122) so pre-existing and not this unit's; the extra rotates, so neither "one extra" nor "zero new" is claimed as a property. Residue: the §4 fix shape is a policy call (requester's), as is blind-carry-under-require — neither decided here.
 verdict_sha_of_head: 47689ccd42e329b0c2f26cd3aceecf543d860124
+
+---
+
+## 13. VERIFICATION RECORD (post-commit re-run of the probe cells)
+
+The probe cells are NOT part of the shipped suite (§10 runs clean without them). They are retained
+at `/opt/data/tmp/probe123/p3175_probes/` and were re-run as a unit under the sanctioned toolchain
+after the suite evidence was taken:
+
+```
+$ GOROOT=/opt/data/sdk/go1.25.0-stock go1.23.12 build ./...          → rc=0
+$ GOROOT=/opt/data/sdk/go1.25.0-stock go1.23.12 test ./internal/server -run 'TestP3175_' -count=1 -v
+--- PASS: TestP3175_Q1_PerAgentCarryOwnAttack (2.48s)
+--- PASS: TestP3175_Q2_SealedUnreadableGetsNoExchange (0.57s)
+--- FAIL: TestP3175_Q2_OfferNameVsRegistrationName (5.25s)      <- finding (§8)
+--- PASS: TestP3175_Q3_PeekInstallsNothing (2.25s)
+--- PASS: TestP3175_Q2_PostureKeyTable (1.22s)
+--- PASS: TestP3175_Q4_PerAgentCarryE2EOff (1.40s)
+--- FAIL: TestP3175_Q3_UnauthenticatedOfferChoosesDisposition (0.61s)  <- finding (§4)
+FAIL  github.com/falke-ai-circuit/probe/internal/server  13.778s
+```
+
+6 PASS / 2 FAIL, and both FAILs are the two findings in this artefact — a probe cell going red on a
+defect is the deliverable, not a broken test. The same re-run reproduced both base controls:
+`TestP3175BASE_Q3_…` PASS with `carried=0` (base), and the name-split base arm `sink=true`
+(§4, §8 attributions hold under the sanctioned GOROOT).
+
+Shipped chain re-run without the probes, same toolchain: 12 cells
+(`TestP3169_|P3170_|P3171_|P3172_|P3174_|P2805_`) → `ok … 13.110s`, 0 FAIL.
+All three worktrees porcelain=0 (wt-p3175, wt-p3175base, wt-p3001).
