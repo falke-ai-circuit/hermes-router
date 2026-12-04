@@ -20,13 +20,13 @@ the refusal frame lands, then again after a settle, then reconnect as X on a fre
 
 ```
 $ go test ./internal/server -run 'TestP3177_A1_RefusalTimingAndNoOrphan' -count=1 -v
-zz_p3177_reviewer_probe_test.go:161: A1 fixture: exchange completed, record installed under "relay/p3177-r1/p3177-offer-x"
-zz_p3177_reviewer_probe_test.go:172: A1 at-refusal: sawRefusal=true code="PEER_ADMITTED_DENIED"
-zz_p3177_reviewer_probe_test.go:173: A1 at-refusal state: admitted="" reg(X)=n reg(Y)=n rec(X)=n rec(Y)=n bound(X)=n bound(Y)=n
-zz_p3177_reviewer_probe_test.go:174: A1 at-refusal reason: PEER_ADMITTED_DENIED: relay p3177-r1 channel 97: the sealed exchange proved "p3177-offer-x" (sec_hello.agent_id, signed) but this registration declares "p3177-reg-y" — a session's keys are bound to the name that negotiated them, and the record it installed has been dropped
-zz_p3177_reviewer_probe_test.go:198: A1 settled state: admitted="" reg(X)=n reg(Y)=n rec(X)=n rec(Y)=n bound(X)=n bound(Y)=n
-zz_p3177_reviewer_probe_test.go:209: A1 reconnect after refusal: refusal="" payload=true reason=""
---- PASS: TestP3177_A1_RefusalTimingAndNoOrphan (1.33s)
+zz_p3177_reviewer_probe_test.go:84: A1 fixture: exchange completed, record installed under "relay/p3177-r1/p3177-offer-x"
+zz_p3177_reviewer_probe_test.go:118: A1 at-refusal: sawRefusal=true code="PEER_ADMITTED_DENIED"
+zz_p3177_reviewer_probe_test.go:119: A1 at-refusal state: admitted="" reg(X)=n reg(Y)=n rec(X)=n rec(Y)=n
+zz_p3177_reviewer_probe_test.go:120: A1 at-refusal reason: PEER_ADMITTED_DENIED: relay p3177-r1 channel 97: the sealed exchange proved "p3177-offer-x" (sec_hello.agent_id, signed) but this registration declares "p3177-reg-y" — a session's keys are bound to the name that negotiated them, and the record it installed has been dropped
+zz_p3177_reviewer_probe_test.go:137: A1 settled state: admitted="" reg(X)=n reg(Y)=n rec(X)=n rec(Y)=n
+zz_p3177_reviewer_probe_test.go:146: A1 reconnect after refusal: refusal="" payload=true reason=""
+--- PASS: TestP3177_A1_RefusalTimingAndNoOrphan (3.34s)
 ```
 
 Reading, each element a separate measurement:
@@ -66,15 +66,18 @@ did not cover this arm; M1 does.
 
 ### A1.2 Anomaly in my own probe — recorded, not folded
 
-The FIRST run of the A1 probe (20:57) printed `rec(X)=Y` (orphan at refusal) on unmodified head.
+The FIRST run of the A1 probe (20:57) printed an orphan at refusal on unmodified head.
 It did not reproduce: 20 consecutive reruns and a further 40 (60 total) printed `rec(X)=n`, and an
-independent ledger dump (`zz_p3177_reviewer_probe2_test.go`, now removed) printed
-`LEDGER[at-refusal] l3=[] sealed=[]` with `dropL3Session(filed)` returning `false` afterwards:
+independent ledger dump (`zz_p3177_reviewer_probe2_test.go`) printed every key at the refusal:
 
 ```
-zz_p3177_reviewer_probe2_test.go:86: LEDGER[at-refusal] l3=[] sealed=[]
-zz_p3177_reviewer_probe2_test.go:89: LEDGER[settled] l3=[] sealed=[]
-zz_p3177_reviewer_probe2_test.go:94: dropL3Session("relay/p3177-r1/p3177-offer-x") returned false at settled time
+$ go test ./internal/server -run 'TestP3177_A1b_LedgerDump' -count=1 -v
+zz_p3177_reviewer_probe2_test.go:49: LEDGER[after-exchange] l3=[relay/p3177-r1/p3177-offer-x] sealed=[relay/p3177-r1/p3177-offer-x]
+zz_p3177_reviewer_probe2_test.go:79: sawRefusal=true
+zz_p3177_reviewer_probe2_test.go:80: LEDGER[at-refusal] l3=[] sealed=[]
+zz_p3177_reviewer_probe2_test.go:83: LEDGER[settled] l3=[] sealed=[]
+zz_p3177_reviewer_probe2_test.go:86: dropL3Session("relay/p3177-r1/p3177-offer-x") returned false at settled time
+--- PASS: TestP3177_A1b_LedgerDump (1.23s)
 ```
 
 So: 60/61 clean, one unexplained sample, mechanism (same-goroutine order drop→refuse) says clean is
@@ -216,15 +219,17 @@ once.
 Shipped chain re-run at d903ab8 without any probe staged:
 
 ```
-$ go test ./internal/server -run 'TestP3169|TestP3170|TestP3171|TestP3172|TestP3174|TestP2805' -count=1 -v
-ok  ... 14.452s   — 19 cells PASS, 0 FAIL:
+$ go test ./internal/server -run 'TestP2813|TestP3169|TestP3170|TestP3171|TestP3172|TestP3174|TestP3176|TestP2805' -count=1 -v
+ok  ... 26.768s   — 24 cells, 0 FAIL:
+  TestP2813_RefusedArrivalKeepsLaterArrivalsMutex
   TestP3169_EndpointStillNegotiates / DualCarrierHoldsNoChannelKeys
   TestP3170_RequireRefusesUnnegotiatedRelayedPeer / RequireAdmitsNegotiatedRelayedPeer
   TestP3171_StaleRecordDoesNotSatisfyRequire / LiveRecordStillAdmitted
   TestP3172_ChannelCloseDropsL3Record / ReconnectAfterCloseStillWorks / DirectFailedAckLeavesNoRecord
   TestP3174_PerAgentCarryIsBlind / DefaultCarryStillBlind / PerAgentEndpointStillNegotiates
+  TestP3176_MismatchedNameRefusedBeforeRecord / DispositionUsesProvenName / ProvenNameOutranksClaim
+             / ReconnectAfterCloseWorks / MatchingNameStillNegotiates
   TestP2805_* (6)
-$ go test ./internal/server -run 'TestP2813|TestP2809|TestP2810|TestP2817' → --- PASS: TestP2813_RefusedArrivalKeepsLaterArrivalsMutex ; ok
 ```
 
 P31-69 (carry-blind), P31-70 (require floors relayed), P31-71 (liveness), P31-72 (teardown drop),
