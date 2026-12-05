@@ -1,0 +1,35 @@
+{
+  "agents": {
+    "author": "reviewer=p31101-index-gate",
+    "planner": null,
+    "reviewer": "reviewer=p31101-index-gate"
+  },
+  "branch": "p30-01/topology-identity",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "review only, zero product lines; work ships from /opt/data/plugins/hermes_router at e6aa4f8. Gate found L7's receipts are the two logs L1 proves contain 0 and 0, the :1617 off-by-one product citation, the dash/zero miscount against its own table, an unpinned 'at 8f60907', a stale closes census, and byte-identical false by 7114B; parent re-derived all of it from disk and rejected one authorship sub-claim by timestamp"
+    ]
+  },
+  "close_artefact": "/opt/data/tmp/probe123/P31/P31-103_CLOSE.md",
+  "files_touched": [],
+  "head_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "head_sha_resolved": true,
+  "lines_added": 0,
+  "lines_removed": 0,
+  "parent_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/tmp/probe123/wt-p3001",
+  "reviewed_by": "reviewer=p31101-index-gate",
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-103",
+  "verdict": "FIX-FIRST",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
