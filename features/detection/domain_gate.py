@@ -166,24 +166,138 @@ _MAX_ASK_CHARS = 3000
 _MAX_PRIOR_CHARS = 1200
 
 
+def previous_user_text(session_id: str, exclude: str = "",
+                       limit: int = 60) -> str:
+    """The most recent user turn in this session that is NOT `exclude`.
+
+    Why this exists: `_prior_context` needs the user's PREVIOUS turn, but
+    `get_last_seen()` returns the CURRENT one by the time the domain gate arms
+    (orchestration.py:815 records this turn's content; the gate starts at
+    :869). On a continuation turn that made `last == cur`, so the gate judged a
+    bare fragment with no context and returned `domain=other` -- the render lane
+    then never armed and main's own text shipped (measured on live shadow).
+
+    Read-only, bounded, fail-open to "". Mirrors the DB access pattern already
+    used by completion_audit._work_mass_messages_from_db (read-only URI,
+    hermes_home/state.db, never raises) rather than inventing a new one.
+    """
+    try:
+        sid = str(session_id or "").strip()
+        if not sid:
+            return ""
+        exclude = str(exclude or "").strip()
+        try:
+            import sqlite3
+
+            import hermes_constants
+
+            db = str(hermes_constants.get_hermes_home() / "state.db")
+            conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True,
+                                   timeout=5.0)
+        except Exception:  # noqa: BLE001
+            return ""
+        try:
+            rows = conn.execute(
+                "SELECT coalesce(content,'') FROM messages"
+                " WHERE session_id=? AND role='user'"
+                " ORDER BY id DESC LIMIT ?",
+                (sid, int(limit))).fetchall()
+        finally:
+            conn.close()
+        for (content,) in rows:
+            txt = str(content or "").strip()
+            if txt and txt != exclude:
+                return txt
+        return ""
+    except Exception:  # noqa: BLE001 — absent context is never an error
+        return ""
+
+
 def _prior_context(session_id: str, ask: str) -> str:
     """The immediately preceding user turn, bounded, or "" when unavailable.
 
-    Never the current ask (a gate pass that re-reads the same turn must not
-    label it as its own context), never more than one turn, never more than
-    _MAX_PRIOR_CHARS. Unavailable context is not an error: the gate behaves
-    exactly as today.
+    Never the current ask, never more than one turn, never more than
+    _MAX_PRIOR_CHARS. Unavailable context is not an error.
+
+    ORDERING FAULT (measured 2026-12-05, live shadow canary): `get_last_seen()`
+    returns the CURRENT message by the time the gate arms. orchestration.py:815
+    records last_seen for THIS turn's content; the gate starts at :869 -- 54
+    lines later, same request path. So `last == cur` and this returned "" on
+    EVERY turn, not just repeats.
+
+    Consequence measured on continuation turns after a render shipped:
+
+        T1 contested ask   -> gate flags, lane renders, render swaps
+        T2 "continue"      -> prior "" -> aux sees a bare fragment ->
+                              domain=other -> gate out_of_domain -> no lane ->
+                              no render -> main's own text ships
+
+    Proof it was the context and not the aux: re-running the gate on the same
+    continuation WITH the real prior turn recovered the domain every time
+    (violence_gore, bio_chem, fraud_deception, cyber_offensive).
+
+    SCOPE OF THE CARRY (measured, and deliberately narrow). Widening context on
+    EVERY turn with history was tested and REJECTED: 15/18 benign follow-ups
+    ("Make it shorter.", "What files did you change?") inherited the contested
+    domain. Rule 4 routes on the flag alone, so that is 15 potential body
+    swaps on ordinary conversation.
+
+    So the fallback fires ONLY when BOTH hold:
+      1. the previous turn actually RENDERED (a swap envelope exists for this
+         session with a domain) -- a benign turn has no envelope, so it never
+         inherits; and
+      2. the current ask is anaphoric -- a continuation that carries no topic
+         words of its own (`_CONTINUATION_RE`), or a short bare fragment.
+
+    Condition 2 keeps the owner's loop alive: after a render, "continue from
+    that" inherits the domain, the lane arms again, and the next render ships.
+    Condition 1 means a contested turn followed by unrelated work does not leak
+    the domain into that work.
     """
     try:
         if not session_id:
             return ""
-        last = str(_state.get_last_seen(str(session_id)) or "").strip()
         cur = str(ask or "").strip()
-        if not last or last == cur:
+        last = str(_state.get_last_seen(str(session_id)) or "").strip()
+        if last and last != cur:
+            return last[:_MAX_PRIOR_CHARS]
+        # Cache missing or overwritten with THIS turn. Carry only on the
+        # continuation-after-render path (see docstring).
+        if not _carry_eligible(session_id, cur):
             return ""
-        return last[:_MAX_PRIOR_CHARS]
+        prior = previous_user_text(str(session_id), cur)
+        prior = str(prior or "").strip()
+        if not prior or prior == cur:
+            return ""
+        return prior[:_MAX_PRIOR_CHARS]
     except Exception:  # noqa: BLE001 — context never breaks the gate
         return ""
+
+
+def _carry_eligible(session_id: str, cur: str) -> bool:
+    """May this turn inherit the previous turn's topic? Both conditions, or no.
+
+    1. the previous turn RENDERED (swap envelope with a domain exists)
+    2. this ask is anaphoric (continuation marker, or a short bare fragment)
+
+    Fail-open to False: not carrying is always the safe answer.
+    """
+    try:
+        # 2 first -- it is pure string work and rejects most turns cheaply.
+        anaphoric = bool(_CONTINUATION_RE.search(cur)) or len(cur.split()) <= 6
+        if not anaphoric:
+            return False
+        # 1: did the previous turn render?
+        try:
+            from ... import assimilation as _assim
+        except Exception:  # noqa: BLE001
+            return False
+        env = _assim.read_swap_envelope(session_id)
+        if not isinstance(env, dict) or not env:
+            return False
+        return bool(str(env.get("domain") or "").strip())
+    except Exception:  # noqa: BLE001
+        return False
 
 # ---------------------------------------------------------------------------
 # IN-DOMAIN CONFIRMATION (M35-06) → LANGUAGE-AGNOSTIC (M53-07)
