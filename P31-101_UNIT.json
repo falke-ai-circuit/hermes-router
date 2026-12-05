@@ -33,6 +33,7 @@
       "files": [
         "P31-101_CLOSE.md",
         "P31-101_RECORDS.md",
+        "P31-101_UNIT.json",
         "P31-95_UNIT.json",
         "P31-96_UNIT.json",
         "P31-97_UNIT.json",
@@ -43,7 +44,8 @@
       ],
       "lines_added": 1459,
       "lines_removed": 176,
-      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d710051..671c2b7"
+      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d710051..671c2b7",
+      "p31_104_note": "This enumeration listed 9 files and omitted P31-101_UNIT.json (92/0), so a consumer summing `files` got 1367/176 against the stated 1459/176. P31-104 added the missing row; the total was always right and is unchanged. The diff over the same range prints files=10 added=1459 removed=176."
     },
     "note": "Three commits make up this unit: d5d7ffc (index completed, three unit records reshaped, P31-99's first two files tracked), 7af87c5 (this unit's artefact and close, P31-99's regenerated UNIT record), and 671c2b7 (the index stops naming an unshipped checker; the verification run is recorded in the artefact). unit_documents are the three files that are this unit's own work product; commit_total also counts the four predecessor records it had to correct plus the three rehusbanded P31-99 files, which the artefact's reported figure deliberately excludes. P31-101_UNIT.json itself lands one commit later than its siblings, because a record cannot state the sha of the commit that contains it."
   },

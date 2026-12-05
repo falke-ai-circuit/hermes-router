@@ -1,0 +1,91 @@
+{
+  "agents": {
+    "author": "coder=index-receipt-repair",
+    "planner": null,
+    "reviewer": null
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "no product code: wt-p3001 at a0e2d80, porcelain 0, every product read was git show a0e2d80:...; the :1617 abort citation is a separate product-authorised unit and was not attempted",
+      "no historical gate or close edited in place: P31-103_REGATE.md, P31-99_CLOSE.md, P31-100_CLOSE.md and P31-101_CLOSE.md are unmodified; corrections are recorded in the index and this artefact",
+      "no suite run: docs-only diff, no executable byte differs, so no green line is produced or claimed",
+      "neither policy question decided: blind carry-under-`require`; A3 cleartext identity-selection under agent-sec OFF",
+      "no push; P31-17 untouched; unit_record.py (P31-102, parent-owned) not widened into"
+    ]
+  },
+  "close_artefact": "/opt/data/tmp/probe123/P31/P31-104_CLOSE.md",
+  "docs_commit": {
+    "commit": "PENDING_THIS_COMMIT",
+    "range": "e6aa4f8..HEAD",
+    "repo": "/opt/data/plugins/hermes_router",
+    "unit_documents": [
+      "P31-104_RECORDS.md",
+      "P31-104_CLOSE.md",
+      "P31-104_UNIT.json",
+      "P31_CITATION_INDEX.md",
+      "P31-101_RECORDS.md",
+      "P31-101_UNIT.json",
+      "P31-101_CLOSE_PARENT.md"
+    ],
+    "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat e6aa4f8..HEAD",
+    "head_sha_resolved_in_this_repo": false,
+    "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name); it resolves in product_repo, where product_head_resolved is true",
+    "correction_scope": {
+      "note": "Three files were edited outside this unit's own work product because the defects gated by P31-103 live in them: the index (L1-L12 receipts and the anchor prose), P31-101's artefact (the dash/zero sentence and the A4 md5 instruments) and P31-101's UNIT record (commit_total.files omitted P31-101_UNIT.json). Each edit is disclosed in P31-104_RECORDS.md at the point of the claim it corrects; none is a silent rewrite.",
+      "files": [
+        "P31_CITATION_INDEX.md",
+        "P31-101_RECORDS.md",
+        "P31-101_UNIT.json"
+      ]
+    }
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31_CITATION_INDEX.md",
+    "P31-101_RECORDS.md",
+    "P31-101_UNIT.json",
+    "P31-104_RECORDS.md",
+    "P31-104_CLOSE.md",
+    "P31-104_UNIT.json",
+    "P31-101_CLOSE_PARENT.md"
+  ],
+  "head_sha_resolved": true,
+  "lines_added": null,
+  "lines_removed": null,
+  "measurement": {
+    "note": "Two anchors, one instrument, each key naming which it belongs to, the shape shipped from P31-101 onward. repo/head_sha_resolved/files_touched/lines_* describe the docs commit; product_repo/product_head/product_head_resolved/product_diff describe the product anchor. lines_* are null here rather than guessed: this record cannot state the numstat of the commit that contains it, and a record asserting its own diff size before the diff exists is the defect class this chain keeps producing.",
+    "docs_from": "/opt/data/plugins/hermes_router e6aa4f8..HEAD",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "receipts_rerun": "every receipt printed in index blocks L1-L12 was executed in its printed form from /opt/data/tmp/probe123 before any edit; one mismatch (L7: p3190 r1/r2 returned 0 and 0 against printed 1 and 2) was found and corrected. Transcript in P31-104_RECORDS.md section Receipt run."
+  },
+  "parent_sha": "e6aa4f870c8e8762dfb93b7d64e75d72bc53b789",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes. The 2 comment lines at dbaaa20..a0e2d80 predate every unit recorded here."
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": null,
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-104",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}

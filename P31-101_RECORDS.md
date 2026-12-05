@@ -49,10 +49,18 @@ rows at its foot, and they were verified:
     ...
     rows=41 failing=0
 
-Two of those 41 are '-' counted on purpose: L1's receipts for p3190_MD_load_c8_r1/r2 are printed
-inside the index as a receipt RESULT (0 PASS in the cited logs is the defect being recorded), not
-offered as anchors. They are labelled there and again in A2 below, because that distinction is the
-whole of the gate-vs-parent disagreement.
+Two of the index's L1 receipts are 0, and they are receipts, not anchors — the distinction that matters
+and that this paragraph previously miscounted. Measured over the shipped index: all 41 `ANCHOR` rows
+expect exactly 1; 0 rows expect 0 and 0 carry a `-` in the count field.
+
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | wc -l                        -> 41
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | awk -F'\t' '$4==0'  | wc -l   -> 0
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | awk -F'\t' '$4=="-"' | wc -l  -> 0
+
+The two zeros are L1's `grep -c '^--- PASS'` over p3190_MD_load_c8_r1/r2 — printed as receipt RESULTS
+outside the anchor set, because 0 PASS in the cited logs IS the defect being recorded. That is the
+adjudication in §A2 below, and the index's "How to use an anchor" now states it in these terms at
+P31-104's correction.
 
 **FIX 1's second half — the citation from the product layer.** The brief allowed either a citation
 from relay_sec.go's comment to the index, or a statement in the index of why the product layer cannot
@@ -178,26 +186,34 @@ lines_* are not a git diff for this unit and why.
 ## A4 — record_correction distinct across P31-95 / P31-96 / P31-97
 
 Before: one 433-character string in all three, describing P31-97's figures and crediting
-`unit_record.py` for fields that instrument does not emit.
+`unit_record.py` for fields that instrument does not emit. Both blocks below use the SAME instrument —
+`print(json.load(sys.stdin)["record_correction"]) | md5sum`, i.e. the value plus the newline `print()`
+appends — and differ only in the revision read:
 
-    $ (value md5, all three, at d710051)
-    1d141c0ea1a0b20b1564b68c64f8a602  P31-95
-    1d141c0ea1a0b20b1564b68c64f8a602  P31-96
-    1d141c0ea1a0b20b1564b68c64f8a602  P31-97
+    $ for u in P31-95 P31-96 P31-97; do git show d710051:${u}_UNIT.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["record_correction"])' | md5sum; done
+    f93eddd1dfdfd9fb6529dc738c059f0d  -
+    f93eddd1dfdfd9fb6529dc738c059f0d  -
+    f93eddd1dfdfd9fb6529dc738c059f0d  -
 
 After — each unit's own text, distinct, and none of them claims an emitter that does not exist:
 
-    $ (value md5 of record_correction in the shipped records at d5d7ffc)
-    5877fcc35c27a0cf…  P31-95   (38/0, the import-vs-edit correction above)
-    644531ddc6c14492…  P31-96   (311/0 over its two commits; gate, no figure of its own)
-    49622f08a55312c9…  P31-97   (11/4 over its two documents; the 8/3 supersession)
+    $ for u in P31-95 P31-96 P31-97; do git show e6aa4f8:${u}_UNIT.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["record_correction"])' | md5sum; done
+    1f29858119a705ab2eb0eabb7fc3a909  -     P31-95   (38/0, the import-vs-edit correction above)
+    dd08c6755f388da5927c22c8b5bd9f02  -     P31-96   (311/0 over its two commits; gate, no figure of its own)
+    b4ce722f1451459fcbec987299d175d3  -     P31-97   (11/4 over its two documents; the 8/3 supersession)
 
-Note on the brief's own number: it quoted the shared string as md5 f93eddd1dfdfd9fb6529dc738c059f0d.
-That value does not reproduce under any derivation I ran (value md5, raw JSON line md5, whole-file
-md5 of each record, at both a1c63fc and d710051 — the three whole-file md5s are ead14985…, cfe2245a…,
-b63b8b90…). The finding it supports is nonetheless confirmed and is what I acted on: the string was
-identical in all three. Recorded because a chain that keeps producing unreproducible numbers should
-say so when it finds one, including in its own brief.
+**Correction to the paragraph that stood here until P31-104.** It called the brief's quoted value
+f93eddd1dfdfd9fb6529dc738c059f0d unreproducible. It reproduces in one command, in the form above: it is
+the before-value under `print()`. The paragraph's own "after" values (5877fcc3…, 644531dd…, 49622f08…)
+were taken with `end=""` — the value with no newline — so it printed two different instruments side by
+side and then doubted the one it had not used. Same values, same text, one instrument each:
+
+    $ ... print(json.load(sys.stdin)["record_correction"],end="") ... | md5sum     (end="": no newline)
+    1d141c0ea1a0b20b1564b68c64f8a602  -     (before, at d710051)
+    5877fcc35c27a0cf…  644531ddc6c14492…  49622f08a55312c9…     (after, at e6aa4f8)
+
+All six numbers reproduce. "Under any derivation I ran" was true and the conclusion drawn from it was
+false — the same class as the census this same unit miscounted elsewhere.
 
 **The emitter claim is gone.** Measured: `unit_record.py` emits repo, head_sha, head_sha_resolved,
 files_touched, lines_added, lines_removed, parent_sha, branch, pushed, pushed_refs, suite, rounds,

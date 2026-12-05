@@ -27,7 +27,13 @@ carries **14 of 14**, plus the shipped product comment's figure groups at a0e2d8
 partly reaches (L6 — L12), plus the receipt roots (L4) and the unit records (L5).
 
     $ git show a1c63fc:P31-91_PROSE.md | grep '^| ' | grep -v -e '^| figure' -e '^|---' | wc -l   -> 14
-    $ grep -c '^| ' P31-91_PROSE.md | grep -v ... (14 rows; all 14 have an anchor in L1-L3, L6-L12)
+    $ grep '^| ' P31-91_PROSE.md | grep -v -e '^| figure' -e '^|---' | wc -l                          -> 14
+
+The second command replaces the elided `grep -c '^| ' P31-91_PROSE.md | grep -v ...` that stood here
+until P31-104: it could not be run as printed, and the elision hid an off-by-one — `grep -c '^| '` on
+that file returns **15**, because the header row `| figure |` also begins with a pipe. The 14 is the
+data-row count after the same two exclusions the first command applies, and both forms now run and
+print it.
 
 The title claims the shipped comment and the record chain, and it now carries both. It does NOT claim
 any figure outside the two arms this chain measured at 8f60907 / 0031a1f, and it does not claim a suite
@@ -62,10 +68,54 @@ product commit and its own gate.
 ## How to use an anchor
 
 Each anchor below is a literal string that `grep -c` returns exactly 1 for, in the named file, **at the
-revision named**, and the proof column prints the command and the count that was measured. Some rows
-print a count of 0 on purpose: where the claim being recorded is *"the cited support does not contain
-this figure"*, the zero IS the finding, and it is labelled a receipt RESULT rather than offered as an
-anchor. That distinction is the adjudication in P31-101_RECORDS.md, §A2.
+revision named**, and the proof column prints the command and the count that was measured. That is the
+whole of what an anchor asserts, and it is worth stating what it does not assert: **the set verifies that
+each anchored sentence exists at the named revision; it does not verify that a receipt's number is true.**
+Receipts are the half a reader must check by hand — every `grep -c '^--- PASS'` line below is a count over
+a log, and no anchor row covers it. P31-104 re-ran all of them and found the reason this sentence is
+needed: L7 carried two counts that no command over the named files returned (see L7).
+
+Corrected census, measured over the shipped index at e6aa4f8 — the sentences that stood here until
+P31-104 said *"some rows print a count of 0 on purpose"*, and P31-101_RECORDS.md §A1 said *"two of those
+41 are '-'"*. Both are miscounts of a real distinction, and the distinction is the one below, not a row
+count:
+
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | wc -l                          -> 41
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | awk -F'\t' '$4==0'  | wc -l     -> 0
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | awk -F'\t' '$4=="-"' | wc -l    -> 0
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep '^ANCHOR' | awk -F'\t' '{print $4}' \
+        | sort | uniq -c                                                                        -> 41 1
+    $ git show e6aa4f8:P31_CITATION_INDEX.md | grep -c 'ANCHOR'                                 -> 44
+
+**0 of the 41 anchor rows print a count of 0, and 0 carry a `-` in the count field: every one of the 41
+expects exactly 1.** (44 is the count of lines containing the word ANCHOR — the 41 rows plus three
+prose/format lines that name them.) The two zeros are therefore not "rows that print 0 on purpose" and
+not dashes: they are **receipts outside the anchor set** — L1's `grep -c '^--- PASS'` over
+p3190_MD_load_c8_r1/r2 returns 0 and 0, and that 0 is the finding L1 exists to record (the P31-91 row
+cited support that did not contain its figure). A receipt may be 0, 2, or a byte count; an anchor row
+may only be 1. That is the adjudication in P31-101_RECORDS.md §A2, restated here in the form the table
+actually takes.
+
+**And the pin is not in any log.** Every "at 8f60907" / "at 0031a1f" in this index is taken from the
+records, not from the receipts: no cited log contains either pin string.
+
+    $ cd /opt/data/tmp/probe123 && grep -cE '8f60907|0031a1f' p3188_logs/p3188_MD_head_load_c8.log \
+        p3188_logs/q_HEAD_MD_load_c8_rep2.log p3190_logs/p3190_MD_load_c8_r1.log \
+        p3190_logs/p3190_MD_load_c8_r2.log p3190_logs/p3190v2_MD_load_c8_r3.log \
+        p3190_logs/p3190v2_MD_load_c8_r4.log
+    0
+    0
+    0
+    0
+    0
+    0
+    (swept wider, over all 26 distinct log paths this index names: 26 of 26 return 0)
+
+The shipped comment does not carry the pin into the receipts either — it names no log at all:
+`git -C /opt/data/tmp/probe123/wt-p3001 show a0e2d80:internal/server/relay_sec.go | grep -cE
+'p3190|p3188|_load_c8'` -> 0. So the pin is a claim about the run, sourced from the records that
+accompanied it, and a log identifies its arm by content (test name, timestamps, assertion kinds) rather
+than by a pin string. This index says so rather than implying the receipts carry what they do not.
 
 A reader resolves a claim by grepping the anchor; the line number it lands on is an output of grep,
 never an input to a citation. The `ANCHOR` rows at the foot of this file are machine-checkable and
@@ -216,13 +266,36 @@ content anchors (in wt-p3001/internal/server/relay_sec.go @ a0e2d80, grep -c = 1
 ### L7 — M-D under load, mutation arm (comment :535)
 
 claim: under load (6 busy loops, that cell alone, `-count=8`) the mutation gave 1 of 8 and 2 of 8 PASS.
+The two figures the comment quotes are receipted by the P31-88 pair named in L1, not by the four later
+p3190 reps — those measured 0, 0, 0, 1. Both sets are printed below, in the form they were run, because
+naming the wrong one is the defect this block carried until P31-104.
 
-receipts:
-    $ grep -c '^--- PASS' p3190_logs/p3190_MD_load_c8_r1.log   -> 1
-    $ grep -c '^--- PASS' p3190_logs/p3190_MD_load_c8_r2.log   -> 2
-    $ grep -c '^--- PASS' p3190_logs/p3190v2_MD_load_c8_r3.log -> 0
-    $ grep -c '^--- PASS' p3190_logs/p3190v2_MD_load_c8_r4.log -> 1
-    (four reps, RUN=8 each; the comment quotes r1 and r2)
+receipts for the comment's 1 and 2 (the P31-88 draws; `kinds.py` labels these two rows "parent M-D load
+head" and "parent M-D load head rep2"):
+    $ grep -c '^--- PASS' p3188_logs/p3188_MD_head_load_c8.log  -> 1    (RUN=8)
+    $ grep -c '^--- PASS' p3188_logs/q_HEAD_MD_load_c8_rep2.log  -> 2    (RUN=8)
+    $ grep -c '^=== RUN' p3188_logs/p3188_MD_head_load_c8.log    -> 8
+    $ grep -c '^=== RUN' p3188_logs/q_HEAD_MD_load_c8_rep2.log   -> 8
+
+the four later reps at the same arm, which the comment does NOT quote and which do not measure 1 and 2:
+    $ grep -c '^--- PASS' p3190_logs/p3190_MD_load_c8_r1.log     -> 0    (RUN=8)
+    $ grep -c '^--- PASS' p3190_logs/p3190_MD_load_c8_r2.log     -> 0    (RUN=8)
+    $ grep -c '^--- PASS' p3190_logs/p3190v2_MD_load_c8_r3.log   -> 0    (RUN=8)
+    $ grep -c '^--- PASS' p3190_logs/p3190v2_MD_load_c8_r4.log   -> 1    (RUN=8)
+
+Reconciliation with L1, stated rather than implied: L1 quotes the same two p3190 logs at PASS=0 and 0 as
+a receipt RESULT — the evidence that the P31-91 table row cited support that did not contain its figure.
+This block until P31-104 quoted those same two logs with counts of 1 and 2 attached, which no command over
+those files returns. The 0/0 is L1's finding and stands; the 1 and 2 belong to the p3188 pair, and are now
+printed from the files that carry them. Both readings are true of different files, which is why both file
+paths are printed instead of a number without one.
+
+What the four later reps do to the claim: they do not contradict it — the same mutant arm, run again on a
+later load session, drew 0/0/0/1 where the P31-88 session drew 1 and 2. That is the comment's own point
+(the PASS count on this protocol is a flaky meter), and it is stated here so a reader is not left to
+conclude either set is the only one.
+
+receipt root: /opt/data/tmp/probe123/ ; instrument for the arm labels: p3190_logs/kinds.py
 
 content anchor: `(6 busy loops, that cell alone, -count=8) it gave 1` in relay_sec.go @ a0e2d80 -> grep -c = 1
 
@@ -379,24 +452,81 @@ P31-101 restores the `:242` occupant note where it belongs — in the demoted-ad
 clause, not one sentence — and leaves the marker at 739 chars. The marker already points here (`^### L1`),
 so lengthening it would only duplicate a claim this file now carries.
 
-## Closes — the convention, reversed deliberately by P31-101
+## Closes — the convention, and the two documents a close can be
 
-`git ls-files | grep -c '_CLOSE'` -> 5 at d710051, all P23/P25 reviews; no P31-9x `*_CLOSE.md` had ever
-been tracked here. That was an accident of history, not a policy, and P31-100's fix list recorded it as
-one: the records that shipped were PROSE / CORRECTIONS / MARKERS / RECORDS / REGATE plus UNIT.json, and
-the close stayed in /opt/data/tmp/probe123/P31/ referenced only by `close_artefact`.
+Census, three instruments, because the sentence that stood here until P31-104 was stale for the head it
+was printed in:
 
-**Stated convention from P31-101 onward: closes SHIP with their unit.** The reason is that a
-`close_artefact` path pointing outside the repo is the same defect class as a marker pointing at a /tmp
-copy — a shipped record naming a document a reader cannot open — and P31-99 already had one. So P31-99's
-three files are tracked from this commit:
+    $ git ls-tree -r --name-only d710051 | grep -c '_CLOSE'   -> 5      (all P23/P25 reviews)
+    $ git ls-tree -r --name-only e6aa4f8 | grep -c '_CLOSE'   -> 7
+    $ git ls-files | grep -c '_CLOSE'                         -> 7      (HEAD = e6aa4f8 before P31-104)
 
-    $ git ls-files | grep -c 'P31-99'   -> 3
-      P31-99_RECORDS.md, P31-99_CLOSE.md, P31-99_UNIT.json
+At d710051 no P31-9x `*_CLOSE.md` had ever been tracked here; the records that shipped were PROSE /
+CORRECTIONS / MARKERS / RECORDS / REGATE plus UNIT.json, and the close stayed in
+/opt/data/tmp/probe123/P31/ referenced only by `close_artefact`. P31-99 and P31-101 changed that, so the
+census is now dated rather than stated in the present tense: **5 at d710051, 7 at e6aa4f8**, the two
+additions being P31-99_CLOSE.md and P31-101_CLOSE.md.
 
-P31-101's own close ships the same way. `close_artefact` still records the /tmp working path each unit
-wrote to; the tracked sibling is the shipped one, and the two are byte-identical at the commit that
-introduces them.
+**The convention, stated as (b) — closes ship at a distinct parent path.** P31-101's paragraph here
+asserted that the tracked sibling and the /tmp close were the same bytes at the commit introducing them.
+They are not, and the difference is not cosmetic:
+
+    $ git show e6aa4f8:P31-101_CLOSE.md | wc -c ; git show e6aa4f8:P31-101_CLOSE.md | wc -l
+    3155
+    56
+    $ git show e6aa4f8:P31-101_CLOSE.md | grep -c '^## A[1-6]'   -> 0
+    $ wc -c < /opt/data/tmp/probe123/P31/P31-101_CLOSE.md ; wc -l < /opt/data/tmp/probe123/P31/P31-101_CLOSE.md
+    10269
+    169
+    $ grep -c '^## A[1-6]' /opt/data/tmp/probe123/P31/P31-101_CLOSE.md   -> 6
+    $ git show e6aa4f8:P31-101_CLOSE.md | md5sum
+    e3ca442a48da0dd1333190fef7debee9  -
+    $ md5sum < /opt/data/tmp/probe123/P31/P31-101_CLOSE.md
+    6e1a18b5f7dc8cf148510567965d5d10  -
+
+False by 7114 bytes and by content: the tracked file is the unit's own 56-line close (line 3 reads
+`unit: P31-101 (coder=index-completeness)`), and it carries none of the six A-sections, none of the
+self-correction account and none of the char/byte table that the 169-line parent-authored document
+carries. Both documents are real closes of the same unit at different levels; the error was claiming one
+was the other.
+
+**Authorship, corrected.** P31-103 gated this and read the 7af87c5 commit as the parent committing its own
+close. Measured, the commit object says otherwise:
+
+    $ git log -1 --format='%ci %s' 7af87c5
+    2026-12-05 15:24:26 +0000 P31-101: commit the unit's own records — the artefact, the close, and P31-...
+    $ date -r /opt/data/tmp/probe123/P31/P31-101_CLOSE.md '+%Y-%m-%d %H:%M:%S'
+    2026-12-05 15:39:11
+
+Thirteen minutes separate them, in the direction that matters: the committed bytes existed at 15:24:26 and
+carry the unit's own summary format; the parent-authored document was written at 15:39:11, after every
+commit in the unit's range (the last is 470ad63 at 15:26:10). It appears in no commit:
+
+    $ for c in 7af87c5 671c2b7 f385f9d 470ad63 e6aa4f8; do git show $c:P31-101_CLOSE.md | md5sum; done
+    e3ca442a48da0dd1333190fef7debee9  -   (identical at all five — the unit's own close, never replaced)
+
+So: the unit committed its own close to that path at 7af87c5; the parent-authored close is a later,
+untracked document. The child is not a counter-example of the convention — it is one of the two documents
+the convention now has to name. (Provenance of the commits themselves is `%an = user.email` on all seven in
+the range, i.e. one committer identity for both roles; authorship of a *document* is not recoverable from
+`%an`, which is why this is argued from timestamps and content shape, the two instruments that do differ.)
+
+**Convention (b), stated:** the unit's own close ships at `P31-1NN_CLOSE.md`, and a parent-authored close
+ships beside it at `P31-1NN_CLOSE_PARENT.md`. Neither path can overwrite the other, both documents ship,
+and each is named for what it is. P31-101's parent-authored close is tracked from P31-104 at that path:
+
+    $ ls -l P31-101_CLOSE.md P31-101_CLOSE_PARENT.md    -> 3155 B and 10269 B, distinct paths, distinct md5s
+
+The alternative — convention (a), "from P31-102 onward", recording 100 and 101 as non-complying — was
+rejected because it leaves two units' parent closes naming documents a reader cannot open, which is the
+defect the convention exists to remove. Under (b) the same files ship and the naming problem disappears.
+
+Two instances remain non-compliant and are recorded rather than quietly fixed, because shipping another
+unit's document is that unit's booking: P31-99's `close_artefact` still points at
+`/opt/data/tmp/probe123/P31/P31-99_CLOSE.md` although the tracked close carries the same bytes and the
+same md5 (d9dd4cbb, 7409 B both), and P31-100's parent-authored close (7755 B) is tracked nowhere. P31-104
+ships its own close under this convention and adds P31-101's parent document; it does not re-track 99 or
+100. Both are open items.
 
 ## ANCHOR rows — machine-checked
 
