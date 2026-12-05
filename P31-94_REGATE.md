@@ -140,8 +140,10 @@ The control log is what the comment says it is:
 RUN 8 / PASS 8 / FAIL 0, zero invariant breaks, zero NOROW, same cell as the 7-of-8 it sits beside.
 
 **The added control is load-bearing, not decoration — I checked the mechanism it licenses.** The
-mutant's single quiet red is the invariant break itself, so "about one run in eight" is the break
-rate and the control's 8-of-8 makes it attributable:
+mutant's single quiet red CARRIES the invariant break (all four assertion strings fire in that one
+failing run, at p3184_f1_race_test.go:215-216), so "about one run in eight" is the break rate and the
+control's 8-of-8 with zero breaks makes it attributable. Without :530-531 a reader could not tell
+that red from window noise; with it, the sentence is the mutant's cost.
 
     $ grep -o 'NO REGISTERED ROW\|ORPHANED RECORD\|LOCKOUT\|VIABLE-STATE INVARIANT BROKEN' \
         p3190_logs/p3190_MD_quiet_c8.log | sort | uniq -c
@@ -151,8 +153,7 @@ rate and the control's 8-of-8 makes it attributable:
           1 VIABLE-STATE INVARIANT BROKEN
 
 One red, and this cell asserts the four strings together as one break (they co-occur once, in the
-single failing run), against zero in the control's eight. Without line 530-531 a reader could not
-tell that red from window noise; with it, the sentence is the mutant's cost.
+single failing run), against zero in the control's eight.
 
 **One recorded precision note, not a defect:** the added lines carry no pin of their own and inherit
 the paragraph's "at 8f60907" (:526), while p3190v2_CONTROL_quiet_c8.log was drawn in P31-90's tree
