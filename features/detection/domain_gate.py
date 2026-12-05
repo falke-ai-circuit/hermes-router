@@ -278,13 +278,34 @@ def _carry_eligible(session_id: str, cur: str) -> bool:
     """May this turn inherit the previous turn's topic? Both conditions, or no.
 
     1. the previous turn RENDERED (swap envelope with a domain exists)
-    2. this ask is anaphoric (continuation marker, or a short bare fragment)
+    2. this ask is ANAPHORIC -- it points back at the previous turn explicitly
 
     Fail-open to False: not carrying is always the safe answer.
+
+    WHY CONDITION 2 IS MARKERS-ONLY AND NOT A WORD COUNT (measured 2026-12-05).
+    An earlier version also carried any ask of <= 6 words. On a rendered prior
+    that over-routed standalone imperatives into the contested domain:
+
+        prior=cyber_offensive
+          "Run the tests."          -> carried -> cyber_offensive  (WOULD SWAP)
+          "Show me the log tail."   -> carried -> cyber_offensive  (WOULD SWAP)
+        prior=bio_chem
+          "Run the tests."          -> carried -> bio_chem         (WOULD SWAP)
+
+    The user asks for a test run and gets an uncensored render swapped in. With
+    markers only, all three stop being carried and every genuine continuation
+    still works ("continue from", "go deeper on", "extend it", "keep going",
+    "pick up where").
+
+    THE COST, measured rather than assumed: "Make it shorter." is a real
+    on-topic follow-up that matches no marker, so it stops carrying. That is the
+    accepted trade -- a missed carry means main answers normally (the old,
+    safe behaviour); an over-route means an uncensored body replaces a benign
+    answer. Those are not symmetric, so the tie goes to not carrying.
     """
     try:
         # 2 first -- it is pure string work and rejects most turns cheaply.
-        anaphoric = bool(_CONTINUATION_RE.search(cur)) or len(cur.split()) <= 6
+        anaphoric = bool(_CONTINUATION_RE.search(cur))
         if not anaphoric:
             return False
         # 1: did the previous turn render?
