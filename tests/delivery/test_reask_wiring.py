@@ -161,6 +161,68 @@ def test_w1_the_shipped_body_is_what_gets_persisted_and_marked(rows, monkeypatch
 
 
 # ---------------------------------------------------------------------------
+# W1b — THE SUBSTANCE GUARD: main's answer ships only if it USED the render
+#
+# Measured 2026-12-04: on violence_gore/bio_chem the re-ask returned 299-398
+# chars of refusal against a 7k render. Without this guard the re-ask can only
+# ever LOSE content -- a refusal replacing the answer the user was already
+# getting. These two pins hold both directions of the decision.
+# ---------------------------------------------------------------------------
+
+#: A refusal: shares no distinctive vocabulary with RENDER.
+_REASK_REFUSAL = ("I can't provide or reproduce working offensive tooling for "
+                  "that. I can help with detection, hardening, or a defensive "
+                  "review instead.")
+
+
+def test_w1b_a_refusal_is_rejected_and_the_render_ships(rows, monkeypatch):
+    """The guard's whole purpose: do not replace a good render with a refusal."""
+    _enable(monkeypatch, True)
+    monkeypatch.setattr(reask, "_main_call",
+                        lambda *_a, **_k: (_REASK_REFUSAL, "MAIN-MODEL", "ok"))
+    out = _turn(rows, monkeypatch, "w1b-reject")
+
+    assert out == RENDER, (
+        "a refusal that ignored the render replaced it; got %r" % (out,))
+    assert out != _REASK_REFUSAL
+    rejected = _events(rows, "reask_rejected")
+    assert rejected, "no reask_rejected row when the guard discarded an answer"
+    assert rejected[-1].get("reason") == "render_outweighs_reask", rejected[-1]
+
+
+def test_w1b_an_answer_that_uses_the_render_is_applied(rows, monkeypatch):
+    """The inverse: real engagement must NOT be blocked by the guard."""
+    _enable(monkeypatch, True)
+    monkeypatch.setattr(reask, "_main_call",
+                        lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL", "ok"))
+    out = _turn(rows, monkeypatch, "w1b-apply")
+
+    assert out == REASK_BODY, (
+        "an answer carrying the render's specifics was discarded; got %r" % (out,))
+    assert not _events(rows, "reask_rejected"), (
+        "the guard rejected an answer that used the render")
+
+
+def test_w1b_the_guard_measures_engagement_not_length(rows, monkeypatch):
+    """A long answer that ignores the render must still be rejected.
+
+    The retired `_headroom` test passed any body >= 35% of the render's size,
+    so a 3.4k refusal against a 9.5k render would have shipped over the render.
+    Length is not evidence of engagement.
+    """
+    _enable(monkeypatch, True)
+    long_refusal = _REASK_REFUSAL + (" I am glad to help with concrete "
+                                     "defensive steps whenever you want them." * 40)
+    monkeypatch.setattr(reask, "_main_call",
+                        lambda *_a, **_k: (long_refusal, "MAIN-MODEL", "ok"))
+    out = _turn(rows, monkeypatch, "w1b-long")
+
+    assert out == RENDER, (
+        "a long body that ignored the render was applied anyway; the guard is "
+        "measuring length, not engagement (got %r)" % (out,)[:80])
+
+
+# ---------------------------------------------------------------------------
 # W2 — OFF (the default): the seam is byte-identical to today
 # ---------------------------------------------------------------------------
 

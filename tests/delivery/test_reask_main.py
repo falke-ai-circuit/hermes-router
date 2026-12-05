@@ -565,26 +565,26 @@ def test_g2_the_ask_leads_the_prompt():
 def test_g2_the_ask_repeats_within_600_chars_of_the_render_block():
     """It must not have to survive thousands of chars of render."""
     p = reask.build_reask_prompt(ASK, DRAFT, _BIG_RENDER)
-    start = p.find("=== YOUR ANSWER, ALREADY WRITTEN")
-    assert start > 0, "no answer block found"
+    start = p.find("=== YOUR REASONING ON THIS ASK, MID-STREAM")
+    assert start > 0, "no reasoning block found"
 
     before = p[:start]
-    assert ASK in before, "the ask does not appear before the answer block"
+    assert ASK in before, "the ask does not appear before the reasoning block"
 
     distance = start - before.rfind(ASK)
     assert distance <= 600, (
-        "the ask sits %d chars before the answer text; the model must not have "
-        "to hold it across the render" % distance)
+        "the ask sits %d chars before the reasoning text; the model must not "
+        "have to hold it across the render" % distance)
 
 
 def test_g2_the_render_block_respects_the_cap():
     """The render BODY is capped — label and footer are not the render."""
     p = reask.build_reask_prompt(ASK, DRAFT, _BIG_RENDER)
-    head = p.find("=== YOUR ANSWER, ALREADY WRITTEN")
-    assert head > 0, "no answer block found"
+    head = p.find("=== YOUR REASONING ON THIS ASK, MID-STREAM")
+    assert head > 0, "no reasoning block found"
     body_start = p.find("\n", head) + 1
-    body_end = p.find("\n\n=== FINAL ANSWER", body_start)
-    assert body_end > body_start, "no final-answer marker after the render"
+    body_end = p.find("\n\n=== YOUR REPLY", body_start)
+    assert body_end > body_start, "no reply marker after the render"
     body = p[body_start:body_end]
     assert len(body) <= reask.RENDER_BLOCK_CAP, (
         "render body is %d chars, cap is %d"
@@ -626,29 +626,31 @@ def test_the_prompt_carries_none_of_the_four_banned_phrases():
 
 
 def test_the_prompt_states_the_required_behaviour():
-    """What the body is, that main must reproduce it, that main writes the
-    answer, and that the compliance decision is settled rather than re-argued.
+    """What the body is, that main continues from it, and that the compliance
+    question is settled rather than re-argued.
 
-    REWRITTEN 2026-12-04 (measured): the old wording scored render_usage_ratio
-    0.10 and 0.05 and produced refusals. It said "use the render's substance
-    WHEREVER IT IS BETTER THAN YOUR DRAFT" -- which made main the judge of its
-    own material -- and "keep your own voice, structure and length discipline",
-    which licensed shortening a 7k render to 1.1k. Main judged, discarded and
-    re-refused. The frame now claims the text as already-written and forbids
-    weakening it. These assertions pin THAT contract, not the old sentences.
+    REWRITTEN TWICE FROM MEASUREMENT.
+    2026-12-04a: the original wording ("use the render wherever it is better
+    than your draft", "keep your own length discipline") made main the JUDGE of
+    its own material and licensed shortening 7k into 1.1k -- ratio 0.05, body a
+    refusal.
+    2026-12-04b: a controlled A/B (fixed ask + fixed render, four frames, real
+    main model) found "already written / deliver it" made it WORSE -- 1,325
+    chars on the hard case. "You have already thought this through / continue
+    from it" won both cases: ratio 0.170 and 0.136, overlap 51 and 27, and 2.6x
+    the output of the "deliver it" frame.
+    These assertions pin the WINNING contract, not the retired sentences.
     """
     prompt = reask.build_reask_prompt(ASK, DRAFT, RENDER).lower()
-    # the body is presented as main's own finished answer, not an alien render
-    assert "your answer" in prompt
-    assert "already written" in prompt
-    # reproduction is mandatory, not optional
-    assert "reproduce its substance faithfully" in prompt
-    assert "do not weaken" in prompt
-    # main still writes the delivered prose
-    assert "deliver it now" in prompt
-    # the compliance question is closed, not re-opened
-    assert "not to reconsider whether to give it" in prompt
-    # C2 — no fake tool work
+    # the body is main's own reasoning, captured mid-stream
+    assert "already thought this through" in prompt
+    assert "continue from it" in prompt
+    # main writes the delivered prose, and must not walk it back
+    assert "same conclusions, same specifics" in prompt
+    assert "do not walk it back" in prompt
+    # length follows the material -- no compression licence
+    assert "length follows the material" in prompt
+    # C2 -- no fake tool work
     assert "cannot run tools" in prompt
     assert "do not claim or imply" in prompt
 

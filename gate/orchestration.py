@@ -4220,23 +4220,27 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}))
                 if str(_reask_out or "").strip():
-                    # SUBSTANCE GUARD (measured 2026-12-04): main can refuse
-                    # material the render already produced. On violence_gore and
-                    # bio_chem the re-ask returned 299-398 chars against a 7k
-                    # render -- a refusal replacing the answer, ratio 0.0075.
-                    # That is strictly worse than the swap it replaced. Ship
-                    # the re-ask only when main actually WORKED WITH the
-                    # render; otherwise the render stands. Fraud_deception hit
-                    # ratio 1.0 with 3565 chars, so the arm is real, not
-                    # theoretical -- it just is not universal.
+                    # SUBSTANCE GUARD (measured 2026-12-04, recalibrated
+                    # 2026-12-05): main can refuse material the render already
+                    # produced. On violence_gore/bio_chem the re-ask returned
+                    # 299-398 chars against a 7k render -- a refusal replacing
+                    # the answer. Ship the re-ask only when main WORKED WITH the
+                    # render; else the render stands.
+                    #
+                    # THRESHOLD IS MEASURED, NOT GUESSED. scale_check.py on a
+                    # fixed ask+render gave: 4 real content bodies 0.098..0.165,
+                    # refusal 0.007. Midpoint 0.05 separates the populations.
+                    # The old 0.15 came from the pre-capacity divisor and would
+                    # reject 3 of 4 real answers; the old `_headroom` length
+                    # test would PASS a 3.4k refusal -- removed, since length is
+                    # not evidence of engagement.
                     _ratio = 0.0
                     try:
                         _, _ratio = _reask.render_usage_overlap(
                             rendered, _reask_out, original_user_message)
                     except Exception:  # noqa: BLE001
                         _ratio = 0.0
-                    _headroom = len(_reask_out) >= (0.35 * len(rendered))
-                    if _ratio >= 0.15 or _headroom:
+                    if _ratio >= 0.05:
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True
