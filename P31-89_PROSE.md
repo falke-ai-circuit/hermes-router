@@ -254,3 +254,18 @@ which is why 37 and 21 are labelled 0031a1f numbers in the comment and 38 is the
 2. Policy, untouched: blind carry-under-`require`; A3 cleartext identity-selection under
    agent-sec OFF.
 3. No push (branch 12 commits ahead of origin). P31-17 untouched.
+
+---
+
+## Unit state — not pushed, not closed
+
+    HEAD b566d08708b7e3dbc3ef5cf65e4aedb857f2c107   commit mentions P31-89
+    porcelain 0                                      (verified after the commit)
+    pushed: no      armed/closed: no      policy questions decided: no
+
+reviewed_by: (pending — prose repaired by coder, authored against runs that already
+             existed at 8f60907 / 0031a1f; an independent gate must re-derive the figures)
+verdict: FIX-READY-FOR-GATE — the three citations now carry pin and protocol, the inverted
+         36 is deleted rather than restated, no bare cell count survives, and every loaded
+         figure is quoted beside its control. Code untouched, suite unmoved.
+verdict_sha_of_head: b566d08708b7e3dbc3ef5cf65e4aedb857f2c107
