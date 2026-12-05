@@ -319,7 +319,7 @@ what it changed, and that is what ran, against the shipped blobs after commit:
        P31-96   parse OK  keys=25  lines=311/0
        P31-97   parse OK  keys=25  lines=11/4
        P31-99   parse OK  keys=26  lines=369/0
-       P31-101  parse OK  keys=25  lines=716/33
+       P31-101  parse OK  keys=25  lines=766/33
     == 4. every record's bare keys name a repo where its files EXIST ==
        OK    P31-95  files_resolve=yes product_head=commit
        OK    P31-96  files_resolve=yes product_head=commit
@@ -327,10 +327,10 @@ what it changed, and that is what ran, against the shipped blobs after commit:
        OK    P31-99  files_resolve=yes product_head=commit
        OK    P31-101 files_resolve=yes product_head=commit
     == 5. files_touched reconcile with lines_* (docs commit) ==
-       P31-101 docs_commit.range=d5d7ffc^..7af87c5  documents=3  lines=716/33
+       P31-101 docs_commit.range=d5d7ffc^..671c2b7  documents=3  lines=766/33
        P31-99  docs_commit.range=d5d7ffc^..d5d7ffc  documents=2  lines=369/0
     == 6. working tree == shipped HEAD (nothing left uncommitted) ==
-       dirty=0  HEAD=7e6a0a1 P31-101: ship the unit's own UNIT record in the two-anchor sha…
+       dirty=0  HEAD=f385f9d P31-101: record the extended docs range after the verification…
     == 7. product tree untouched ==
        porcelain=0  wt-p3001 HEAD=a0e2d80
 
