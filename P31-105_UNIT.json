@@ -1,0 +1,104 @@
+{
+  "agents": {
+    "author": "coder=close-convention-enforcer",
+    "planner": null,
+    "reviewer": null
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "no product code: wt-p3001 at a0e2d80, porcelain 0, diff dbaaa20..a0e2d80 = 2 comment lines; the :1617 citation at relay_sec.go:588 is a separate product-authorised unit and was not attempted",
+      "no historical gate or close edited in place: P31-99_CLOSE.md, P31-100_CLOSE.md, P31-101_CLOSE.md, P31-101_CLOSE_PARENT.md, P31-104_CLOSE.md and P31-104_CLOSE_PARENT.md are byte-identical at 6655816 and HEAD (git diff --stat over those paths is empty); the parent close was copied with cp only",
+      "no suite run: docs-only diff, no executable byte differs, so no green line is produced or claimed",
+      "neither policy question decided: blind carry-under-`require`; A3 cleartext identity-selection under agent-sec OFF",
+      "no push; P31-17 untouched; unit_record.py (P31-102, parent-owned) not widened into; the nineteen uncommitted closes and P31-95/96/97's unresolvable records are reported as open items rather than repaired here"
+    ]
+  },
+  "close_artefact": "P31-105_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-105_CLOSE.md",
+  "docs_commit": {
+    "note": "Two commits, both mentioning the unit. The sha stated here is the second of the pair; this record lands in a third commit that changes only this record, because a record cannot state the sha of the commit that contains it and asserting its own diff size before the diff exists is the defect class this chain keeps producing -- so lines_* are null rather than guessed.",
+    "commits": [
+      "3c91afd P31-105: commit the parent close verbatim; repoint close_artefact at docs paths; census clause",
+      "7456545 P31-105: P31-100's close and UNIT record, absent from every commit, committed verbatim"
+    ],
+    "range": "6655816..7456545",
+    "repo": "/opt/data/plugins/hermes_router",
+    "unit_documents": [
+      "P31-105_RECORDS.md",
+      "P31-105_CLOSE.md",
+      "P31-105_UNIT.json"
+    ],
+    "correction_scope": {
+      "note": "Four UNIT records were edited outside this unit's own work product, and two artefacts were committed that no unit in this tree had committed. Each is disclosed in P31-105_RECORDS.md at the point of the claim: P31-99/P31-101/P31-104 close_artefact repointed with the /tmp path kept as close_artefact_working_copy; P31-104_UNIT.json is the fourth, repointed for uniformity because its path already resolved, and is not counted among the three the brief names; one clause added to P31_CITATION_INDEX.md's census.",
+      "files": [
+        "P31-99_UNIT.json",
+        "P31-101_UNIT.json",
+        "P31-104_UNIT.json",
+        "P31_CITATION_INDEX.md",
+        "P31-100_CLOSE_PARENT.md",
+        "P31-100_UNIT.json"
+      ]
+    },
+    "head_sha_resolved_in_this_repo": false,
+    "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name); it resolves in product_repo, where product_head_resolved is true"
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31-104_CLOSE_PARENT.md",
+    "P31-100_CLOSE_PARENT.md",
+    "P31-100_UNIT.json",
+    "P31-99_UNIT.json",
+    "P31-101_UNIT.json",
+    "P31-104_UNIT.json",
+    "P31_CITATION_INDEX.md",
+    "P31-105_RECORDS.md",
+    "P31-105_CLOSE.md",
+    "P31-105_UNIT.json"
+  ],
+  "head_sha_resolved": true,
+  "lines_added": null,
+  "lines_removed": null,
+  "measurement": {
+    "note": "Two anchors, one instrument, each key naming which it belongs to, the shape shipped from P31-101 onward. repo/head_sha_resolved/files_touched/lines_* describe the docs commit; product_repo/product_head/product_head_resolved/product_diff describe the product anchor.",
+    "docs_from": "/opt/data/plugins/hermes_router 6655816..7456545",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "verified_figures": {
+      "A1_parent_close": "src sha256 99d1cc75dc1bbd5518e26f64a3ec402e4bf124940c862a93ac97ce872f19e786 / 8070 B == blob sha256 99d1cc75dc1bbd5518e26f64a3ec402e4bf124940c862a93ac97ce872f19e786 / 8070 B; the brief's 8046 B matches no document (grep -rn 8046 over the docs tree and /tmp artefact set -> no hits)",
+      "A2_repoints": "P31-99_UNIT.json -> P31-99_CLOSE.md (7409 B, sha 68dcba60...); P31-101_UNIT.json -> P31-101_CLOSE_PARENT.md (10269 B, sha 72e12619...); P31-104_UNIT.json -> P31-104_CLOSE.md (4422 B, sha 0edacd88...); each blob sha equals the /tmp sha of the path the record used to name",
+      "A2c_P31_100": "git log --all --diff-filter=A -- P31-100_UNIT.json -> 0; git ls-files | grep -c P31-100_UNIT -> 0; disk 1204 B valid JSON sha d213b7b5...; its close 7755 B sha 540b2f1d... corroborated independently by tracked P31-104_CLOSE.md:57 ('7755 B'); its cited artefact P31-100_REGATE.md tracked at sha 850855eb...",
+      "A3_census": "8 tracked files at the (b) paths (2 close, 3 parent, 3 record); 2 units fully compliant (P31-101, P31-104); 3 of 6 units in the P31-100..105 band have a tracked close and 3 have a tracked record; all 3 tracked records resolve their close_artefact. Script: /opt/data/tmp/probe123/P31/_p31105_a3_census.py",
+      "A4_ambiguity": "grep ANCHOR | grep '\\-> *0' -> 2 in both P31-104_RECORDS.md and P31_CITATION_INDEX.md, both hits being the census receipts; ANCHOR-line counts 44 at e6aa4f8, 50 at HEAD, 52 after the clause; anchors 41/41 failing=0 after the edit"
+    },
+    "self_corrections": "Two figures in the artefact's first draft were wrong and replaced from measurement: grep -c ANCHOR written as 45 (measured 52) and the pre-unit raw _CLOSE match count written without its HEAD figure (9 at 6655816, 11 at HEAD, 6 of them P31 closes). Both corrections are stated in the committed artefact and in its close, not silently applied."
+  },
+  "parent_sha": "6655816f7f284584cab600662acc5c5731590dcb",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes. The 2 comment lines at dbaaa20..a0e2d80 predate every unit recorded here."
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": null,
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-105",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
