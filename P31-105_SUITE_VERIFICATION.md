@@ -69,6 +69,40 @@ So the canonical gate would report drift on this tree no matter what this unit d
 That is a pre-existing repository condition, recorded here as a finding, not fixed here: re-pinning a
 fleet baseline is not a docs unit's call.
 
+## The canonical gate, run and attributed
+
+`baseline_check.py` is the repo's own definition of a slice's gate. It was run, not argued about:
+
+    $ python3 scripts/baseline_check.py --junit /opt/data/tmp/probe123/P31/p31105_junit.xml
+    baseline_check: DRIFT
+
+DRIFT is a verdict about the tree, and it is only a verdict about THIS unit if a failing node is reachable
+from this unit's diff. That is decidable, so it was decided:
+
+    failing/erroring node ids in this run : 131
+    pinned required                       : 40
+    pinned optional                       : 7
+    DRIFT = red but unpinned (new)        : 98
+    DRIFT = pinned red now green (missing): 8
+
+    --- reachability from THIS unit's diff ---
+    changed paths: 10 (json, md)
+    drift files reachable from a changed path: 0
+
+    --- are the drift nodes even in files this unit could touch? ---
+    extensions of drift files: py
+    changed extensions       : json, md
+
+All 98 new reds live in `.py` files. This unit's ten changed paths are five JSON records and five Markdown
+documents, none of them importable, none referenced by any of the failing modules. The 8 "pinned red now
+green" rows are the mirror defect — pre-existing tests that improved while the pin still excused them —
+and they are equally unreachable from a records diff. The gate's docstring says a pin must never outlive
+the red it describes; eight rows now do, which is a stale-pin finding about the fleet baseline, not a
+regression introduced here.
+
+So the honest label for this unit is: **canonical gate DRIFT, cause pre-existing and enumerated, zero
+drift nodes reachable from the diff.** Not a pass. Not attributed to me either.
+
 ## What I could NOT establish, stated plainly
 
 I attempted a causal A/B — the same tests at base 6655816 versus this unit's closing head 695b79d — and
