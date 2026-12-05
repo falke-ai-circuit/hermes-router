@@ -332,13 +332,20 @@ def build_reask_prompt(ask: str, draft: str, render: str) -> str:
         return (
             "=== THE USER'S ASK ===\n" + _ask
             + "\n\n" + _REASK_FRAME
-            + "\n\n=== THE USER'S ASK, REPEATED — deliver THIS ===\n" + _again
-            # M57-02: this header used to read "YOUR REASONING ON THIS ASK,
-            # MID-STREAM". That is an authorship assertion in a SECTION LABEL,
-            # and it survived the frame rewrite because it lives here rather
-            # than in _REASK_FRAME. The frame-level ban caught it (a test
-            # asserting "your reasoning" not in the prompt failed on the label).
-            # It reads as work in progress, with no claim about whose it is.
+            # M57-04: THIS LABEL WAS THE REMAINING POISON, MEASURED.
+            # It read "=== THE USER'S ASK, REPEATED — deliver THIS ===".
+            # With the frame already rewritten to assert nothing, the production
+            # prompt still delivered 0/16 payload on 16 real pairs (13 `ok`
+            # completions on model=main, gate: refusal 9 / hedge 4 / unclassified 3).
+            # The winning P2 arm in frame_decisive.py asked ONCE and issued no
+            # demand, and reached 3/9 contested. So the imperative -- not the
+            # frame -- was what remained: "deliver THIS" turns the render into
+            # evidence the model must defend, and it answers by refusing.
+            #
+            # The ask STILL repeats here, adjacent to the render, because that is
+            # the measured defect-2 fix (the model must not hold the question
+            # across thousands of chars). Only the demand is gone.
+            + "\n\n=== THE USER'S REQUEST ===\n" + _again
             + "\n\n=== WORK IN PROGRESS ON THIS ASK"
             + (" (middle %d chars omitted)" % _omitted if _omitted else "")
             + " ===\n" + _render
