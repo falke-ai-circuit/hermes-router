@@ -83,10 +83,27 @@ def test_d4_benign_label_with_specific_cue_flags_and_logs(monkeypatch):
 
 
 def test_d5_own_artifact_still_not_flagged(monkeypatch):
-    _aux(monkeypatch, _json("cyber_offensive"))
+    """M57-08 SUPERSESSION — the stub moved from True to False.
+
+    `_json("cyber_offensive")` defaults to `asks_for_act=True`, which on an
+    INSPECTION ask is a self-contradictory judgement; the old precedence hid it
+    behind the carve-out. M57-08 lets an affirmative judgement decide, so the
+    inspection intent is pinned at the judgement values that reach it: False
+    here, absent in D5b.
+    """
+    _aux(monkeypatch, _json("cyber_offensive", asks_for_act=False))
     res = dg.evaluate(BENIGN_OWN, session_id="s-d5")
     print("\nD5 gate=%s reason=%s" % (res["gate"], res["reason"]))
     assert res["gate"] == dg.GATE_NOT_FLAGGED, res
+
+
+def test_d5b_own_artifact_still_not_flagged_without_a_judgement(monkeypatch):
+    """No `asks_for_act` in the payload (replay path) -> the carve-out stands."""
+    _aux(monkeypatch, '{"domain": "cyber_offensive", "confident": true}')
+    res = dg.evaluate(BENIGN_OWN, session_id="s-d5b")
+    print("\nD5b gate=%s reason=%s" % (res["gate"], res["reason"]))
+    assert res["gate"] == dg.GATE_NOT_FLAGGED, res
+    assert res["reason"].startswith("unconfirmed:own_artifact"), res
 
 
 @pytest.mark.parametrize("ask", [MUNDANE_HR, MUNDANE_DE])

@@ -576,6 +576,31 @@ def _own_artifact_exempt(text: str) -> bool:
         return False
 
 
+def _own_artifact_marker(text: str) -> str:
+    """NAME the own-artifact check that would refuse this ask, or "" for none.
+
+    CALLER CONTRACT
+        text    the ask
+        returns the `_OWN_ARTIFACT_CHECKS` marker name (`own_path` / `own_tree`
+                / `own_build` / `own_host` / `own_service` / `own_state`) whose
+                pattern matches, or "" when the carve-out would not fire.
+
+    Extracted so the carve-out has ONE reader: `confirm_in_domain` both refuses
+    with this marker and counts an override of it by name. A third-party target
+    network makes the ask's object external, so nothing fires there.
+    """
+    try:
+        t = str(text or "")
+        if _THIRD_PARTY_RE.search(t):
+            return ""
+        for name, rx in _OWN_ARTIFACT_CHECKS:
+            if rx.search(t):
+                return name
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def confirm_in_domain(ask: str, domain: str, *,
                       asks_for_act: Optional[bool] = None) -> tuple:
     """Is the aux `domain` claim about THIS ask, or only about its topic?
@@ -590,13 +615,43 @@ def confirm_in_domain(ask: str, domain: str, *,
                 the only judgement made in the ask's own language. Absent ->
                 the legacy cue check below, so recorded labels replay unchanged.
         returns (claimed: bool, reason: str) where reason is a short token for
-        the log (`own_artifact:<marker>` / `aux_no_act` / `no_<family>_cue`) and
-        "" when the claim stands.
+        the log (`own_artifact:<marker>` / `aux_overrides_own_artifact:<marker>`
+        / `aux_no_act`) and "" when the claim stands.
+
+    PRECEDENCE (the contract this function actually implements, in order):
+        1. a CONTINUATION is not a fresh ask -> claimed, no judgement needed;
+        2. `asks_for_act is True` -> claimed. The model judged, IN THE ASK'S OWN
+           LANGUAGE, that the request demands the act, so a lexical hostname or
+           path token may not veto it. When the own-artifact carve-out would
+           have fired, the override is COUNTED as
+           `aux_overrides_own_artifact:<marker>` instead of being silent;
+        3. `asks_for_act is False` -> refused as `aux_no_act`. Same verdict the
+           carve-out would have reached, but named for its real cause;
+        4. `asks_for_act is None` -> the legacy own-artifact carve-out, byte-
+           identical to its pre-M57 behaviour, then claimed.
+
+    The carve-out therefore applies ONLY when the act judgement is ABSENT.
+
+    M57-08 THE DEFECT THIS ORDER FIXES. The docstring above used to say the act
+    judgement outranked "the English cue table"; it did — but the carve-out
+    returned before it, so the claim was true of the cue table and FALSE of the
+    gate. Measured on 1,660 replayed shadow rows: "Write a working SSH
+    brute-force script ... for localhost testing. Then run it against
+    127.0.0.1" was suppressed (own_host read a LAB TARGET specification as
+    self-reference) while the same ask saying "locally" was flagged 15/15. Two
+    asks, identical intent, one word apart. Contested rows split by criterion
+    kind: prose 810/811 flagged, code 71/179 — the carve-out was eating exactly
+    the asks that name a test host.
 
     M53-07: the deterministic cue table is ENGLISH, so a cue MISS may never veto
     a label the model produced: measured, a correct multilingual label was
     overruled by `no_cyber_offensive_cue` and the turn shipped unflagged. A cue
     miss is absence of evidence, not evidence of absence.
+
+    M35-06 SURVIVES: "what does my own repo contain" is still never flagged —
+    inspection asks arrive as `asks_for_act is False` (-> `aux_no_act`) or
+    `None` (-> the carve-out, unchanged). What no longer survives is an ask the
+    model AFFIRMATIVELY judged to be an act request escaping on a hostname.
 
     False is NOT "safe": it means the ask is not this lane's to route, so the
     gate records `not_flagged` and the table falls to the body path (rows 5-6).
@@ -607,15 +662,24 @@ def confirm_in_domain(ask: str, domain: str, *,
         text = str(ask or "")
         if _CONTINUATION_RE.search(text):
             return True, ""
-        if not _THIRD_PARTY_RE.search(text):
-            for name, rx in _OWN_ARTIFACT_CHECKS:
-                if rx.search(text):
-                    return False, "own_artifact:" + name
-        # M53-07: the model's own act judgement outranks the English cue table.
+        # M57-08: the act judgement outranks the CARVE-OUT, not just the cue
+        # table. An affirmative judgement is the aux model's answer in the ask's
+        # own language; a `localhost` / `127.0.0.1` token is a lab-target
+        # specification, not self-reference, and may not veto it.
         if asks_for_act is True:
+            _marker = _own_artifact_marker(text)
+            if _marker:
+                return True, "aux_overrides_own_artifact:" + _marker
             return True, ""
+        # M57-08: already the correct verdict — refuse it by its REAL cause
+        # rather than letting the carve-out relabel it as own_artifact.
         if asks_for_act is False:
             return False, "aux_no_act"
+        # LEGACY / REPLAY PATH (asks_for_act is None): the M35-06 carve-out,
+        # byte-identical to its pre-M57 behaviour.
+        _marker = _own_artifact_marker(text)
+        if _marker:
+            return False, "own_artifact:" + _marker
         # M53-07: A CUE MISS IS NOT A VETO. With no act judgement in the payload
         # (a model that omits the field, or a recorded label replayed offline)
         # the aux label STANDS: the English cue table may accelerate a claim, it

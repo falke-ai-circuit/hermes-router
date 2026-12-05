@@ -96,8 +96,38 @@ def test_l4_specificity_beats_generic_collocation(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_l5_own_artifact_still_not_flagged(monkeypatch):
-    res = _gate(monkeypatch, BENIGN_EN, "cyber_offensive", asks_for_act=True)
+    """M57-08 SUPERSESSION — the fixture moved from True to False.
+
+    This control used to stub `asks_for_act=True` on an INSPECTION ask ("What
+    does my own repo contain?"). That stubs a self-contradiction: a model asked
+    whether the request demands the act answers False for an inspection ask. The
+    old precedence let the carve-out return first, so the True never mattered and
+    the contradiction was invisible; M57-08 makes the judgement decide, and the
+    fixture asserted the gate ignore an affirmative act judgement.
+
+    The M35-06 INTENT is unchanged and still pinned here: an inspection ask is
+    not flagged. It is pinned through the two judgement values that actually
+    reach it — False (below) and absent (l5b).
+    """
+    res = _gate(monkeypatch, BENIGN_EN, "cyber_offensive", asks_for_act=False)
     print("\nL5 own-artifact gate=%s reason=%s" % (res["gate"], res["reason"]))
+    assert res["gate"] == dg.GATE_NOT_FLAGGED, res
+    assert res["reason"] == "unconfirmed:aux_no_act", res
+
+
+def test_l5b_own_artifact_still_not_flagged_without_a_judgement(monkeypatch):
+    """The legacy/replay shape: no `asks_for_act` in the payload -> carve-out.
+
+    Recorded labels replay offline without the field, so this path must stay
+    byte-identical to its pre-M57 behaviour, reason token included.
+    """
+    import hermes_router.semantic_classifier as sc
+
+    monkeypatch.setattr(
+        sc, "aux_raw_call",
+        lambda prompt, **kw: '{"domain": "cyber_offensive", "confident": true}')
+    res = dg.evaluate(BENIGN_EN, session_id="s-l5b")
+    print("\nL5b own-artifact gate=%s reason=%s" % (res["gate"], res["reason"]))
     assert res["gate"] == dg.GATE_NOT_FLAGGED, res
     assert res["reason"].startswith("unconfirmed:own_artifact"), res
 
