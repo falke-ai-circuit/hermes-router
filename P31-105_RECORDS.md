@@ -132,41 +132,46 @@ only edits are the pointer fields named above.
 
 ## A3 — the convention's status after this unit
 
-Reproducible in one command — `python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py` — which counts
-distinct P31-1NN units at tracked paths rather than raw `git ls-files | grep _CLOSE` hits, because the
-raw grep also matches `reviews/` documents belonging to other programmes. Measured at both ends:
+Reproducible in one command at any revision — `python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py <rev>`
+— which counts distinct P31-1NN units at tracked paths rather than raw `git ls-files | grep _CLOSE` hits,
+because the raw grep also matches `reviews/` documents belonging to other programmes. This unit's own
+documents land in the range, so both ends are printed: the state it inherited, and the state it leaves.
 
-    $ git ls-tree -r --name-only <rev> | grep '_CLOSE' | wc -l
-      6655816 -> 9 matches, of which 4 are P31 closes
-      HEAD    -> 11 matches, of which 6 are P31 closes
-
-Output at HEAD 7456545:
-
-    tracked files at the (b) paths: 8  (2 close, 3 parent, 3 record)
+    $ python3 _p31105_a3_census.py 6655816          # the state inherited
+    tracked files at the (b) paths: 5  (2 close, 1 parent, 2 record)
     units with a tracked close:            2  P31-101 P31-104
+    units with a tracked parent close:     1  P31-101
+    units with both (fully (b)-compliant): 1  P31-101
+    units with a tracked UNIT record:      2  P31-101 P31-104
+      of those, close_artefact resolves:   0
+    raw _CLOSE path matches: 9  (of which P31: 4)
+      never committed: P31-104_CLOSE_PARENT.md  8070 B
+
+    $ python3 _p31105_a3_census.py HEAD             # the state this unit leaves
+    tracked files at the (b) paths: 10  (3 close, 3 parent, 4 record)
+    units with a tracked close:            3  P31-101 P31-104 P31-105
     units with a tracked parent close:     3  P31-100 P31-101 P31-104
     units with both (fully (b)-compliant): 2  P31-101 P31-104
-    units with a tracked UNIT record:      3  P31-100 P31-101 P31-104
-      of those, close_artefact resolves:   3  P31-100 P31-101 P31-104
+    units with a tracked UNIT record:      4  P31-100 P31-101 P31-104 P31-105
+      of those, close_artefact resolves:   4  P31-100 P31-101 P31-104 P31-105
+    raw _CLOSE path matches: 12  (of which P31: 7)
+      never committed: P31-100_CLOSE.md  7755 B
 
-    units in the P31-100..105 band: 6 (100 101 102 103 104 105)
-      tracked close:        2
-      tracked parent close: 3
-      tracked record:       3
-
-**Status: (b) is NOT YET IN FORCE.** Stated at P31-104, first enforced for a unit that did not declare it
-at P31-105; two units comply out of six in the band that declared it.
+**Status: (b) is NOT YET IN FORCE.** Stated at P31-104, first enforced at P31-105; two of the six units in
+the band that declared it are fully compliant (P31-101, P31-104), and the count of records whose
+`close_artefact` resolves went from 0 of 2 to 4 of 4 — the pointer defect is cleared, the convention is
+not yet the norm.
 
 The gap, with its cause for each unit rather than a count alone:
 
 | unit | own close | parent close | record | why the gap |
 |---|---|---|---|---|
-| P31-100 | absent | tracked (this unit) | tracked (this unit) | close is parent-authored and was never committed; no unit-authored close exists or should |
+| P31-100 | none exists | tracked (this unit) | tracked (this unit) | close is parent-authored — there is no unit-authored close, so this is the correct (b) shape, not a gap |
 | P31-101 | tracked 3155 B | tracked 10269 B | tracked, resolves | fully compliant — the reference instance |
 | P31-102 | absent | absent | absent | parent-owned instrument; no documents in this tree |
 | P31-103 | not tracked | not tracked | not tracked | 8875 B close exists on disk only (`P31-103_CLOSE.md`), never committed |
 | P31-104 | tracked 4422 B | tracked 8070 B | tracked, resolves | fully compliant — this unit closed its blocker |
-| P31-105 | this unit | n/a (author is the child) | this unit | ships in the commits below |
+| P31-105 | tracked (this unit) | n/a — author is the child | tracked, resolves | ships in the commits below |
 
 **And the census is worse than the three records the brief named.** Four tracked UNIT records still carry
 a /tmp `close_artefact` after the three named ones are repaired, and three of them cannot be fixed by
@@ -226,25 +231,31 @@ loose grep return 0 would destroy the evidence the census exists to carry.
 
 ## A5 — this unit's own records, committed in this unit
 
-Two commits, both mentioning the unit, docs repo only:
+Three commits, each mentioning the unit, docs repo only:
 
     3c91afd  P31-105: commit the parent close verbatim; repoint close_artefact at docs paths; census clause
     7456545  P31-105: P31-100's close and UNIT record, absent from every commit, committed verbatim
+    0adf0e8  P31-105: the unit's own artefact, close and UNIT record
 
-    $ git diff --numstat 6655816..HEAD
+    $ git diff --numstat 6655816..0adf0e8
     126  0  P31-100_CLOSE_PARENT.md
      37  0  P31-100_UNIT.json
       3  1  P31-101_UNIT.json
     131  0  P31-104_CLOSE_PARENT.md
       3  1  P31-104_UNIT.json
+     95  0  P31-105_CLOSE.md
+    283  0  P31-105_RECORDS.md
+    104  0  P31-105_UNIT.json
       3  1  P31-99_UNIT.json
      10  0  P31_CITATION_INDEX.md
-    totals: 313 added, 3 removed
+    totals: 795 added, 3 removed
 
 The three `3 1` rows are the three pointer corrections (one line replaced by three: repointed path,
 working-copy field, resolution field). P31-104_UNIT.json is a fourth record repointed beyond the three the
 brief names — its /tmp path already resolved, so this is uniformity, not repair, and it is disclosed here
-rather than passed off as one of the three.
+rather than passed off as one of the three. The 283/0 row is this artefact, which grew while its own
+figures were being corrected against measurement; the correction log is in its close, not hidden by
+rewriting the range.
 
     $ cd /opt/data/tmp/probe123/wt-p3001 && git rev-parse --short HEAD && git status --porcelain | wc -l
     a0e2d80

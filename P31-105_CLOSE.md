@@ -32,10 +32,10 @@ suite: NOT RUN, none owed — docs-only, no executable byte differs
    twice from tracked bytes: P31-104_CLOSE.md:57 independently states the 7755 B figure, and the artefact
    the close cites (P31-100_REGATE.md, sha256 850855eb...) is tracked with matching bytes. Zero bytes
    inferred.
-5. **Convention (b): stated at P31-104, first enforced at P31-105 — NOT YET IN FORCE.** Census, one
-   command: 2 units hold both a tracked close and a tracked parent close (P31-101, P31-104) out of the
-   six units in the P31-100..105 band that declared it; 3 of 6 have a tracked UNIT record, and all 3
-   records resolve. The gap is named per unit and per cause, not counted.
+5. **Convention (b): stated at P31-104, first enforced at P31-105 — NOT YET IN FORCE.** Census at both
+   revisions: at the commit inherited, 1 of 2 units fully (b)-compliant and 0 of 2 records resolving; at
+   the commit this unit leaves, 2 of 4 units in the band fully compliant and 4 of 4 records resolving. The
+   gap is named per unit and per cause, not counted.
 6. **The census's zeros now read unambiguously.** The parent's loose `grep ANCHOR | grep '\-> *0'`
    returning 2 is reproducible from the file — both hits are the census receipts, not rows printing 0.
    One clause added to the index saying so, with per-revision `ANCHOR`-line counts (44 at e6aa4f8, 50 at
@@ -60,11 +60,23 @@ suite: NOT RUN, none owed — docs-only, no executable byte differs
 
 ## Self-correction, recorded
 
-Two numbers in my own first draft of the artefact were wrong and were replaced from measurement, not
-arithmetic: the index's `grep -c ANCHOR` was written as 45 (measured 52), and the pre-unit raw `_CLOSE`
-match count was written as 9 without the HEAD figure (measured 11 at HEAD, of which 6 are P31 closes).
-Both are corrected in the committed artefact; the correction is stated there rather than silently
-applied, because a miscount inside a census clause is the defect class this chain exists to correct.
+Four figures in my own drafts were wrong and every one was replaced from measurement, not arithmetic:
+
+1. The index's `grep -c ANCHOR` was written as 45; measured 52 (44 at e6aa4f8, 50 at HEAD before the
+   clause, 52 after).
+2. The raw `_CLOSE` match count was written as "9 matches, of which 4 are P31 closes" as if it were a
+   single fact; it is revision-dependent — 9/4 at 6655816, 11/6 at 7456545, 12/7 at the commit that ships
+   this unit, because this unit's own three documents land inside the range.
+3. The A3 census was first printed at one revision only (3 close, 3 parent, 3 record); re-measured it is
+   5 files / 2 close / 1 parent / 2 record / 0 resolving at 6655816 and 10 files / 3 / 3 / 4 / 4 resolving
+   at HEAD. Both ends are now printed, because a census that moves with the unit that took it is a census
+   a reader cannot reproduce.
+4. The A5 numstat and commit list said two commits, 313/3; with this unit's own documents committed it is
+   three commits, 795/3.
+
+All four are corrected in the committed artefact. They are stated here rather than silently applied
+because a miscount inside a census clause is the defect class this whole chain exists to correct, and the
+one thing this unit must not do is ship one of its own.
 
 ## Not done, by the brief's edges
 
