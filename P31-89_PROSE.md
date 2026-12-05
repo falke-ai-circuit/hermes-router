@@ -64,6 +64,9 @@ re-measured for this unit and no protocol was invented: the receipts are listed 
 
 ## A2 — the rewritten comment, quoted in full from the committed blob
 
+Verified mechanically, not by eye: the fenced block below compares equal to
+`git show b566d08:internal/server/relay_sec.go` lines 517-588, 72 of 72 lines.
+
 `git show b566d08:internal/server/relay_sec.go | sed -n '517,588p'`:
 
 ```
@@ -141,7 +144,8 @@ re-measured for this unit and no protocol was invented: the receipts are listed 
 	// invariant is terminal, not instantaneous.
 ```
 
-and the second corrected citation, inside the liveness block (`:601-608`):
+and the second corrected citation, inside the liveness block (`:601-605`; the three
+unquoted lines that follow are unchanged from 8f60907 and assert nothing numeric):
 
 ```
 	if err == nil && !aborted {
