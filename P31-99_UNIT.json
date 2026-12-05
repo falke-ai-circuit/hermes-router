@@ -1,0 +1,88 @@
+{
+  "agents": {
+    "author": "coder=citation-key-repair",
+    "planner": null,
+    "reviewer": "reviewer=p3199-record-gate"
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "docs-only in the product tree; the work ships from /opt/data/plugins/hermes_router — four record fixes, numeric anchors replaced by unique content anchors, tracked records corrected to 11/4 with a repo that resolves the head, receipts carried inline, citation index declared sole live authority",
+      "no product byte: wt-p3001 at a0e2d80, porcelain 0, diff dbaaa20..a0e2d80 is 2 comment lines",
+      "no push, no arm, no close, neither policy question decided"
+    ]
+  },
+  "close_artefact": "/opt/data/tmp/probe123/P31/P31-99_CLOSE.md",
+  "docs_commit": {
+    "commit": "d5d7ffc5f167e545ed55ee3e732a7a01cd0ae86e",
+    "range": "d5d7ffc^..d5d7ffc",
+    "repo": "/opt/data/plugins/hermes_router",
+    "unit_documents": [
+      "P31-99_RECORDS.md",
+      "P31-99_CLOSE.md"
+    ],
+    "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d5d7ffc^..d5d7ffc -- P31-99_RECORDS.md P31-99_CLOSE.md",
+    "lines_added": 369,
+    "lines_removed": 0,
+    "head_sha_resolved_in_this_repo": false,
+    "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name). It resolves in product_repo, where product_head_resolved is true.",
+    "commit_total": {
+      "files": [
+        "P31-91_PROSE.md",
+        "P31-93_CORRECTIONS.md",
+        "P31-95_UNIT.json",
+        "P31-96_UNIT.json",
+        "P31-97_UNIT.json",
+        "P31-97_UNIT_RECORD_CORRECTION.md",
+        "P31_CITATION_INDEX.md"
+      ],
+      "lines_added": 403,
+      "lines_removed": 9,
+      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat 8d08120..a1c63fc"
+    },
+    "note": "Two ranges, both stated because they measure different things. commit_total is the unit's own work range across its three commits (d187886, 5fa81dc, a1c63fc), 403/9 over seven files — the index, the record correction and the three regenerated UNIT records. The docs_commit range is the commit that SHIPPED the unit's two record files, which is d5d7ffc, written by P31-101: P31-99 committed none of its own three files, which is the defect P31-100's fix list item 8 named and P31-101 closed. P31-99_UNIT.json itself lands one commit later than its siblings, because a record cannot state the sha of the commit that contains it."
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31-99_RECORDS.md",
+    "P31-99_CLOSE.md"
+  ],
+  "head_sha_resolved": true,
+  "lines_added": 369,
+  "lines_removed": 0,
+  "measurement": {
+    "note": "Two anchors, one instrument, and every key says which it belongs to. repo/head_sha_resolved/files_touched/lines_* describe docs_commit, where those files exist and where the diff is derivable. product_repo/product_head/product_head_resolved/product_diff describe the product anchor. This is the shape P31-99 introduced and did not use for its own record; P31-101 regenerated it in that shape.",
+    "docs_from": "/opt/data/plugins/hermes_router d5d7ffc^..d5d7ffc",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+  },
+  "parent_sha": "d5d7ffc5f167e545ed55ee3e732a7a01cd0ae86e",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes. The 2 comment lines at dbaaa20..a0e2d80 predate every unit recorded here."
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "record_correction": "P31-101: relevant to P31-99 and no other unit. The record as written by P31-99 carried files_touched [], lines 0/0, no docs_commit block and no product anchor — the one record in the set that did not use the shape the unit itself introduced — while its three artefacts were untracked (git ls-files | grep -c 'P31-99' -> 0, and git log --all over the three paths was empty). Its own subject was committing corrected records, so the unit is the counter-example its own report names. Regenerated here: the two surviving documents now measure 369/0 from the commit that ships them (d5d7ffc), the product anchor is stated separately at 0/0, and the unit's own work range (403/9 over seven files) is kept in docs_commit.commit_total so the two figures are never confused. The 1173-byte object this replaces is preserved in this unit's artefact.",
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": "reviewer=p3199-record-gate",
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-99",
+  "verdict": "FIX-FIRST",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
