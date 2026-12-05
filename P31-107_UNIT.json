@@ -1,0 +1,85 @@
+{
+  "agents": {
+    "author": "coder=lag-adopter",
+    "planner": null,
+    "reviewer": null
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "no product code: wt-p3001 read-only for this unit, HEAD a0e2d80, porcelain 0, diff a0e2d80..a0e2d80 empty; the :1617 citation at relay_sec.go:588 is a product-authorised unit and was not attempted",
+      "no historical close, gate record or the P31-105 suite appendix edited in place: P31-106_CLOSE_PARENT.md and P31-103_UNIT.json were ADDED at their own bytes (sha256 equal on both sides, 10555 B and 1323 B), never modified",
+      "P31-103_UNIT.json committed AS-IS despite two recorded defects (verdict FIX-FIRST contradicts the repaired state; close_artefact is an untracked absolute path while a tracked copy exists) -- patching a historical record to satisfy a census is the falsification class this chain exists to correct",
+      "no suite run: docs-only diff, no executable byte differs, so no green line is produced or claimed; the 129 failed / 3901 passed run at 4c899e4 is cited, not reproduced",
+      "neither policy question decided: blind carry-under-`require`; A3 cleartext identity-selection under agent-sec OFF",
+      "no push; P31-17 untouched; unit_record.py (P31-102, parent-owned) not widened into; no successor unit booked"
+    ]
+  },
+  "close_artefact": "P31-107_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-107_CLOSE.md",
+  "records_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-107_RECORDS.md",
+  "docs_commit": {
+    "note": "Two commits, both mentioning the unit, because a record cannot state the sha of the commit that contains it and the closing-head census figure must be printed rather than promised. The first ships the two documents this unit was asked to commit verbatim plus this unit's three documents and the index block; the second appends the census output printed at the first's head.",
+    "commits": [
+      "62a4ecb P31-107: P31-106's parent close and P31-103's UNIT record, committed verbatim, sha256 equal both sides",
+      "the following commit: this unit's records, close, UNIT record and index status"
+    ],
+    "range": "4c899e4..62a4ecb",
+    "repo": "/opt/data/plugins/hermes_router"
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31-106_CLOSE_PARENT.md",
+    "P31-103_UNIT.json",
+    "P31_CITATION_INDEX.md",
+    "P31-107_RECORDS.md",
+    "P31-107_CLOSE.md",
+    "P31-107_UNIT.json"
+  ],
+  "head_sha_resolved": false,
+  "head_sha_resolved_means": "the PRODUCT head a0e2d80 does not resolve in this docs repo; it resolves in product_repo, where product_head_resolved is true",
+  "lines_added": null,
+  "lines_removed": null,
+  "measurement": {
+    "note": "Two anchors, one instrument, keys naming which each belongs to, the shape shipped from P31-101 onward.",
+    "docs_from": "/opt/data/plugins/hermes_router 4c899e4..62a4ecb",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "verified_figures": {
+      "A1_parent_close": "10555 B, sha256 e14ec69c7405b2718b3582c75e66c21837e54c8ca4c0918269e107b931c23dab at /tmp source, working copy and HEAD blob; git cat-file -s -> 10555; numstat prints 170 added / 0 removed for this path",
+      "A2_P31_103": "1323 B, sha256 822d517d4a0a8ab4f28b4535fa368da0cbd2dd8bcb150fafa9f648f4e6f184a9 at /tmp source, working copy and HEAD blob; placeholder probe -> 0; committed AS-IS, two defects recorded not fixed",
+      "A3_census": "4c899e4: 14 (b) files, both=3 (P31-101 P31-104 P31-105), band 6, never-committed P31-103_UNIT.json 1323 B + P31-106_CLOSE_PARENT.md 10555 B. 62a4ecb: 16 (b) files, both=4 (P31-101 P31-104 P31-105 P31-106), band 6, never-committed P31-100_CLOSE.md 7755 B. dd31779 (closing head, printed not projected): 18 (b) files, both=4, band 7, never-committed P31-100_CLOSE.md 7755 B. Script: /opt/data/tmp/probe123/P31/_p31105_a3_census.py",
+      "A3_resolution": "5 of 6 tracked records repo-resolve at 62a4ecb and 6 of 7 at dd31779; the non-resolving one is P31-103 at every revision, by construction (absolute /tmp path) -- no regression. Disk-level: 8 of 8 resolve, including P31-95/96/97's /tmp closes and the tracked P31-103_CLOSE.md",
+      "A4_index_status": "the 'NOT in force' sentence replaced by 'in force -- with one permanent named exception and one by-design lag'; separates (iii) 4 compliant, (i) P31-102 with no census row at all, (ii) the by-design lag on the newest unit, and states the band reconciliation 7 = 4 + 1 + 2 so every figure is checkable against A3",
+      "A4_anchors": "grep -c '^ANCHOR' -> 41 after the index edit, unchanged; the rows were not touched"
+    }
+  },
+  "parent_sha": "4c899e4",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes"
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": null,
+  "rounds": null,
+  "suite": {
+    "failed": 129,
+    "passed": 3901,
+    "skipped": null,
+    "source": "recorded at 4c899e4 (P31-105's run), NOT reproduced here: red for pre-existing repo-wide reasons, 0 changed .py files and 0 failing test files referencing any changed path"
+  },
+  "unit_id": "P31-107",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}

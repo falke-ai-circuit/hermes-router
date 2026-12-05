@@ -531,16 +531,37 @@ The alternative — convention (a), "from P31-102 onward", recording 100 and 101
 rejected because it leaves two units' parent closes naming documents a reader cannot open, which is the
 defect the convention exists to remove. Under (b) the same files ship and the naming problem disappears.
 
-**Status at P31-106, re-checkable with `python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py <rev>`:**
-(b) is NOT in force — the census prints **3 fully compliant units of the P31-100+ band**: 3 of 5 at
-`d8281e3` (P31-101, P31-104, P31-105, against band P31-100/101/103/104/105) and 3 of 6 at any head that
-also carries this unit's three documents, because P31-106 joins the band and is not itself a "both" row.
-The four short units, each for a named reason: P31-100, whose single close is parent-authored so the
-"both" counter cannot mark it; P31-103, whose close is tracked (`d8281e3`, 8875 B, sha256 `1410a5e0…`)
-but whose parent close and whose `P31-103_UNIT.json` (1323 B, disk only) are not; P31-106, until its own
-parent close ships; and **P31-102 — the parent-owned instrument — which holds no document in this tree at
-all and is therefore the one exception the count cannot show, because the census enumerates units from
-tracked files and prints no row for it**.
+**Status at P31-107, re-checkable with `python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py <rev>`:**
+(b) is **in force — with one permanent named exception and one by-design lag.** The sentence that stood
+here until P31-107 read "(b) is NOT in force — 3 fully compliant units", which is a count reported as a
+verdict: it puts three unlike things in one bucket. Separated, they are:
+
+**(iii) REAL COMPLIANCE — 4 units of the 7-row band** carry both documents, tracked: P31-101, P31-104,
+P31-105, P31-106. The instrument prints this as `units with both (fully (b)-compliant): 4`, and the same
+figure is checkable at the revisions this unit spans: **3 of 6 at `4c899e4`**, and **4 of 6 at `62a4ecb`**,
+because that commit lands P31-106's parent close. A unit collects its predecessor's lag and deposits its
+own; the numerator rises by one and the denominator by one every time a unit ships both.
+
+**(i) PERMANENT NAMED EXCEPTION — P31-102**, the parent-owned instrument (`unit_record.py` is its code).
+It holds no document in this tree at all: not a close, not a parent close, not a UNIT record. The census
+enumerates units *from tracked files*, so it prints no row for P31-102 and the count above can never
+include it. This is not a lag and not a compliance failure — it is the one unit the instrument is
+structurally unable to see, and the arithmetic below is stated so a reader can confirm it is outside the
+band rather than missing from it.
+
+**(ii) THE BY-DESIGN LAG — P31-107**, whichever unit is newest. Its own close and its UNIT record are
+tracked; its parent close is not, and cannot be, because the parent authors a close it cannot commit
+across the write boundary — this tree belongs to coder. The lag is the convention working: the next unit
+or a standing sweep lands the document, as P31-106's did at `62a4ecb` and P31-105's at `d8281e3`. The lag
+is expected, and a head showing one unit in this state is a head in good order.
+
+The band arithmetic, so the four named figures and the two counts reconcile: 7 rows = 4 compliant
+(P31-101/104/105/106) + 1 lag bearer (P31-107) + 2 single-document units (P31-100, whose one close is
+parent-authored and sits at the parent path; P31-103, whose one close is parent-authored and sits at the
+own-close path, tracked at `d8281e3` as 8875 B, sha256 `1410a5e0…`, with its UNIT record added at
+`62a4ecb`). Neither single-document unit is lagging — no second document for either was ever authored,
+which is a different defect from a document that exists and is uncommitted, and both are recorded below
+as open items rather than repaired by shipping another unit's prose.
 
 The paragraph immediately below is P31-104's measurement of the two instances non-compliant at `e6aa4f8`;
 both were repaired by the two units after it (P31-99 repointed and P31-100's close committed at 7456545),
