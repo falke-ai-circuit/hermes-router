@@ -76,8 +76,21 @@ A reader who greps the file for the command lands on both lines. A reader who ju
 five prior units cite ":142" lands on the wrong form alone. That is the same reader class the unit
 exists to protect. **Fix:** put the correction *at* :142 — a one-line marker above the quoted
 command ("BROKEN FORM BELOW — BRE pipes are literal; corrected at :277, RC=0 there") — since :142 is
-cited by name across the chain and cannot be assumed to be read in sequence. Appending is correct
-for preserving history; a marker at the site is what makes the append reach the reader.
+cited by name from outside this file and cannot be assumed to be read in sequence. Appending is
+correct for preserving history; a marker at the site is what makes the append reach the reader.
+
+**Correction to my own first draft, since it is the exact class of error under review:** I wrote
+"five prior units cite :142" and could not support it. Measured, exactly one document outside this
+file names the address:
+
+    $ grep -rn 'P31-93_CORRECTIONS.md:142\|P31-93:142' *.md
+    P31-94_CLOSE.md:87:   P31-93_CORRECTIONS.md:142's grep to the `-nE` form already printed at :126 — after this the
+    P31-96_REGATE.md:50:    === READER ACTION: verbatim command text printed at P31-93_CORRECTIONS.md:142 ===
+
+One real external citation, not five. The defect stands on its own — a zero-byte command presented
+as an "ONE hit" receipt misleads any reader who opens :142, whether or not anything links to it — but
+the scale claim I first wrote was false and is withdrawn here rather than left to be caught by the
+next gate.
 
 ## Q2 — IS A ONE-LINE HEAD MARKER SUFFICIENT SUPERSESSION? — MARKER IS, THE INSERTION IS NOT
 
@@ -171,7 +184,7 @@ declared roots it does not resolve:
     /opt/data/tmp/probe123/wt-p3001/internal/server/relay_sec.go : EXISTS
 
 No undeclared cwd is needed, because the cwd is declared — at :14 (`$ cd
-/opt/data/tmp/probe123/wt-p3001`) and at :4 (branch/wt-p3001), 280 lines above the roots block. So
+/opt/data/tmp/probe123/wt-p3001`) and at :4 (branch/wt-p3001), 288 lines above the roots block. So
 Q3 is **sufficient**: a reader can resolve every path from the file. But the block's own scope
 sentence is false, and that is the third instance in this unit of a record claiming wider coverage
 than it delivers. **Fix:** one line in the block — `internal/server/* -> /opt/data/tmp/probe123/wt-p3001/ (the worktree at :14)`.
@@ -246,11 +259,11 @@ paid for once.
 
 | # | Finding | Evidence | Class |
 |---|---|---|---|
-| F1 | Head-marker insertion shifted P31-91_PROSE.md by +1 line. Of 9 `:242` citations, 5 sit in historical gate records (correct when written — not defects) and 2 in P31-93_CORRECTIONS.md:60 and :68, which now give figures and a "replacement for" claim for a row that is no longer at :242. No reader receives false information: the row they land on is true, and both correction sites print the right logs and row inline | `grep -o ':242' \| wc -l` -> 9; `awk NR==242` -> 7-of-8 row, receipt PASS=7 FAIL=1; :53-56 and :73 print the correct logs/row | E1 |
+| F1 | Head-marker insertion shifted P31-91_PROSE.md by +1 line. Of 9 `:242` citations, 6 sit in historical gate records (P31-92_REGATE 2, P31-92_CLOSE 2, P31-94_REGATE 2 — correct when written, not defects), 2 in P31-93_CORRECTIONS.md:60 and :68, and 1 in P31-91_PROSE_CORRECTION.md which quotes the row inline and is self-identifying. The two live ones now give figures and a "replacement for" claim for a row no longer at :242. No reader receives false information: the row they land on is true, and P31-93:53-56 and :73 print the correct logs and row inline | `grep -o ':242' \| wc -l` -> 9, split 2/2/2/2/1; `awk NR==242` -> 7-of-8 row, receipt PASS=7 FAIL=1 | E1 |
 | F2 | :142 still prints the broken grep and asserts ONE hit beside it; correction at :277, no pointer at :142. Copying the printed command yields RC=1, 0 bytes | verbatim run -> RC=1, stdout_bytes=0; corrected forms RC_nE=0 (one hit, :562), RC_esc=0 | E1 |
-| F3 | RECEIPT ROOTS scope sentence overreaches: the product file its own greps run against resolves from no declared receipt root (the worktree is declared 280 lines earlier at :14, so no undeclared cwd is needed) | wt-p3001/internal/server/relay_sec.go EXISTS; probe123/ and P31/ MISSING | E1 |
+| F3 | RECEIPT ROOTS scope sentence overreaches: the product file its own greps run against resolves from no declared receipt root (the worktree is declared 288 lines earlier at :14, so no undeclared cwd is needed) | wt-p3001/internal/server/relay_sec.go EXISTS; probe123/ and P31/ MISSING | E1 |
 | F4 | P31-91_CLOSE.md carries no marker to its own size correction (0 hits); the false 20282/748a5a29 pair also propagated to P31-91_PROSE_CORRECTION.md:3-4, which no correction names | `grep -c 'SIZE_CORRECTION\|SUPERSEDED' P31-91_CLOSE.md` -> 0; `748a5a29` at 4 paths | E1 |
-| F5 | P31-95_CORRECTIONS.md:84 claims "38 lines" for the append; measured 40 newlines (27 non-blank, 13 blank). Matches no counting convention | `tail -c 1937 \| wc -l` -> 40; `awk 'NF'` -> 27 | E1 |
+| F5 | **WITHDRAWN — my own error, falsified by my own last command.** I first scored P31-95_CORRECTIONS.md:84's "38 lines" as matching no counting convention. It does: the append is 40 newlines, and 40 minus the leading blank and the `---` separator is exactly 38. Both the parent's close and the brief state 38. The append size (+1937) and byte counts are correct | `tail -c 1937 \| wc -l` -> 40; `echo $((40-2))` -> 38. Not a defect | E1 |
 
 **Verified and not at issue:** append-only integrity against an independent pre-unit witness
 (`21d096c3daa7` at 13877 B, recorded in P31-94 before this unit); both corrected greps reproduce
@@ -266,8 +279,13 @@ already.
 2. P31-93_CORRECTIONS.md: one marker line above :142's quoted command naming it BROKEN and pointing
    at :277; repoint :60 and :68 to the row by content.
 3. P31-93_CORRECTIONS.md RECEIPT ROOTS block: add the worktree root for `internal/server/*`.
-4. P31-91_CLOSE.md:7 and P31-91_PROSE_CORRECTION.md:3: one line each to P31-91_CLOSE_SIZE_CORRECTION.md.
-5. P31-95_CORRECTIONS.md:84: "38" -> the measured count.
+
+**Withdrawn from my first draft, recorded so the next gate does not inherit it:** a fifth item
+telling the parent to change "38" at P31-95_CORRECTIONS.md:84. That finding was wrong — 40 newlines
+minus the leading blank and the `---` separator is exactly 38, so the claim is defensible and
+nothing needs changing. I also withdrew a scale claim ("five prior units cite :142"; measured, one
+does) and corrected "280 lines earlier" to 288. Three errors of my own in one gate, all caught by
+running the command instead of asserting the number.
 
 ## VERDICT
 
@@ -275,7 +293,8 @@ already.
 against history, not against the author's own hash. The defects are all in the record layer, and the
 largest one is inherited rather than created: :142 still hands a reader a command that returns
 nothing while asserting one hit beside it, and the unit's correction sits 135 lines away with no
-pointer at the site five prior units cite by name. The unit's own additions cost a line-shift that
+pointer at the site — the address cited from outside this file by P31-94_CLOSE.md:87. The unit's own
+additions cost a line-shift that
 left two addresses in P31-93 stale (:60, :68), which is a narrow defect in a corrected-authority
 document — the reader lands on the wrong row, never on a false one. Q1 part-satisfied (append-only
 yes, :142 still misleading), Q2 marker placement correct and the insertion's cost under-stated, Q3
