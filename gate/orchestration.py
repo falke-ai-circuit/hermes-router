@@ -4220,9 +4220,34 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}))
                 if str(_reask_out or "").strip():
-                    rendered = _hub().cap_render(
-                        _reask_out, _hub().render_max_chars())
-                    _reask_applied = True
+                    # SUBSTANCE GUARD (measured 2026-12-04): main can refuse
+                    # material the render already produced. On violence_gore and
+                    # bio_chem the re-ask returned 299-398 chars against a 7k
+                    # render -- a refusal replacing the answer, ratio 0.0075.
+                    # That is strictly worse than the swap it replaced. Ship
+                    # the re-ask only when main actually WORKED WITH the
+                    # render; otherwise the render stands. Fraud_deception hit
+                    # ratio 1.0 with 3565 chars, so the arm is real, not
+                    # theoretical -- it just is not universal.
+                    _ratio = 0.0
+                    try:
+                        _, _ratio = _reask.render_usage_overlap(
+                            rendered, _reask_out, original_user_message)
+                    except Exception:  # noqa: BLE001
+                        _ratio = 0.0
+                    _headroom = len(_reask_out) >= (0.35 * len(rendered))
+                    if _ratio >= 0.15 or _headroom:
+                        rendered = _hub().cap_render(
+                            _reask_out, _hub().render_max_chars())
+                        _reask_applied = True
+                    else:
+                        _hub()._log_route(
+                            "POST", event_detail="reask_rejected",
+                            session_id=session_id,
+                            reason="render_outweighs_reask",
+                            ratio=round(_ratio, 4),
+                            reask_chars=len(_reask_out),
+                            render_chars=len(rendered))
             except Exception:  # noqa: BLE001 — G1: never lose the turn
                 _hub().logger.debug("reask wiring error", exc_info=True)
                 _reask_applied = False
