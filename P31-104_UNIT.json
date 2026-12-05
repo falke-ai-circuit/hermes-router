@@ -17,8 +17,9 @@
   },
   "close_artefact": "/opt/data/tmp/probe123/P31/P31-104_CLOSE.md",
   "docs_commit": {
-    "commit": "PENDING_THIS_COMMIT",
-    "range": "e6aa4f8..HEAD",
+    "commit": "3ecf16f27df0d7581142a0f09c3f567f14e34fa4",
+    "commit_lands_one_commit_later": "The sha above is the commit that ships this unit's documents; it was written by the commit immediately after it, which changes only this field and the two lines_* values below, because a record cannot state the sha of the commit that contains it. The numstat is measured from e6aa4f8..3ecf16f, both endpoints existing at the time of writing.",
+    "range": "e6aa4f8..3ecf16f",
     "repo": "/opt/data/plugins/hermes_router",
     "unit_documents": [
       "P31-104_RECORDS.md",
