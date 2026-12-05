@@ -16,16 +16,16 @@
   },
   "close_artefact": "/opt/data/tmp/probe123/P31/P31-101_CLOSE.md",
   "docs_commit": {
-    "commit": "7af87c54857ca7bf93abe5c5033272ee827d8b68",
-    "range": "d5d7ffc^..7af87c5",
+    "commit": "671c2b783c76532e3f3a127e85a9e8d8e4b50b8e",
+    "range": "d5d7ffc^..671c2b7",
     "repo": "/opt/data/plugins/hermes_router",
     "unit_documents": [
       "P31_CITATION_INDEX.md",
       "P31-101_RECORDS.md",
       "P31-101_CLOSE.md"
     ],
-    "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d5d7ffc^..7af87c5 -- P31_CITATION_INDEX.md P31-101_RECORDS.md P31-101_CLOSE.md",
-    "lines_added": 716,
+    "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d5d7ffc^..671c2b7 -- P31_CITATION_INDEX.md P31-101_RECORDS.md P31-101_CLOSE.md",
+    "lines_added": 766,
     "lines_removed": 33,
     "head_sha_resolved_in_this_repo": false,
     "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name); it resolves in product_repo, where product_head_resolved is true",
@@ -41,11 +41,11 @@
         "P31-99_UNIT.json",
         "P31_CITATION_INDEX.md"
       ],
-      "lines_added": 1317,
+      "lines_added": 1459,
       "lines_removed": 176,
-      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d710051..7af87c5"
+      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d710051..671c2b7"
     },
-    "note": "Two commits make up this unit: d5d7ffc (index completed, three unit records reshaped, P31-99's first two files tracked) and 7af87c5 (this unit's artefact and close, P31-99's regenerated UNIT record). unit_documents are the three files that are this unit's own work product; commit_total also counts the four predecessor records it had to correct, which the artefact's reported figure deliberately excludes. P31-101_UNIT.json itself lands one commit later than its siblings, because a record cannot state the sha of the commit that contains it."
+    "note": "Three commits make up this unit: d5d7ffc (index completed, three unit records reshaped, P31-99's first two files tracked), 7af87c5 (this unit's artefact and close, P31-99's regenerated UNIT record), and 671c2b7 (the index stops naming an unshipped checker; the verification run is recorded in the artefact). unit_documents are the three files that are this unit's own work product; commit_total also counts the four predecessor records it had to correct plus the three rehusbanded P31-99 files, which the artefact's reported figure deliberately excludes. P31-101_UNIT.json itself lands one commit later than its siblings, because a record cannot state the sha of the commit that contains it."
   },
   "docs_repo": "/opt/data/plugins/hermes_router",
   "files_touched": [
@@ -54,14 +54,14 @@
     "P31-101_CLOSE.md"
   ],
   "head_sha_resolved": true,
-  "lines_added": 716,
+  "lines_added": 766,
   "lines_removed": 33,
   "measurement": {
     "note": "Two anchors, one instrument, each key naming which it belongs to. repo/head_sha_resolved/files_touched/lines_* describe docs_commit, where those files exist and where the diff is derivable. product_repo/product_head/product_head_resolved/product_diff describe the product anchor. Same shape this unit applied to P31-95/96/97/99.",
-    "docs_from": "/opt/data/plugins/hermes_router d5d7ffc^..7af87c5",
+    "docs_from": "/opt/data/plugins/hermes_router d5d7ffc^..671c2b7",
     "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
   },
-  "parent_sha": "7af87c54857ca7bf93abe5c5033272ee827d8b68",
+  "parent_sha": "671c2b783c76532e3f3a127e85a9e8d8e4b50b8e",
   "product_diff": {
     "repo": "/opt/data/tmp/probe123/wt-p3001",
     "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
