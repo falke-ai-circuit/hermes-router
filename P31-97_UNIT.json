@@ -1,0 +1,41 @@
+{
+  "agents": {
+    "author": "coder=site-marker-repair",
+    "planner": null,
+    "reviewer": "none-yet"
+  },
+  "branch": "p30-01/topology-identity",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "docs-only record layer, zero product bytes: product tree a0e2d80 porcelain 0, diff dbaaa20..a0e2d80 still 2 comment lines. Three fixes placed at the site, not appended at the end. Fix 1 extended the EXISTING head marker of P31-91_PROSE.md with the +1 shift and a content anchor for the superseded row, proven by sed -n 242p / 243p. Fix 2 inserted a BROKEN-COMMAND marker above the quoted grep (now :142, command at :143) pointing at the corrected -nE form at :285; the historical command text was not deleted. Fix 2b repointed P31-93:60 and :68 to the row by content. Fix 3 added the worktree root /opt/data/tmp/probe123/wt-p3001 to RECEIPT ROOTS with ls proof it resolves there and misses under the other two roots. Both greps re-run from the worktree this turn: broken RC=1/0 bytes, -nE RC=0/one hit at :562. Historical gate and close records untouched (shas re-measured). No suite: no executable byte changes, so a suite measures nothing.",
+      "P31-92_REGATE.md, P31-92_CLOSE.md, P31-94_REGATE.md, P31-94_CLOSE.md, P31-96_REGATE.md, P31-95_CORRECTIONS.md, P31-91_PROSE_CORRECTION.md, P31-91_PROSE_CORRECTION_MARKER.md, P31-17",
+      "internal/server/relay_sec.go (read-only: greps run against it, no byte written)",
+      "no push, no arm, no close, neither policy question decided"
+    ]
+  },
+  "close_artefact": "/opt/data/tmp/probe123/P31/P31-97_MARKERS.md",
+  "files_touched": [
+    "P31-91_PROSE.md",
+    "P31-93_CORRECTIONS.md"
+  ],
+  "head_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "head_sha_resolved": true,
+  "lines_added": 8,
+  "lines_removed": 3,
+  "parent_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": "none-yet",
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-97",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}

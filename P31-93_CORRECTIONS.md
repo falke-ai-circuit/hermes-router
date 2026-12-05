@@ -57,7 +57,7 @@ Each of the four P31-90 loaded logs, PASS counted from the file itself:
 
     RUN=8 in all four (grep -c '=== RUN'), FAIL=8, 8, 8, 7 respectively.
 
-So `p3190_MD_load_c8_r1/r2` — the receipt printed at P31-91_PROSE.md:242 — contains 0 and 0.
+So `p3190_MD_load_c8_r1/r2` — the receipt printed in P31-91_PROSE.md's `1 of 8, 2 of 8 PASS under load` row (at :242 when this line was written, now :243 after that file's head marker shifted the body) — contains 0 and 0.
 Neither contains 1 or 2. The cited support does not contain the number.
 
 The two logs that DO contain them:
@@ -65,7 +65,7 @@ The two logs that DO contain them:
     $ grep -c '^--- PASS' p3188_logs/p3188_MD_head_load_c8.log  -> 1
     $ grep -c '^--- PASS' p3188_logs/q_HEAD_MD_load_c8_rep2.log -> 2
 
-**CORRECTED ROW** — replacement for the single row at P31-91_PROSE.md:242; the other fourteen rows
+**CORRECTED ROW** — replacement for the single `1 of 8, 2 of 8 PASS under load` row in P31-91_PROSE.md (at :242 when this line was written, now :243); the other fourteen rows
 are unchanged and are not re-published here:
 
     | figure in the comment | pin | protocol | receipt |
@@ -139,6 +139,7 @@ command — which is the opposite of a property claim. It is exactly the sentenc
 keep. P31-91's rewrite dropped the false claim without saying it was false, so this record states
 both facts plainly:
 
+    [BROKEN COMMAND — DO NOT RUN AS WRITTEN] The grep printed in the sentence below (the quoted command is at :143; it was :142 until THIS marker was inserted above it, so a citation of the bare number 142 now lands here) has UNESCAPED pipes: in BRE `|` is a literal character, so the pattern matches no line at all and the command returns RC=1 with 0 bytes of stdout. The finding beside it is TRUE (one hit, internal/server/relay_sec.go:562) — only the command text is wrong. CORRECTED FORM: the `-nE` grep in the section headed "CORRECTION — P31-95 — the grep quoted at :142 matches nothing" near the end of this file (:273 after this line was inserted; the `-nE` command itself at :285).
     P31-89's "returns nothing" was FALSE. `grep 'of 37|16 of 21|37 of 37'` over the committed
     file returns ONE hit — internal/server/relay_sec.go:562 (line 560 at dbaaa20, before this
     unit's two-line insert) — and that hit is legitimate documentation of base-pin instability.
@@ -297,10 +298,16 @@ documentation of base-pin instability — is unchanged. Only the command text wa
 
 ## RECEIPT ROOTS — the paths this artefact cites
 
-Receipts named above resolve from two roots, declared here because neither was stated:
+Receipts named above resolve from three roots, declared here because none was stated:
 
     p3190_logs/  and  p3188_logs/  and  p3186_logs/   ->  /opt/data/tmp/probe123/
     p3193_*                                           ->  /opt/data/tmp/probe123/P31/
+    internal/server/*  (and every other product path this file greps)  ->  /opt/data/tmp/probe123/wt-p3001/
+
+The third root is the one the greps at :126, :143, :278, :285 and :291 actually run against: `internal/server/relay_sec.go`
+EXISTS under `/opt/data/tmp/probe123/wt-p3001` and MISSES under both roots above. It was omitted when this block
+was written, so the scope sentence claimed more than it delivered; the row is added here rather than the sentence
+narrowed, because the worktree root is real and a reader needs it.
 
 No path in this file resolves through `p3193_logs/`, and no such directory exists. Counted on the
 artefact as it stood before this block, `grep -c p3193_logs` returned 0; it returns 1 afterwards,
