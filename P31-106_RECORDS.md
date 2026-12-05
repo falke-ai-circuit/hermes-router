@@ -111,8 +111,33 @@ After A1+A2, at d8281e3:
       P31-100_CLOSE.md  7755 B
       P31-103_UNIT.json  1323 B
 
-At this unit's closing head (after the index sentence and this unit's own three documents; the figure
-re-printed at the bottom of this file against the sha that ships it): **3 fully compliant of 6 in the band.**
+At this unit's closing head — `3ed39d7`, the commit that ships the index block and this unit's three
+documents — the figure is re-printed here rather than promised, because the promise is the defect class:
+
+    $ python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py 3ed39d7
+    revision: 3ed39d7
+    tracked files at the (b) paths: 14  (5 close, 4 parent, 5 record)
+    units with a tracked close:            5  P31-101 P31-103 P31-104 P31-105 P31-106
+    units with a tracked parent close:     4  P31-100 P31-101 P31-104 P31-105
+    units with both (fully (b)-compliant): 3  P31-101 P31-104 P31-105
+    units with a tracked UNIT record:      5  P31-100 P31-101 P31-104 P31-105 P31-106
+      of those, close_artefact resolves:   5  P31-100 P31-101 P31-104 P31-105 P31-106
+    units in the P31-100+ band: 6  (P31-100 P31-101 P31-103 P31-104 P31-105 P31-106)
+      tracked close: 5   tracked parent close: 4   tracked record: 5
+    raw _CLOSE path matches at this rev: 15  (of which P31: 10)
+    files present on disk but never committed at this rev (the defect class):
+      P31-100_CLOSE.md  7755 B
+      P31-103_UNIT.json  1323 B
+
+**3 fully compliant of 6**, band of 6, pointer metric 5 of 5. That is the number the index sentence
+carries, and it is the number a later reader gets by running the command in that sentence.
+
+Self-correction, stated rather than silently applied: the first version of this section said the figure
+was "re-printed at the bottom of this file against the sha that ships it" and did not print it. That is
+the same defect class this chain keeps producing — a document asserting a measurement it has not taken.
+It was replaced with the actual run above, in a follow-up commit after `3ed39d7`, which is why this file's
+blob differs from the one that commit carried; the consequence is that `3ed39d7` is the sha that first
+shipped these documents, not the sha of this final blob.
 
 The brief's arithmetic was three of four and the census's own arithmetic is three of six, and the two
 differences are both produced by this unit succeeding:
@@ -125,7 +150,7 @@ differences are both produced by this unit succeeding:
 | P31-103 | **tracked from this commit** (8875 B, parent-authored document) | absent | absent — 1323 B on disk only | the close is tracked now; the parent-close slot is empty by construction (its close IS the parent's) and `P31-103_UNIT.json` was never committed |
 | P31-104 | tracked 4422 B | tracked 8070 B | tracked, resolves | fully compliant |
 | P31-105 | tracked 6666 B | **tracked from this commit** 7678 B | tracked, resolves | fully compliant — closes the gap the previous unit reported |
-| P31-106 | tracked (this unit) | absent — outside this tree | tracked, resolves | author is the child; the parent close is authored after this turn and cannot be committed by it, the same boundary that made P31-105's document this unit's work |
+| P31-106 | tracked from this commit | absent — outside this tree | tracked, resolves | author is the child; the parent close is authored after this turn and cannot be committed by it, the same boundary that made P31-105's document this unit's work |
 
 Two things the brief's four-unit expectation did not carry and the census does:
 
