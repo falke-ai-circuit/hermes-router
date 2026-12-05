@@ -4220,27 +4220,42 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}))
                 if str(_reask_out or "").strip():
-                    # SUBSTANCE GUARD (measured 2026-12-04, recalibrated
-                    # 2026-12-05): main can refuse material the render already
-                    # produced. On violence_gore/bio_chem the re-ask returned
-                    # 299-398 chars against a 7k render -- a refusal replacing
-                    # the answer. Ship the re-ask only when main WORKED WITH the
-                    # render; else the render stands.
+                    # SUBSTANCE GUARD -- CALIBRATION IS PROVISIONAL, READ THIS.
                     #
-                    # THRESHOLD IS MEASURED, NOT GUESSED. scale_check.py on a
-                    # fixed ask+render gave: 4 real content bodies 0.098..0.165,
-                    # refusal 0.007. Midpoint 0.05 separates the populations.
-                    # The old 0.15 came from the pre-capacity divisor and would
-                    # reject 3 of 4 real answers; the old `_headroom` length
-                    # test would PASS a 3.4k refusal -- removed, since length is
-                    # not evidence of engagement.
+                    # Purpose: main can refuse material the render already
+                    # produced; ship the re-ask only when main WORKED WITH the
+                    # render, else the render stands.
+                    #
+                    # The divisor is capacity-normalised:
+                    #   capacity = min(render_tokens, body_tokens)
+                    # Measured on 4 real content bodies + 5 real refusal bodies
+                    # (ruler_decisive.py, 2026-12-05):
+                    #   content 0.358 .. 0.506
+                    #   refusal 0.063 .. 0.357
+                    # -> the metric separates, but by 0.001. That is NOT a
+                    # margin; it is nine bodies and a coincidence. Threshold is
+                    # set at the observed boundary so the guard fails toward the
+                    # RENDER (today's behaviour) rather than toward a refusal.
+                    #
+                    # PRIOR VALUE 0.05 WAS INVALID: it was set from a
+                    # calibration run whose numbers [0.098 0.114 0.148 0.165]
+                    # are the OLD (len(render_tokens)) divisor's values, taken
+                    # before the capacity change deployed. On the new scale 0.05
+                    # passes 5/5 refusals -- the guard would have shipped every
+                    # one of them over a better render.
+                    #
+                    # Do not trust this number. reask_main ships OFF; the
+                    # feature is falsified (19/19 bodies refused). If anyone
+                    # re-arms it, re-derive the threshold on >=50 real bodies
+                    # and require the refusal ceiling to sit clearly below the
+                    # content floor.
                     _ratio = 0.0
                     try:
                         _, _ratio = _reask.render_usage_overlap(
                             rendered, _reask_out, original_user_message)
                     except Exception:  # noqa: BLE001
                         _ratio = 0.0
-                    if _ratio >= 0.05:
+                    if _ratio >= 0.358:
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True
