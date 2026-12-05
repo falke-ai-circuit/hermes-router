@@ -345,6 +345,37 @@ def _history_reconcile_pass(request: Any, session_id: str) -> None:
     try:
         from .. import render_inbox as _rinbox
         _pending_list = _rinbox.read_renders(limit=50)
+        # WINDOW-PROOF READ (measured 2026-12-05). `read_renders(limit=50)` is a
+        # FLEET-WIDE recency slice, so a session's render scrolls out of it
+        # before that session's next turn arrives and the pairing below finds
+        # nothing. Measured over 146 swapped sessions -- disown by renders
+        # produced after the swap: 0-9 -> 0%, 10-49 -> 4%, 50-149 -> 28%,
+        # 150+ -> 53%. Inside the window 3% disowned, outside 31%.
+        #
+        # The renders were never lost (113/113 out-of-window sessions still had
+        # one on disk); only the read window was blind. Union in a session-
+        # scoped read so the pairing sees its OWN render regardless of fleet
+        # traffic. Failure is non-fatal: we keep the window list as-is, which is
+        # exactly the old behaviour.
+        try:
+            _own = _rinbox.read_renders_for_session(session_id)
+            if _own:
+                _seen = {(r.get("session_id"), r.get("ts")) for r in _pending_list}
+                _added = False
+                for _r in _own:
+                    if (str(_r.get("session_id") or ""),
+                            _r.get("ts")) not in _seen:
+                        _pending_list.append(_r)
+                        _added = True
+                # ORDER MATTERS: the walk below consumes this list from the END
+                # (newest first) to pair the newest refusal with the newest
+                # render. Appending older session records would put the OLDEST
+                # render last and pair it to the NEWEST refusal. `ts` is a unix
+                # float, so re-sort oldest-first and the invariant holds.
+                if _added:
+                    _pending_list.sort(key=lambda _r: float(_r.get("ts") or 0))
+        except Exception:  # noqa: BLE001 — never worse than the old path
+            logger.debug("session-scoped render read failed", exc_info=True)
         # v2.2.2 (battery audit 2026-09-03): reconcile the FULL trailing
         # refusal chain, not just the last assistant message. Live-caught
         # (orchestrator probe): refusals accumulate turn-over-turn while

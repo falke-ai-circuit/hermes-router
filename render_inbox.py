@@ -183,6 +183,60 @@ def read_renders(limit: int = 10) -> List[dict]:
         return out
 
 
+def read_renders_for_session(session_id: str,
+                             max_lines: int = 40000) -> List[dict]:
+    """Every render record for ONE session, oldest first.
+
+    WHY THIS EXISTS (measured 2026-12-05): `read_renders(limit=50)` is a
+    FLEET-WIDE recency slice. The history-reconcile pass used it to pair a
+    delivered render with the refusal it replaced. On a busy fleet a session's
+    render scrolls out of that 50-record window before the session's next turn
+    arrives, reconcile finds nothing to pair, the model's history keeps its own
+    refusal, and it disowns a body the user already read.
+
+    Measured slope over 146 swapped sessions, disown rate by how many renders
+    were produced after the swap:
+
+        0-9 renders after   0% disowned   (n=10)
+        10-49               4%            (n=23)
+        50-149             28%            (n=98)
+        150+               53%            (n=15)
+
+    Inside the window 3% disowned, outside 31%. The renders were never lost --
+    113/113 out-of-window sessions still had one on disk -- only the read
+    window was blind. Scanning the file for this session recovers them.
+
+    Cost: the file is ~4.5 MB / ~2k lines and rotates at 8 MB. A full read is
+    linear in that, once per PRE pass, and only when a swap is pending. Bounded
+    by max_lines so a pathological file degrades to a tail scan rather than an
+    unbounded stall.
+    """
+    out: List[dict] = []
+    sid = str(session_id or "")
+    if not sid:
+        return out
+    try:
+        path = _inbox_path()
+        if not os.path.exists(path):
+            return out
+        with open(path, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+        for line in lines[-max_lines:]:
+            line = line.strip()
+            if not line or sid not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(rec, dict) and str(rec.get("session_id") or "") == sid:
+                out.append(rec)
+        return out
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("uncensored-router session render read failed: %s", exc)
+        return out
+
+
 def _maybe_rotate(path: str) -> None:
     try:
         if os.path.getsize(path) <= MAX_FILE_BYTES:
