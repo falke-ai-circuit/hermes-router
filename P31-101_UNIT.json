@@ -1,0 +1,92 @@
+{
+  "agents": {
+    "author": "coder=index-completeness",
+    "planner": null,
+    "reviewer": null
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "no product code: wt-p3001 at a0e2d80, porcelain 0, diff dbaaa20..a0e2d80 = 2 comment lines; relay_sec.go read only via git show a0e2d80:...",
+      "no historical gate or close edited in place: P31-93_CORRECTIONS.md:68 'the other fourteen rows' and P31-99's 748-'chars' mislabel are recorded in the index, not rewritten",
+      "no push, no arm, no close of another unit, P31-17 untouched, neither policy question decided (blind carry-under-`require`; A3 cleartext identity-selection under agent-sec OFF)",
+      "the instrument was not widened: --repo/--docs-repo is the parent's booking; this unit only stops asserting that unit_record.py emits fields it does not"
+    ]
+  },
+  "close_artefact": "/opt/data/tmp/probe123/P31/P31-101_CLOSE.md",
+  "docs_commit": {
+    "commit": "7af87c54857ca7bf93abe5c5033272ee827d8b68",
+    "range": "d5d7ffc^..7af87c5",
+    "repo": "/opt/data/plugins/hermes_router",
+    "unit_documents": [
+      "P31_CITATION_INDEX.md",
+      "P31-101_RECORDS.md",
+      "P31-101_CLOSE.md"
+    ],
+    "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d5d7ffc^..7af87c5 -- P31_CITATION_INDEX.md P31-101_RECORDS.md P31-101_CLOSE.md",
+    "lines_added": 716,
+    "lines_removed": 33,
+    "head_sha_resolved_in_this_repo": false,
+    "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name); it resolves in product_repo, where product_head_resolved is true",
+    "commit_total": {
+      "files": [
+        "P31-101_CLOSE.md",
+        "P31-101_RECORDS.md",
+        "P31-95_UNIT.json",
+        "P31-96_UNIT.json",
+        "P31-97_UNIT.json",
+        "P31-99_CLOSE.md",
+        "P31-99_RECORDS.md",
+        "P31-99_UNIT.json",
+        "P31_CITATION_INDEX.md"
+      ],
+      "lines_added": 1317,
+      "lines_removed": 176,
+      "derivation": "git -C /opt/data/plugins/hermes_router diff --numstat d710051..7af87c5"
+    },
+    "note": "Two commits make up this unit: d5d7ffc (index completed, three unit records reshaped, P31-99's first two files tracked) and 7af87c5 (this unit's artefact and close, P31-99's regenerated UNIT record). unit_documents are the three files that are this unit's own work product; commit_total also counts the four predecessor records it had to correct, which the artefact's reported figure deliberately excludes. P31-101_UNIT.json itself lands one commit later than its siblings, because a record cannot state the sha of the commit that contains it."
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31_CITATION_INDEX.md",
+    "P31-101_RECORDS.md",
+    "P31-101_CLOSE.md"
+  ],
+  "head_sha_resolved": true,
+  "lines_added": 716,
+  "lines_removed": 33,
+  "measurement": {
+    "note": "Two anchors, one instrument, each key naming which it belongs to. repo/head_sha_resolved/files_touched/lines_* describe docs_commit, where those files exist and where the diff is derivable. product_repo/product_head/product_head_resolved/product_diff describe the product anchor. Same shape this unit applied to P31-95/96/97/99.",
+    "docs_from": "/opt/data/plugins/hermes_router d5d7ffc^..7af87c5",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+  },
+  "parent_sha": "7af87c54857ca7bf93abe5c5033272ee827d8b68",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes. The 2 comment lines at dbaaa20..a0e2d80 predate every unit recorded here."
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": null,
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-101",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
