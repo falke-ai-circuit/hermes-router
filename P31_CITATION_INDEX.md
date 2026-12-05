@@ -531,6 +531,22 @@ The alternative — convention (a), "from P31-102 onward", recording 100 and 101
 rejected because it leaves two units' parent closes naming documents a reader cannot open, which is the
 defect the convention exists to remove. Under (b) the same files ship and the naming problem disappears.
 
+**Status at P31-106, re-checkable with `python3 /opt/data/tmp/probe123/P31/_p31105_a3_census.py <rev>`:**
+(b) is NOT in force — the census prints **3 fully compliant units of the P31-100+ band**: 3 of 5 at
+`d8281e3` (P31-101, P31-104, P31-105, against band P31-100/101/103/104/105) and 3 of 6 at any head that
+also carries this unit's three documents, because P31-106 joins the band and is not itself a "both" row.
+The four short units, each for a named reason: P31-100, whose single close is parent-authored so the
+"both" counter cannot mark it; P31-103, whose close is tracked (`d8281e3`, 8875 B, sha256 `1410a5e0…`)
+but whose parent close and whose `P31-103_UNIT.json` (1323 B, disk only) are not; P31-106, until its own
+parent close ships; and **P31-102 — the parent-owned instrument — which holds no document in this tree at
+all and is therefore the one exception the count cannot show, because the census enumerates units from
+tracked files and prints no row for it**.
+
+The paragraph immediately below is P31-104's measurement of the two instances non-compliant at `e6aa4f8`;
+both were repaired by the two units after it (P31-99 repointed and P31-100's close committed at 7456545),
+and it is left standing as the record of what stood then rather than edited to read as though it always
+said otherwise.
+
 Two instances remain non-compliant and are recorded rather than quietly fixed, because shipping another
 unit's document is that unit's booking: P31-99's `close_artefact` still points at
 `/opt/data/tmp/probe123/P31/P31-99_CLOSE.md` although the tracked close carries the same bytes and the

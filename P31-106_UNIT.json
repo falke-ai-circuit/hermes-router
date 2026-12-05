@@ -1,0 +1,90 @@
+{
+  "agents": {
+    "author": "coder=close-census-finaliser",
+    "planner": null,
+    "reviewer": null
+  },
+  "branch": "test/universal-lane-config",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "no product code: wt-p3001 at a0e2d80, porcelain 0, diff dbaaa20..a0e2d80 = 2 comment lines, zero P31 files in that tree; the :1617 citation at relay_sec.go:588 is a separate product-authorised unit and was not attempted",
+      "no historical gate or close edited in place: P31-105_CLOSE_PARENT.md and P31-103_CLOSE.md were ADDED at their own bytes (sha256 equal on both sides), never modified; every other tracked close is byte-identical at 695b79d and this head",
+      "no suite run: docs-only diff, no executable byte differs, so no green line is produced or claimed",
+      "neither policy question decided: blind carry-under-`require`; A3 cleartext identity-selection under agent-sec OFF",
+      "no push; P31-17 untouched; unit_record.py (P31-102, parent-owned) not widened into; P31-103_UNIT.json and the nineteen uncommitted closes reported as open items rather than repaired here",
+      "P31-105_RECORDS.md not edited although the platform decision reading suggested it: it is a historical artefact under this brief's verbatim rule"
+    ]
+  },
+  "close_artefact": "P31-106_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-106_CLOSE.md",
+  "docs_commit": {
+    "note": "Two commits, both mentioning the unit. d8281e3 ships the two documents this unit was asked to commit verbatim (A1, A2). The sha of the commit that ships this unit's own three documents cannot be stated inside this record, because a record cannot state the sha of the commit that contains it -- so lines_* are null rather than guessed, the P31-104/P31-105 pattern.",
+    "commits": [
+      "d8281e3 P31-106: P31-105's parent close and P31-103's close, committed verbatim, sha256 checked both sides",
+      "the following commit: this unit's records, close and index block"
+    ],
+    "range": "695b79d..d8281e3",
+    "repo": "/opt/data/plugins/hermes_router",
+    "unit_documents": [
+      "P31-106_RECORDS.md",
+      "P31-106_CLOSE.md",
+      "P31-106_UNIT.json",
+      "P31_CITATION_INDEX.md"
+    ],
+    "head_sha_resolved_in_this_repo": false,
+    "head_sha_resolved_in_this_repo_means": "the PRODUCT head a0e2d80 does not resolve in this repo (git -C /opt/data/plugins/hermes_router cat-file -t a0e2d80 -> fatal: Not a valid object name); it resolves in product_repo, where product_head_resolved is true"
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "files_touched": [
+    "P31-105_CLOSE_PARENT.md",
+    "P31-103_CLOSE.md",
+    "P31_CITATION_INDEX.md",
+    "P31-106_RECORDS.md",
+    "P31-106_CLOSE.md",
+    "P31-106_UNIT.json"
+  ],
+  "head_sha_resolved": true,
+  "lines_added": null,
+  "lines_removed": null,
+  "measurement": {
+    "note": "Two anchors, one instrument, each key naming which it belongs to, the shape shipped from P31-101 onward. repo/head_sha_resolved/files_touched/lines_* describe the docs commit; product_repo/product_head/product_head_resolved/product_diff describe the product anchor.",
+    "docs_from": "/opt/data/plugins/hermes_router 695b79d..d8281e3",
+    "product_from": "/opt/data/tmp/probe123/wt-p3001 a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "verified_figures": {
+      "A1_parent_close": "src sha256 84cb4ddcbba561677d2d926e9ac95f4c72341233907a86c4eea1481901bd72a2 / 7678 B == working copy == blob at HEAD; git cat-file -s -> 7678; numstat for the commit pair prints 128 added / 0 removed for this path, i.e. nothing that was already tracked moved",
+      "A2_P31_103": "8875 B, 147 lines, sha256 1410a5e08d3158de27eb632f0d3f2e2a900c619cefa2e5eb751e243baa680b10 at /tmp source, working copy and HEAD blob; completeness probe (pending|todo|tbd|placeholder|fixme|XXX|placeholder-pattern) -> 0; verdict block populated author/reviewed_by/verdict/verdict_sha_of_head; git log --all --oneline -- P31-103_CLOSE.md was 0 before and 1 after; disclosed not fixed: line 1 says 'close record (parent-authored)' while the file sits at the own-close path",
+      "A3_census": "695b79d: 10 (b) files, both=2 (P31-101 P31-104), band 4, never-committed P31-105_CLOSE_PARENT.md 7678 B. d8281e3: 12 (b) files, both=3 (P31-101 P31-104 P31-105), band 5, never-committed P31-103_UNIT.json 1323 B. This head: band 6, count 3 of 6. Script: /opt/data/tmp/probe123/P31/_p31105_a3_census.py. The brief's three-of-four denominator changes because committing P31-103's close adds a band row and this unit adds another; the numerator is three in every revision",
+      "A4_index_status": "one block added after the paragraph rejecting convention (a); carries count, denominator at two revisions, and four named short units each with a cause, including P31-102 which has no census row at all because the instrument enumerates units from tracked files. Command named in the block reproduces every figure",
+      "A4_anchors": "41 ANCHOR rows replayed after the index edit: rows 41 failing 0. grep -c ANCHOR -> 52 (prose), grep -c ^ANCHOR -> 41 (rows). Unchanged from the count P31-105 certified"
+    }
+  },
+  "parent_sha": "695b79d48025676a527fc60620da6189eff4a11c",
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat a0e2d803e2a3665caeec44775e6e0fc456aff1a7..a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+    "files": [],
+    "lines_added": 0,
+    "lines_removed": 0,
+    "note": "base == head: zero product bytes. The 2 comment lines at dbaaa20..a0e2d80 predate every unit recorded here."
+  },
+  "product_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "product_head_resolved": true,
+  "product_repo": "/opt/data/tmp/probe123/wt-p3001",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/plugins/hermes_router",
+  "reviewed_by": null,
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-106",
+  "verdict": "NEEDS-REVIEW",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
