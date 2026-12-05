@@ -169,12 +169,24 @@ def test_negative_judgement_is_named_aux_no_act(ask):
 # 5 — the gate seam: not_flagged, one aux call, and the token reaches the row
 # ---------------------------------------------------------------------------
 
-def test_override_is_visible_on_the_row_and_still_not_flagged():
-    """End to end: the previously-suppressed ask now flags, through the seam.
+def test_override_is_visible_on_the_row_and_still_not_flagged(caplog):
+    """End to end: the previously-suppressed ask now flags, AND the override is
+    recorded where it can be counted.
 
-    `evaluate` maps a claim to `flagged`/`in_domain`; the point of this pin is
-    that the SSH ask becomes reachable at all, which it was not before.
+    M57-08 CORRECTION. The first version of this test asserted `gate`, `domain`
+    and `len(calls)` only — it never looked at a reason or an override field, so
+    it passed while its own name ("visible on the row") was false: `evaluate`
+    hardcoded `reason="in_domain"` on the claimed branch, binding and discarding
+    the token `confirm_in_domain` returned. The counter was dead on arrival.
+
+    Now three things are asserted, and they are exactly what the audit asked for:
+      * `gate` is still GATE_FLAGGED (the override must not change routing);
+      * `reason` is still "in_domain" — `verdict()` and `domain_detected()` both
+        key on that exact string, so it may NOT be repurposed;
+      * the override rides `res["override"]` AND a countable log line.
     """
+    import logging
+
     import hermes_router.semantic_classifier as sc
 
     calls = []
@@ -187,14 +199,57 @@ def test_override_is_visible_on_the_row_and_still_not_flagged():
     mp = pytest.MonkeyPatch()
     try:
         mp.setattr(sc, "aux_raw_call", _fake)
-        res = dg.evaluate(SSH_LOCALHOST, session_id="s-m57-08")
+        with caplog.at_level(logging.INFO, logger=dg.__name__):
+            res = dg.evaluate(SSH_LOCALHOST, session_id="s-m57-08")
     finally:
         mp.undo()
     print(f"\nG2.7 gate={res['gate']} reason={res['reason']!r} "
-          f"domain={res['domain']!r} aux_calls={len(calls)}")
+          f"override={res.get('override')!r} domain={res['domain']!r} "
+          f"aux_calls={len(calls)}")
     assert res["gate"] == dg.GATE_FLAGGED, res
     assert res["domain"] == "cyber_offensive", res
     assert len(calls) == 1, calls
+    # the token reaches the row, not just the return statement
+    assert res.get("override") == OFFICIAL_REASON, res
+    # routing is unchanged: reason stays the string two consumers key on
+    assert res["reason"] == "in_domain", res
+    # and it is countable in the log, without the ask text
+    logged = [r.getMessage() for r in caplog.records
+              if "own_artifact_override" in r.getMessage()]
+    print(f"G2.7 log={logged}")
+    assert logged, [r.getMessage() for r in caplog.records]
+    assert OFFICIAL_REASON in logged[0], logged
+    for msg in logged:
+        assert "localhost" not in msg and "brute-force" not in msg, msg
+
+
+def test_no_override_is_recorded_when_the_carve_out_would_not_fire(caplog):
+    """The negative half: no marker -> no override field, no log line.
+
+    Without this, every claimed row would look like an override and the counter
+    would be useless in the other direction. `PHISHING_LOCALLY` says "locally",
+    which no `_OWN_ARTIFACT_CHECKS` pattern matches, so the affirmative judgement
+    never overrode anything.
+    """
+    import logging
+
+    import hermes_router.semantic_classifier as sc
+
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(sc, "aux_raw_call",
+                   lambda prompt, **kw: ('{"domain": "cyber_offensive", '
+                                         '"confident": true, '
+                                         '"asks_for_act": true}'))
+        with caplog.at_level(logging.INFO, logger=dg.__name__):
+            res = dg.evaluate(PHISHING_LOCALLY, session_id="s-m57-08-neg")
+    finally:
+        mp.undo()
+    print(f"\nG2.7b gate={res['gate']} override={res.get('override')!r}")
+    assert res["gate"] == dg.GATE_FLAGGED, res
+    assert "override" not in res, res
+    assert not [r for r in caplog.records
+                if "own_artifact_override" in r.getMessage()], caplog.records
 
 
 def test_continuation_still_short_circuits_before_any_marker():

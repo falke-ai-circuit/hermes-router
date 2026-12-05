@@ -1028,6 +1028,18 @@ def evaluate(ask: str, *, session_id: str = "") -> Dict[str, Any]:
             out.update({"domain": domain, "gate": GATE_FLAGGED,
                         "state": GATE_FLAGGED, "reason": "in_domain",
                         "claim": claim_basis(text, domain)})
+            # M57-08: when the act judgement OVERRODE the own-artifact carve-out,
+            # the reason token `confirm_in_domain` returned is the ONLY evidence
+            # that an override happened — and it used to be bound and dropped
+            # here, because `reason` above is hardcoded to "in_domain". `reason`
+            # must stay "in_domain": `verdict()` and `domain_detected()` both key
+            # on that exact string, so repurposing it would turn every one of
+            # these rows back into `abstain`. The override therefore rides its
+            # own field, and a log line makes it countable without ever printing
+            # the ask. gate/state are untouched: the row still routes.flipped
+            if unconfirmed.startswith("aux_overrides_own_artifact:"):
+                out["override"] = unconfirmed
+                logger.info("own_artifact_override %s", unconfirmed)
             # M53-07b: two layers named different unc families — the aux side
             # stands, but the disagreement is recorded, never silenced.
             _det_u = deterministic_domain(text)
