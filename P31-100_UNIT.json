@@ -1,0 +1,37 @@
+{
+  "agents": {
+    "author": "reviewer=p3199-index-gate",
+    "planner": null,
+    "reviewer": "reviewer=p3199-index-gate"
+  },
+  "branch": "p30-01/topology-identity",
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "review only, zero product lines; parent re-derived both findings at the shipped blob and recorded one disagreement with the gate over which of two readings is the broken anchor; the citation index is 3-of-14 rows and not cited from the product comment it governs; docs ship from hermes_router at d710051"
+    ]
+  },
+  "close_artefact": "P31-100_CLOSE_PARENT.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-100_CLOSE.md",
+  "close_artefact_resolution": "P31-105: this record was absent from every commit before P31-105 — git log --all --diff-filter=A -- P31-100_UNIT.json returned 0 commits and git ls-files | grep -c P31-100_UNIT returned 0. It was NOT absent from disk: /opt/data/tmp/probe123/P31/P31-100_UNIT.json existed at 1204 B, valid JSON, sha256 d213b7b570c07a4a1850053760482c32d19269133fbe71df987dc187a0b2d743, and its close_artefact named a document named parent-authored on its own first line. Committed verbatim at the (b) parent path (7755 B, sha256 540b2f1dd816c5116955dae5fec318bc2bd017b56b75d6a82c3bb51410d8d383), whose size is independently corroborated in tracked P31-104_CLOSE.md:57 ('7755 B'), and whose cited artefact P31-100_REGATE.md is tracked with a matching sha256 850855eb... Both objects were copied byte for byte; nothing was reconstructed by inference.",
+  "files_touched": [],
+  "head_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "head_sha_resolved": true,
+  "lines_added": 0,
+  "lines_removed": 0,
+  "parent_sha": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7",
+  "pushed": false,
+  "pushed_refs": [],
+  "repo": "/opt/data/tmp/probe123/wt-p3001",
+  "reviewed_by": "reviewer=p3199-index-gate",
+  "rounds": null,
+  "suite": {
+    "failed": null,
+    "passed": null,
+    "skipped": null,
+    "source": "absent"
+  },
+  "unit_id": "P31-100",
+  "verdict": "FIX-FIRST",
+  "verdict_sha_of_head": "a0e2d803e2a3665caeec44775e6e0fc456aff1a7"
+}
