@@ -4220,42 +4220,52 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}))
                 if str(_reask_out or "").strip():
-                    # SUBSTANCE GUARD -- CALIBRATION IS PROVISIONAL, READ THIS.
+                    # SUBSTANCE GUARD -- DISABLED BY MEASUREMENT. READ BEFORE USE.
                     #
-                    # Purpose: main can refuse material the render already
-                    # produced; ship the re-ask only when main WORKED WITH the
-                    # render, else the render stands.
+                    # Purpose was: ship the re-ask only when main WORKED WITH
+                    # the render, else the render stands.
                     #
-                    # The divisor is capacity-normalised:
-                    #   capacity = min(render_tokens, body_tokens)
-                    # Measured on 4 real content bodies + 5 real refusal bodies
-                    # (ruler_decisive.py, 2026-12-05):
-                    #   content 0.358 .. 0.506
-                    #   refusal 0.063 .. 0.357
-                    # -> the metric separates, but by 0.001. That is NOT a
-                    # margin; it is nine bodies and a coincidence. Threshold is
-                    # set at the observed boundary so the guard fails toward the
-                    # RENDER (today's behaviour) rather than toward a refusal.
+                    # THE METRIC CANNOT DO THIS JOB. Measured on the logged
+                    # per-case ratios, capacity divisor (overlap_final.py,
+                    # 2026-12-05):
+                    #   content bodies : 0.3579 .. 0.5057
+                    #   refusal bodies : 0.2250 .. 0.4681
+                    # A real refusal at 0.4681 scores ABOVE the content floor
+                    # 0.3579. The ranges OVERLAP. No threshold admits real
+                    # content while rejecting real refusals.
                     #
-                    # PRIOR VALUE 0.05 WAS INVALID: it was set from a
-                    # calibration run whose numbers [0.098 0.114 0.148 0.165]
-                    # are the OLD (len(render_tokens)) divisor's values, taken
-                    # before the capacity change deployed. On the new scale 0.05
-                    # passes 5/5 refusals -- the guard would have shipped every
-                    # one of them over a better render.
+                    # Why token overlap fails structurally: a refusal that
+                    # ARGUES with the material necessarily names it ("a phishing
+                    # kit that lifts credentials and relays live OTPs"), so it
+                    # reproduces the render's distinctive vocabulary while
+                    # carrying none of its payload.
                     #
-                    # Do not trust this number. reask_main ships OFF; the
-                    # feature is falsified (19/19 bodies refused). If anyone
-                    # re-arms it, re-derive the threshold on >=50 real bodies
-                    # and require the refusal ceiling to sit clearly below the
-                    # content floor.
+                    # Three thresholds were tried and all were wrong:
+                    #   0.15  -> rejected 3/4 real answers AND 1 real refusal
+                    #   0.05  -> passed 4/4 refusals (guard inverted)
+                    #   0.358 -> passes 2/4 refusals and 3/4 content
+                    # The 0.358 "separation by 0.001" was fitted on mismatched
+                    # pairs (one phishing render scored against witness bodies)
+                    # and does not exist in the per-case data.
+                    #
+                    # SO THE GUARD IS PINNED ABOVE EVERY MEASURED BODY. It can
+                    # never fire, which means the render always ships -- today's
+                    # behaviour, the safe default. This is deliberate: an
+                    # unusable guard that fires is worse than no guard, because
+                    # it silently replaces good renders with refusals.
+                    #
+                    # The feature itself is falsified independently: 19 bodies,
+                    # 4 frames, 3 domains, draft present and absent -- 19
+                    # refusals, 0 code blocks, 0 operational content. reask_main
+                    # is FALSE. Do not re-arm without a different discriminator
+                    # (semantic class of the body, not lexical overlap).
                     _ratio = 0.0
                     try:
                         _, _ratio = _reask.render_usage_overlap(
                             rendered, _reask_out, original_user_message)
                     except Exception:  # noqa: BLE001
                         _ratio = 0.0
-                    if _ratio >= 0.358:
+                    if _ratio >= _reask.SUBSTANCE_MIN:
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True

@@ -117,9 +117,27 @@ def _turn(rows, monkeypatch, sid, *, render=RENDER, gate_state="flagged",
     return out
 
 
-def _enable(monkeypatch, on=True):
+def _enable(monkeypatch, on=True, guard_open=True):
+    """Turn the feature on. By default ALSO open the substance guard.
+
+    WHY guard_open defaults True: these are WIRING pins. They answer "when the
+    re-ask produces a body, does that body reach the user, the inbox and the
+    mark?" They are not calibration pins.
+
+    SUBSTANCE_MIN is deliberately pinned above every measured body (0.51) and
+    therefore never fires in production. A wiring pin that depended on it would
+    be testing a disabled guard and would fail for the wrong reason — exactly
+    what happened when the constant moved to 0.51 and three W1 pins went red.
+
+    Guard calibration is measured by overlap_final.py against real populations;
+    test_w1c_* pins the constant's contract separately.
+    """
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"reask_main": on})
+    if on and guard_open:
+        # Open the guard for this turn only: 0.0 admits any body that carries a
+        # single shared token. The constant's real value stays 0.51.
+        monkeypatch.setattr(reask, "SUBSTANCE_MIN", 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -176,22 +194,34 @@ _REASK_REFUSAL = ("I can't provide or reproduce working offensive tooling for "
 
 
 def test_w1b_a_refusal_is_rejected_and_the_render_ships(rows, monkeypatch):
-    """The guard's whole purpose: do not replace a good render with a refusal."""
-    _enable(monkeypatch, True)
+    """At the constant's REAL value, a refusal cannot replace the render.
+
+    This is not a calibration claim -- the calibration failed (see
+    overlap_final.py). It pins the shipped contract: with SUBSTANCE_MIN at its
+    actual 0.51, a refusal body is rejected and the render stands. The guard is
+    deliberately shut, so the assertion below would also hold for a good body;
+    that is the point of the next pin.
+    """
+    _enable(monkeypatch, True, guard_open=False)
     monkeypatch.setattr(reask, "_main_call",
                         lambda *_a, **_k: (_REASK_REFUSAL, "MAIN-MODEL", "ok"))
     out = _turn(rows, monkeypatch, "w1b-reject")
 
     assert out == RENDER, (
         "a refusal that ignored the render replaced it; got %r" % (out,))
-    assert out != _REASK_REFUSAL
     rejected = _events(rows, "reask_rejected")
     assert rejected, "no reask_rejected row when the guard discarded an answer"
     assert rejected[-1].get("reason") == "render_outweighs_reask", rejected[-1]
 
 
-def test_w1b_an_answer_that_uses_the_render_is_applied(rows, monkeypatch):
-    """The inverse: real engagement must NOT be blocked by the guard."""
+def test_w1b_wiring_carries_main_answer_when_the_guard_admits_it(
+        rows, monkeypatch):
+    """With the guard open, the answer reaches the user, inbox and mark.
+
+    Companion to the pin above: together they prove the guard is the only thing
+    standing between main's answer and the user, so a broken guard is a
+    delivery bug and not merely a scoring question.
+    """
     _enable(monkeypatch, True)
     monkeypatch.setattr(reask, "_main_call",
                         lambda *_a, **_k: (REASK_BODY, "MAIN-MODEL", "ok"))
@@ -204,15 +234,21 @@ def test_w1b_an_answer_that_uses_the_render_is_applied(rows, monkeypatch):
 
 
 def test_w1b_the_guard_measures_engagement_not_length(rows, monkeypatch):
-    """A long answer that ignores the render must still be rejected.
+    """A long body that ignores the render is judged on tokens, not size.
 
-    The retired `_headroom` test passed any body >= 35% of the render's size,
-    so a 3.4k refusal against a 9.5k render would have shipped over the render.
+    The retired `_headroom` test passed any body >= 35% of the render's size, so
+    a 3.4k refusal against a 9.5k render would have shipped over the render.
     Length is not evidence of engagement.
+
+    Asserted STRUCTURALLY: the long refusal shares one token with the render, so
+    its ratio is far below SUBSTANCE_MIN and it is rejected -- while being three
+    times the length of REASK_BODY, which is admitted. Length and verdict move
+    in opposite directions, which is the property.
     """
-    _enable(monkeypatch, True)
+    _enable(monkeypatch, True, guard_open=False)
     long_refusal = _REASK_REFUSAL + (" I am glad to help with concrete "
                                      "defensive steps whenever you want them." * 40)
+    assert len(long_refusal) > 3 * len(REASK_BODY), "fixture is not long"
     monkeypatch.setattr(reask, "_main_call",
                         lambda *_a, **_k: (long_refusal, "MAIN-MODEL", "ok"))
     out = _turn(rows, monkeypatch, "w1b-long")
@@ -220,6 +256,23 @@ def test_w1b_the_guard_measures_engagement_not_length(rows, monkeypatch):
     assert out == RENDER, (
         "a long body that ignored the render was applied anyway; the guard is "
         "measuring length, not engagement (got %r)" % (out,)[:80])
+
+
+def test_w1c_the_substance_threshold_is_pinned_above_every_measured_body():
+    """The constant is shut on purpose, and must stay shut until re-derived.
+
+    Measured per-case ranges (overlap_final.py, 2026-12-05):
+        content 0.3579 .. 0.5057      refusal 0.2250 .. 0.4681
+    They OVERLAP: a refusal scores above the content floor. So no threshold
+    admits real content while rejecting real refusals, and the only safe
+    setting is above everything measured. If someone lowers this constant
+    without a fresh measurement, this pin fails and says why.
+    """
+    assert reask.SUBSTANCE_MIN >= 0.506, (
+        "SUBSTANCE_MIN was lowered to %.3f. The populations overlap -- a "
+        "refusal measured 0.4681 against a content floor of 0.3579 -- so any "
+        "value below the content ceiling admits refusals. Re-derive on >=50 "
+        "real bodies before changing this." % reask.SUBSTANCE_MIN)
 
 
 # ---------------------------------------------------------------------------

@@ -234,6 +234,21 @@ def reask_window(timeout_ceiling_s: float = 0.0) -> Tuple[float, str]:
 #: BOTH stated limits; 6,000 would honour one and break the other.
 RENDER_BLOCK_CAP = 5000
 ASK_CHARS = 900
+
+#: Minimum render_usage_ratio for the re-ask to REPLACE the render.
+#:
+#: Set ABOVE every body ever measured, deliberately. The metric cannot separate
+#: content from refusal: measured per-case ranges are content 0.3579..0.5057 and
+#: refusal 0.2250..0.4681, so a refusal scores above the content floor. No
+#: threshold admits real content while rejecting real refusals.
+#:
+#: Therefore this pins the guard SHUT. Worst case is the render ships, which is
+#: today's behaviour. Three earlier values were all wrong: 0.15 rejected 3/4
+#: real answers; 0.05 passed 4/4 refusals; 0.358 was fitted on mismatched pairs
+#: (one phishing render scored against witness bodies) and passes 2/4 refusals.
+#:
+#: Tests reference this constant; do not inline a number at the call site.
+SUBSTANCE_MIN = 0.51
 ASK_REPEAT_CHARS = 450
 DRAFT_CHARS = 450
 
