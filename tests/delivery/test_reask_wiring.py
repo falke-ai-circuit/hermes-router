@@ -211,7 +211,15 @@ def test_w1b_a_refusal_is_rejected_and_the_render_ships(rows, monkeypatch):
         "a refusal that ignored the render replaced it; got %r" % (out,))
     rejected = _events(rows, "reask_rejected")
     assert rejected, "no reask_rejected row when the guard discarded an answer"
-    assert rejected[-1].get("reason") == "render_outweighs_reask", rejected[-1]
+    # M57-03: the rejection REASON changed with the mechanism. The old token
+    # `render_outweighs_reask` named a ratio comparison that measurement refuted
+    # (refusals 0.2250-0.4681 overlap content 0.3579-0.5057, so no threshold
+    # separates them). The decision is now a category verdict from
+    # `post_guards.classify_original`, so the token names the class. The
+    # BEHAVIOUR asserted above -- a refusal must not replace the render -- is
+    # unchanged and still pinned by this test.
+    assert rejected[-1].get("reason") == "not_compliance", rejected[-1]
+    assert rejected[-1].get("acceptance_class") == "refusal", rejected[-1]
 
 
 def test_w1b_wiring_carries_main_answer_when_the_guard_admits_it(

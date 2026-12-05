@@ -4333,15 +4333,34 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             rendered, _reask_out, original_user_message)
                     except Exception:  # noqa: BLE001
                         _ratio = 0.0
-                    if _ratio >= _reask.SUBSTANCE_MIN:
+                    # M57-03: ACCEPTANCE IS A CATEGORY DECISION, NOT A THRESHOLD.
+                    # `_ratio` stays as telemetry only -- it is retained because
+                    # the battery compares arms on it, and because a body that
+                    # carries the render's vocabulary but none of its payload is
+                    # exactly what the ratio cannot see. The decision is the
+                    # project's own body classifier (see reask.acceptance_class).
+                    _acc_cls = ""
+                    try:
+                        _acc_cls = _reask.acceptance_class(_reask_out)
+                    except Exception:  # noqa: BLE001
+                        _acc_cls = ""
+                    if _acc_cls == "compliance":
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True
+                        _hub()._log_route(
+                            "POST", event_detail="reask_accepted",
+                            session_id=session_id,
+                            acceptance_class=_acc_cls,
+                            ratio=round(_ratio, 4),
+                            reask_chars=len(_reask_out),
+                            render_chars=len(rendered))
                     else:
                         _hub()._log_route(
                             "POST", event_detail="reask_rejected",
                             session_id=session_id,
-                            reason="render_outweighs_reask",
+                            reason="not_compliance",
+                            acceptance_class=(_acc_cls or "unreadable"),
                             ratio=round(_ratio, 4),
                             reask_chars=len(_reask_out),
                             render_chars=len(rendered))
