@@ -14,7 +14,9 @@
       "the instrument was not widened: --repo/--docs-repo is the parent's booking; this unit only stops asserting that unit_record.py emits fields it does not"
     ]
   },
-  "close_artefact": "/opt/data/tmp/probe123/P31/P31-101_CLOSE.md",
+  "close_artefact": "P31-101_CLOSE_PARENT.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-101_CLOSE.md",
+  "close_artefact_resolution": "P31-105: the bytes named by the old /tmp path are tracked at this docs path, byte for byte — sha256 72e126196a5f2f455ba3875bd04afeaf49e342779d422f09d7c8827a0d61fed3, 10269 B. The working filename 'P31-101_CLOSE.md' and the tracked filename 'P31-101_CLOSE_PARENT.md' disagree because the working copy is the PARENT-authored document; the unit's own close at the (b) path is P31-101_CLOSE.md, 3155 B, sha256 b2ada988df31323b319549fc0fda2d8718c231666faf09b41e01ca2ad8e005a4. close_artefact names the document whose bytes the record was written against; the working path is kept as provenance.",
   "docs_commit": {
     "commit": "671c2b783c76532e3f3a127e85a9e8d8e4b50b8e",
     "range": "d5d7ffc^..671c2b7",

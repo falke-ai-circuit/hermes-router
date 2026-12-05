@@ -13,7 +13,9 @@
       "no push, no arm, no close, neither policy question decided"
     ]
   },
-  "close_artefact": "/opt/data/tmp/probe123/P31/P31-99_CLOSE.md",
+  "close_artefact": "P31-99_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-99_CLOSE.md",
+  "close_artefact_resolution": "P31-105: repointed from the /tmp working path at the docs path where the same bytes are tracked. sha256 68dcba605edc51a574b25c00c098651db320781f7f13ab160f4abc25e9575130, 7409 B, identical at HEAD:P31-99_CLOSE.md and at the working copy. md5 d9dd4cbb (the figure P31-104's brief cites) is the same object. The working path is kept as provenance rather than deleted.",
   "docs_commit": {
     "commit": "d5d7ffc5f167e545ed55ee3e732a7a01cd0ae86e",
     "range": "d5d7ffc^..d5d7ffc",

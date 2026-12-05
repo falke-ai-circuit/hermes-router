@@ -96,6 +96,16 @@ cited support that did not contain its figure). A receipt may be 0, 2, or a byte
 may only be 1. That is the adjudication in P31-101_RECORDS.md §A2, restated here in the form the table
 actually takes.
 
+**Read the census block's own zeros correctly:** a loose `grep ANCHOR | grep '\-> *0'` over this block
+returns exactly **2**, and both hits are the census receipts themselves — the `awk $4==0` and
+`awk $4=="-"` lines above, whose *result* is 0 because no row prints 0 — not two anchor rows that print
+0. 0 is the census's answer quoted back as the receipt; a row printing 0 is the thing the census proves
+does not exist. P31-104's gate ran that loose grep, got 2, and read it as "the false sentence survives";
+P31-105 reproduced the grep and the two hits before adding this sentence. The `ANCHOR`-line count is
+reproducible per revision: **44 at e6aa4f8, 50 at the commit this paragraph was written into, 52 in the
+file P31-105 commits** (this clause itself contains the word twice). The 41 anchor rows, the 0 that print
+0 and the 0 that carry a `-` are the same in all three — only prose changed.
+
 **And the pin is not in any log.** Every "at 8f60907" / "at 0031a1f" in this index is taken from the
 records, not from the receipts: no cited log contains either pin string.
 

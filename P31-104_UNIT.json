@@ -15,7 +15,9 @@
       "no push; P31-17 untouched; unit_record.py (P31-102, parent-owned) not widened into"
     ]
   },
-  "close_artefact": "/opt/data/tmp/probe123/P31/P31-104_CLOSE.md",
+  "close_artefact": "P31-104_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-104_CLOSE.md",
+  "close_artefact_resolution": "P31-105: repointed at the docs path; identical bytes (sha256 0edacd88ea1bfa33d0b784e6a6cbdc5d97d5287ce07d0ad9d2b44ab76b84d6b9) at HEAD:P31-104_CLOSE.md and at the working copy. This record was already resolvable — it is corrected for uniformity with P31-99/P31-101, not because its path failed. Note that under convention (b) this unit's PARENT-authored close is the separate document P31-104_CLOSE_PARENT.md (8070 B, sha256 99d1cc75dc1bbd5518e26f64a3ec402e4bf124940c862a93ac97ce872f19e786), which P31-105 committed.",
   "docs_commit": {
     "commit": "3ecf16f27df0d7581142a0f09c3f567f14e34fa4",
     "commit_lands_one_commit_later": "The sha above is the commit that ships this unit's documents; it was written by the commit immediately after it, which changes only this field and the two lines_* values below, because a record cannot state the sha of the commit that contains it. The numstat is measured from e6aa4f8..3ecf16f, both endpoints existing at the time of writing.",
