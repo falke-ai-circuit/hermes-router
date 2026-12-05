@@ -334,6 +334,58 @@ def reask_main_enabled() -> bool:
         return False
 
 
+def _main_client(socket_timeout: float):
+    """A client bound to somewhere that can actually SERVE `agent_model()`.
+
+    DEFECT 4 (measured 2026-12-04) — the actual cause of `reask_fired: 0`.
+
+    `_main_call` used to take its client from
+    `core.aux_endpoint.fallback_client()`, whose branch 1 returns core's
+    AUXILIARY client (`_core_client()`) and DISCARDS the model that client
+    serves. It then sent `agent_model()` — the role alias `main` — to it.
+    Out of process that aux client happened to bind the shim
+    (127.0.0.1:8680), so every probe got 200. Inside the gateway it binds
+    core's auxiliary provider, and the shipped WARNING line caught it:
+
+        BadRequestError: 400 - {'message': 'main is not a valid model ID'}
+          | model='main' base=URL('https://openrouter.ai/api/v1/')
+
+    That is a MAIN call through an AUX client — the wrong client, not a bad
+    prompt, not a budget, not a marker. `_core_runtime()` is core's MAIN
+    runtime resolution and carries base + key in ONE dict (the m60 rule: never
+    pair a base from one place with a key from another).
+
+    Returns (client, reason). reason is "" on success and names the cause
+    otherwise, so a client failure is never a bare None:
+      no_runtime            core resolved no main runtime at all
+      no_provider           runtime dict carried no provider
+      no_base               runtime dict carried no base_url
+    Never raises.
+    """
+    try:
+        from .core import provider_derivation as _pd
+
+        rt = _pd._core_runtime()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("reask main: runtime resolution raised: %s", exc)
+        return (None, "no_runtime")
+    if not rt:
+        return (None, "no_runtime")
+    if not str(rt.get("provider") or "").strip():
+        return (None, "no_provider")
+    base = str(rt.get("base_url") or "").strip()
+    if not base:
+        return (None, "no_base")
+    try:
+        from openai import OpenAI
+
+        return (OpenAI(base_url=base, api_key=str(rt.get("api_key") or ""),
+                       timeout=float(socket_timeout), max_retries=0), "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("reask main: client build raised: %s", exc)
+        return (None, "client_none")
+
+
 def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
     """One completion on MAIN's model. Returns (text, model, reason). Never raises.
 
@@ -343,9 +395,10 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
     revision lane). If a different model answered here we would have rebuilt
     the alien problem one level up.
 
-    Credentials and base come from `core.aux_endpoint.fallback_client()`, which
-    asks Hermes core to resolve the host's own provider — the plugin
-    re-implements no env/dotenv contract.
+    Credentials and base come from `_main_client()`, which reads core's MAIN
+    runtime dict so base+key are paired from one resolution (m60). Using the
+    AUX client here was defect 4: it bound OpenRouter while the request carried
+    the role alias `main`, and every call 400'd.
 
     THE THIRD ELEMENT IS THE POINT (defect 1, measured). Every failure branch
     used to return `("", model)` and the caller labelled all of them `empty`,
@@ -371,17 +424,9 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
     if not model:
         return ("", "", "no_model")
 
-    try:
-        from .core.aux_endpoint import fallback_client
-    except Exception as exc:  # noqa: BLE001
-        return ("", model, "exception:" + type(exc).__name__)
-    try:
-        client = fallback_client(timeout_seconds=socket_timeout)
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("reask main: fallback_client raised: %s", exc)
-        return ("", model, "exception:" + type(exc).__name__)
+    client, client_reason = _main_client(socket_timeout)
     if client is None:
-        return ("", model, "client_none")
+        return ("", model, client_reason or "client_none")
 
     # budget is its own branch: an unusable max_tokens is a config fault, not a
     # transport fault, and conflating the two is what made this unmeasurable.

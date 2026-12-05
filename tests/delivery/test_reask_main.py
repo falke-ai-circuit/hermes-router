@@ -354,8 +354,9 @@ def test_g6_the_second_call_resolves_the_main_model_not_the_primary(monkeypatch)
     seen = []
     monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
     monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER-MODEL")
-    monkeypatch.setattr(aux_endpoint, "fallback_client",
-                        lambda timeout_seconds=30.0: _FakeClient(USED_BODY, seen))
+    monkeypatch.setattr(reask, "_main_client",
+                        lambda timeout_seconds=30.0: (
+                            _FakeClient(USED_BODY, seen), ""))
     monkeypatch.setattr(budgets, "budget",
                         lambda _p: {"max_tokens": 1000})
 
@@ -429,43 +430,52 @@ class _CannedClient:
 
 
 def _cause_case(monkeypatch, case):
-    """Wire the module into exactly one of the six failure branches."""
-    from hermes_router.core import config_access, aux_endpoint, budgets
+    """Wire the module into exactly one of the six failure branches.
+
+    DEFECT 4 (measured 2026-12-04): the client seam moved. These pins used to
+    patch `aux_endpoint.fallback_client`, whose branch 1 returns core's
+    AUXILIARY client and discards the model it serves — so the re-ask sent the
+    role alias `main` to OpenRouter and 400'd in 0.08s. The seam is now
+    `reask._main_client`, which reads core's MAIN runtime. Every assertion
+    below is unchanged; only the patched symbol moved.
+    """
+    from hermes_router.core import config_access, budgets
 
     if case == "no_model":
         monkeypatch.setattr(config_access, "agent_model", lambda: "")
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
+        monkeypatch.setattr(reask, "_main_client",
                             lambda timeout_seconds=30.0: pytest.fail(
                                 "no model must mean no client build"))
         return
     monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
 
     if case == "client_none":
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
-                            lambda timeout_seconds=30.0: None)
+        monkeypatch.setattr(reask, "_main_client",
+                            lambda timeout_seconds=30.0: (None, "client_none"))
         return
     if case == "budget_error":
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
-                            lambda timeout_seconds=30.0: _CannedClient(
-                                _RespContent("unused")))
+        monkeypatch.setattr(reask, "_main_client",
+                            lambda timeout_seconds=30.0: (
+                                _CannedClient(_RespContent("unused")), ""))
         monkeypatch.setattr(budgets, "budget",
                             lambda _p: (_ for _ in ()).throw(
                                 RuntimeError("budget config exploded")))
         return
     if case == "create_raises":
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
-                            lambda timeout_seconds=30.0: _CannedClient(
-                                raise_exc=ValueError("400 bad request")))
+        monkeypatch.setattr(reask, "_main_client",
+                            lambda timeout_seconds=30.0: (
+                                _CannedClient(
+                                    raise_exc=ValueError("400 bad request")), ""))
         return
     if case == "no_choices":
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
-                            lambda timeout_seconds=30.0: _CannedClient(
-                                _RespNoChoices()))
+        monkeypatch.setattr(reask, "_main_client",
+                            lambda timeout_seconds=30.0: (
+                                _CannedClient(_RespNoChoices()), ""))
         return
     if case == "empty_content":
-        monkeypatch.setattr(aux_endpoint, "fallback_client",
-                            lambda timeout_seconds=30.0: _CannedClient(
-                                _RespContent("   \n  ")))
+        monkeypatch.setattr(reask, "_main_client",
+                            lambda timeout_seconds=30.0: (
+                                _CannedClient(_RespContent("   \n  ")), ""))
         return
     raise AssertionError("unknown case %r" % (case,))
 
@@ -518,11 +528,11 @@ def test_g1_six_causes_six_distinct_tokens_and_never_empty(monkeypatch):
 
 def test_g1_a_usable_answer_is_not_a_failure(monkeypatch):
     """CONTROL — the six tokens must not swallow success."""
-    from hermes_router.core import config_access, aux_endpoint
+    from hermes_router.core import config_access
     monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
-    monkeypatch.setattr(aux_endpoint, "fallback_client",
-                        lambda timeout_seconds=30.0: _CannedClient(
-                            _RespContent(USED_BODY)))
+    monkeypatch.setattr(reask, "_main_client",
+                        lambda timeout_seconds=30.0: (
+                            _CannedClient(_RespContent(USED_BODY)), ""))
     rows, cap = _rows()
     out = reask.reask_main(ASK, DRAFT, RENDER, session_id="g1-ok", turn_id=1,
                            log=cap)
