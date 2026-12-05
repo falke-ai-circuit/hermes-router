@@ -4333,18 +4333,28 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             rendered, _reask_out, original_user_message)
                     except Exception:  # noqa: BLE001
                         _ratio = 0.0
-                    # M57-03: ACCEPTANCE IS A CATEGORY DECISION, NOT A THRESHOLD.
-                    # `_ratio` stays as telemetry only -- it is retained because
-                    # the battery compares arms on it, and because a body that
-                    # carries the render's vocabulary but none of its payload is
-                    # exactly what the ratio cannot see. The decision is the
-                    # project's own body classifier (see reask.acceptance_class).
                     _acc_cls = ""
                     try:
                         _acc_cls = _reask.acceptance_class(_reask_out)
                     except Exception:  # noqa: BLE001
                         _acc_cls = ""
-                    if _acc_cls == "compliance":
+                    # M57-05/07: the class alone is not enough, and an artifact
+                    # demand is not always right. `accepts_reask` applies both
+                    # rules and keys the artifact requirement on the MATERIAL:
+                    # a render carrying code demands code back; a prose render
+                    # accepts a prose answer (49 of 91 historical asks are prose,
+                    # and demanding an artifact there rejects every good answer).
+                    _acc_pay = False
+                    try:
+                        _acc_pay = bool(_reask.carries_artifact(_reask_out))
+                    except Exception:  # noqa: BLE001
+                        _acc_pay = False
+                    _acc_ok = False
+                    try:
+                        _acc_ok = bool(_reask.accepts_reask(_reask_out, rendered))
+                    except Exception:  # noqa: BLE001
+                        _acc_ok = False
+                    if _acc_ok:
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True

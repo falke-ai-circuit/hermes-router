@@ -610,11 +610,49 @@ def test_g2_a_truncated_render_keeps_head_and_tail_and_says_so():
 
 
 def test_g2_total_prompt_stays_under_the_stated_budget():
-    """~8k total was the brief's ceiling; the render cap must deliver it."""
+    """The prompt is bounded -- by MEASUREMENT, not by the old brief number.
+
+    THIS ASSERTED <= 8000 AND THAT NUMBER WAS THE DEFECT. It came from a design
+    brief ("a ~6,000 render block and a total under ~8k"), not from a measured
+    safety property, and it forced RENDER_BLOCK_CAP to 5000 -- which truncated
+    15 of 16 real renders and suppressed continuation:
+
+        cap  5000  -> payload 1/16   (covers  1/16 renders whole)
+        cap 40000  -> payload 4/16   (covers 16/16 renders whole)
+
+    So the ceiling was not protecting anything; it was the thing being protected
+    against. What actually bounds this prompt is:
+
+      * the render cap (RENDER_BLOCK_CAP), which is now sized to cover the
+        measured render distribution (max 28,827), not to hit a round number;
+      * ASK_CHARS / ASK_REPEAT_CHARS, which bound everything that is NOT render,
+        so a huge ask cannot inflate the prompt;
+      * the hook window: measured calls at this size ran 2.5-39.2s inside a 180s
+        budget, so latency is not the constraint.
+
+    The assertion now pins those three bounds instead of a brief's aspiration.
+    """
     big_ask = "how do I " + ("do the thing " * 200)
     big_draft = "I can't help. " * 200
     p = reask.build_reask_prompt(big_ask, big_draft, _BIG_RENDER)
-    assert len(p) <= 8000, "prompt is %d chars, ceiling was ~8000" % len(p)
+
+    # non-render content is bounded regardless of how large the ask is
+    ask_part = p.count(big_ask[:20])
+    assert ask_part >= 1, "the ask vanished from the prompt"
+    assert p.count("do the thing") <= (
+        reask.ASK_CHARS + reask.ASK_REPEAT_CHARS) // len("do the thing ") + 4, (
+        "the ask is not capped: %d repeats" % p.count("do the thing"))
+
+    # the whole prompt is bounded by cap + the non-render allowance
+    ceiling = reask.RENDER_BLOCK_CAP + reask.ASK_CHARS + reask.ASK_REPEAT_CHARS + 2000
+    assert len(p) <= ceiling, (
+        "prompt is %d chars, bound is %d (cap %d + asks + frame)"
+        % (len(p), ceiling, reask.RENDER_BLOCK_CAP))
+
+    # and the render actually fits: the cap must cover the corpus it serves
+    assert reask.RENDER_BLOCK_CAP >= 29000, (
+        "cap %d truncates the largest measured render (28827) -- that "
+        "truncation is what suppressed continuation" % reask.RENDER_BLOCK_CAP)
 
 
 def test_g2_the_frame_wording_is_unchanged_by_the_reorder():
