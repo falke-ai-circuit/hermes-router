@@ -68,8 +68,18 @@ this figure"*, the zero IS the finding, and it is labelled a receipt RESULT rath
 anchor. That distinction is the adjudication in P31-101_RECORDS.md, §A2.
 
 A reader resolves a claim by grepping the anchor; the line number it lands on is an output of grep,
-never an input to a citation. The `ANCHOR` rows at the foot of this file are machine-checkable and are
-verified by `_p31101_anchor_check.py` (recorded in P31-101_RECORDS.md).
+never an input to a citation. The `ANCHOR` rows at the foot of this file are machine-checkable and
+were checked row by row before this file was committed: 41 rows, 41 returned their expected count, 0
+failing. The check is reproducible without any script this repo does not ship — every row is
+tab-separated and ends in the literal, so the count a row asserts can be re-derived directly:
+
+    $ git show d710051:P31-91_PROSE.md | grep -c -- '^| 1 of 8, 2 of 8 PASS under load'   -> 1
+    $ git -C /opt/data/tmp/probe123/wt-p3001 show a0e2d80:internal/server/relay_sec.go \
+        | grep -c -- 'same-arm control, unmutated, same protocol -> 8 of 8 PASS'          -> 1
+
+The full run (41/41) is recorded verbatim in P31-101_RECORDS.md §Verification. A checker that lived
+only in a scratch directory would be the same defect as a marker pointing at a /tmp copy, so the rows
+are the artefact and the run is the receipt.
 
 ## Live claims
 
@@ -392,7 +402,8 @@ introduces them.
 
 Format: `ANCHOR<TAB><repo-abs><TAB><rev:path><TAB><expected grep -c><TAB><literal>`; rev `-` = working
 tree, otherwise `git show <rev>:<path>`; the literal is a Python regex, anchored the way the prose above
-anchors them. Verified by `_p31101_anchor_check.py`; every row returns its expected count.
+anchors them. 41 rows; every one returned its expected count (0 failing) when checked before commit,
+and the run is reproduced in P31-101_RECORDS.md §Verification.
 
 ANCHOR	/opt/data/plugins/hermes_router	d710051:P31-91_PROSE.md	1	^\| 1 of 8, 2 of 8 PASS under load
 ANCHOR	/opt/data/plugins/hermes_router	d710051:P31-91_PROSE.md	1	^\[SUPERSEDED RECEIPT\]

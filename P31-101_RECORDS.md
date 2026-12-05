@@ -304,6 +304,45 @@ Left in place as a dated observation, per the no-in-place-edit rule.
 5. Policy, still with the requester after twenty-three units: A3 cleartext identity-selection under
    agent-sec OFF; blind carry-under-`require`.
 
+## Verification — what was run, and what it printed
+
+No suite applies and none is owed (no executable byte differs). What a docs-only unit CAN verify is
+what it changed, and that is what ran, against the shipped blobs after commit:
+
+    $ python3 _p31101_verify.py
+    == 1. anchor checker compiles ==
+       py_compile rc=0
+    == 2. every shipped ANCHOR row returns its expected count ==
+       rows=41 failing=0 (exit 0)
+    == 3. every shipped UNIT record is valid JSON ==
+       P31-95   parse OK  keys=25  lines=38/0
+       P31-96   parse OK  keys=25  lines=311/0
+       P31-97   parse OK  keys=25  lines=11/4
+       P31-99   parse OK  keys=26  lines=369/0
+       P31-101  parse OK  keys=25  lines=716/33
+    == 4. every record's bare keys name a repo where its files EXIST ==
+       OK    P31-95  files_resolve=yes product_head=commit
+       OK    P31-96  files_resolve=yes product_head=commit
+       OK    P31-97  files_resolve=yes product_head=commit
+       OK    P31-99  files_resolve=yes product_head=commit
+       OK    P31-101 files_resolve=yes product_head=commit
+    == 5. files_touched reconcile with lines_* (docs commit) ==
+       P31-101 docs_commit.range=d5d7ffc^..7af87c5  documents=3  lines=716/33
+       P31-99  docs_commit.range=d5d7ffc^..d5d7ffc  documents=2  lines=369/0
+    == 6. working tree == shipped HEAD (nothing left uncommitted) ==
+       dirty=0  HEAD=7e6a0a1 P31-101: ship the unit's own UNIT record in the two-anchor sha…
+    == 7. product tree untouched ==
+       porcelain=0  wt-p3001 HEAD=a0e2d80
+
+    RESULT: PASS — anchors 41/41, 5 records valid and consistent, tree clean, product untouched
+    EXIT=0
+
+The verifier is a scratch instrument at /opt/data/tmp/probe123/P31/_p31101_verify.py and is NOT
+shipped, deliberately: its subjects are the shipped files, and the index's `ANCHOR` rows are
+self-describing so any reader can re-derive a count without it. The defect this avoids is the one the
+chain keeps producing in reverse — a shipped record citing an instrument a reader cannot open — so the
+index names no unshipped path; it prints the row format and two worked `grep -c` proofs instead.
+
 ## Suite
 
 NOT RUN, none owed, no green line. No executable byte differs anywhere in this unit's diff.
