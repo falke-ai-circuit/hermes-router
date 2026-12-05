@@ -499,7 +499,7 @@ RECORDED_FIELDS = (
 
 def emit_envelope(*, session_id: str, kind: str, answer: str = "",
                   render: str = "",
-                  acceptance: str = "original:render_unavailable") -> int:
+                  acceptance: str = "") -> int:
     """Emit one assimilation envelope on the lane's existing record channel.
 
     Returns 1 when a valid envelope was recorded, 0 otherwise. The acceptance
@@ -507,12 +507,32 @@ def emit_envelope(*, session_id: str, kind: str, answer: str = "",
     builder refuses anything else), so an envelope never claims a provenance
     that did not happen. Fails open — an envelope is a record, never a
     delivery gate: an exception here must leave the body shipping untouched.
+
+    CALLER CONTRACT — `acceptance` is the caller's PROVENANCE CLAIM, and it has
+    NO concrete default (M57-01). It used to default to
+    ``original:render_unavailable``, which is the assertion "the chain produced
+    nothing": any caller that omitted it — or passed "" by accident — recorded a
+    render as absent. A provenance recorder may not synthesise a claim from an
+    omission. So the default is "" and the two ways out of "" are both honest:
+
+      * a non-empty `render` DERIVES the token from the render
+        (``post_transform:render_swap`` — these bytes exist and are being
+        recorded as a produced body), never from unavailability;
+      * with no render and no token there is nothing to record: the token stays
+        "" and `report_delivery` REFUSES the envelope and logs
+        ``uncensored_assimilation_refused reason=acceptance_missing``. A missing
+        record is visible; a false one is not.
     """
     try:
         from ... import assimilation as _assim
 
+        token = str(acceptance or "").strip()
+        if not token and str(render or "").strip():
+            # Derived from the RENDER, not from a default: the bytes are here,
+            # so the chain demonstrably did not produce nothing.
+            token = _assim.acceptance_token("post_transform", "render_swap")
         env = _assim.report_delivery(
-            session_id, acceptance, leg="post",
+            session_id, token, leg="post",
             render=str(render or ""),
             answer=str(answer or ""),
             kind=str(kind or ""),

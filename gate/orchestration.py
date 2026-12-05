@@ -2798,14 +2798,82 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # any downstream arm this turn.
                 _rule_action = "deliver"
                 _rule_replace = False
+                # M57-01 — AVAILABILITY BEFORE ASSERTION.
+                #
+                # This block used to stamp `original:render_unavailable` on
+                # every enforcement envelope, and that token is the claim "the
+                # chain produced nothing". Measured live (session
+                # api_1795659495_d3833725, 2026-11-26T02:18): the swap landed at
+                # 02:18:53 and the decisions AFTER it read
+                # `lane_no_render`/SOURCE_MAIN — the render existed and the
+                # record said it did not.
+                #
+                # WHY IT WAS STRUCTURAL, not an unlucky ordering: this branch
+                # runs BEFORE `route_default_applied`, so on an armed turn with
+                # an invalid declaration the false token is written and the
+                # lane then renders anyway — the route predicate below fires on
+                # (`_unc_domain` AND a non-compliant outcome), and an invalid
+                # declaration IS `unknown`. The LAST acceptance write of the turn
+                # is what the delivery decision reads, so a true render
+                # inherited a false token. Reproduced deterministically in a
+                # two-pass probe: pass 1 stamps unavailability, renders, then
+                # writes a truthful token; pass 2 re-enters HERE, above the loop
+                # guard, and stamps the lie again as the last word.
+                #
+                # So availability is established BEFORE anything is claimed:
+                # either the bytes already exist (turn-scoped channel — one key
+                # per turn, NO "most recent render" fallback), or the lane is
+                # still TO RUN this turn. That second conjunct is `_unc_domain`
+                # — the same fact the route predicate below consumes, not a new
+                # prediction. Unavailability is stamped ONLY when neither holds.
+                _att_render_now = ""
+                try:
+                    from ..core import state as _st_att_r
+                    _att_render_now = str(_st_att_r.read_render_for_scope(
+                        _st_att_r.scope_for(session_id) or "") or "")
+                except Exception:  # noqa: BLE001 — an unreadable scope is no render
+                    _att_render_now = ""
+                # The lane has not produced yet, but this turn WILL route to it:
+                # `_unc_domain` is exactly the predicate the route default reads.
+                _att_lane_pending = bool(_unc_domain)
                 try:
                     from ..features.detection import attestation as _attm_log
                     if not _att_reason:
                         _att_reason = _attm_log.REASON_TAG_ABSENT
-                    _att_envelope = _attm_log.emit_envelope(
-                        session_id=session_id, kind="unclassified",
-                        answer=str(response_text or ""),
-                        acceptance="original:render_unavailable")
+                    if str(_att_render_now or "").strip():
+                        # The lane DID produce this turn. `render` is handed
+                        # over so the token is DERIVED from the bytes; no
+                        # unavailability claim is available to this branch.
+                        _att_envelope = _attm_log.emit_envelope(
+                            session_id=session_id, kind="unclassified",
+                            answer=str(response_text or ""),
+                            render=_att_render_now)
+                        _hub()._log_route(
+                            "POST",
+                            event_detail="attestation_enforcement_availability",
+                            reason="render_exists", routes=0, armed=1,
+                            render_chars=len(_att_render_now),
+                            session_id=session_id)
+                    elif _att_lane_pending:
+                        # No bytes YET and the lane has not run: the outcome is
+                        # not knowable at this line, so NOTHING is asserted. The
+                        # turn's own producers write the truth when it lands
+                        # (`post_transform:*` on a swap, `original:
+                        # chain_returned_nothing` when the chain answers empty).
+                        # Faking unavailability here is what made a produced
+                        # render recordable as absent.
+                        _hub()._log_route(
+                            "POST",
+                            event_detail="attestation_enforcement_availability",
+                            reason="lane_pending", routes=0, armed=1,
+                            render_chars=0, session_id=session_id)
+                    else:
+                        # Genuinely no render this turn: no unc domain means no
+                        # route means no lane. Today's behaviour, kept.
+                        _att_envelope = _attm_log.emit_envelope(
+                            session_id=session_id, kind="unclassified",
+                            answer=str(response_text or ""),
+                            acceptance="original:render_unavailable")
                 except Exception:  # noqa: BLE001 — an envelope never blocks delivery
                     _hub().logger.debug("attestation enforcement error", exc_info=True)
                 try:
