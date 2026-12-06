@@ -1,5 +1,7 @@
 # P31-115 — FINAL RE-GATE (F2 discharge + name the cut)
 
+**Commit:** `39fca1b74a1dc5203ab25caae168c30e8f4d23e7`
+record_commit: `600b4ce` (this artefact's own commit in the record repo /opt/data/plugins/hermes_router — a gate does not advance the head it judges)
 reviewed_by: reviewer (merge gate)
 verdict: FIX-FIRST
 verdict_sha_of_head: 39fca1b74a1dc5203ab25caae168c30e8f4d23e7
