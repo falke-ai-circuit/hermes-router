@@ -6,6 +6,7 @@ git HEAD:     47b6a38  (P31-108: release cut v1.20.7)
 toolchain:    go1.23.12 available, NOT invoked with a main-suite run (see §7)
 research:     NONE
 
+**Commit:** `47b6a38a810a7fe2e6eb83f2313ef202a8d1104f`
 reviewed_by=pending
 verdict=PENDING-REVIEW
 verdict_sha_of_head=47b6a38
