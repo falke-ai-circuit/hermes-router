@@ -1,0 +1,86 @@
+{
+  "unit_id": "P31-112",
+  "owner": "coder=merge-gate-fix",
+  "agents": {
+    "author": "coder=merge-gate-fix",
+    "planner": "orchestrator",
+    "reviewer": null
+  },
+  "repo": "/opt/data/tmp/probe123/wt-p3001",
+  "branch": "p30-01/topology-identity",
+  "parent_sha": "e78ff70ae26d1b969495c6cfb186ce6e635d3978",
+  "product_head": "18f777bfd9f192f1964e5b4aeb2cbc5068cf67df",
+  "head_sha": "18f777bfd9f192f1964e5b4aeb2cbc5068cf67df",
+  "head_sha_resolved": true,
+  "verdict_sha_of_head": "18f777bfd9f192f1964e5b4aeb2cbc5068cf67df",
+  "pushed": true,
+  "pushed_refs": [
+    "origin/p30-01/topology-identity"
+  ],
+  "files_touched": [
+    "internal/server/p3130_relayed_deny_test.go"
+  ],
+  "lines_added": 50,
+  "lines_removed": 2,
+  "product_diff": {
+    "repo": "/opt/data/tmp/probe123/wt-p3001",
+    "base": "e78ff70ae26d1b969495c6cfb186ce6e635d3978",
+    "head": "18f777bfd9f192f1964e5b4aeb2cbc5068cf67df",
+    "derivation": "git -C /opt/data/tmp/probe123/wt-p3001 diff --numstat e78ff70..18f777b",
+    "files": [
+      "internal/server/p3130_relayed_deny_test.go"
+    ],
+    "lines_added": 50,
+    "lines_removed": 2,
+    "note": "TEST-ONLY. No production byte changed. relay_ws.go was mutated for the M2/M3 measurement and restored; git diff --stat on it printed empty after every restore, and the empty diff is in the artefact at 4.3."
+  },
+  "docs_repo": "/opt/data/plugins/hermes_router",
+  "docs_commit": {
+    "repo": "/opt/data/plugins/hermes_router",
+    "note": "this unit's own close and UNIT record, committed in this unit",
+    "range": "f27f0ae..HEAD"
+  },
+  "artefact": "P31-112_CONTROL_FIX.md",
+  "artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-112_CONTROL_FIX.md",
+  "artefact_sha256": "13eb84c900c3c69d7255366746c2588b758308c4d021a6f113a18290d9612d52",
+  "artefact_bytes": 10495,
+  "close_artefact": "P31-112_CLOSE.md",
+  "close_artefact_working_copy": "/opt/data/tmp/probe123/P31/P31-112_CLOSE.md",
+  "suite": {
+    "passed": 9,
+    "failed": 0,
+    "skipped": 0,
+    "source": "env -u GOPATH GOTOOLCHAIN=local /opt/data/go/bin/go1.23.12 test ./internal/server/ -run 'TestP3130_' -count=1 -v -> ok 4.116s, 9 of 9 PASS at 18f777b",
+    "neighbours": "TestP3120_|TestP3132_|TestP3133_|TestP3123A_ -> 24 of 24 PASS, ok 4.344s",
+    "build": "GOFLAGS=-mod=vendor build ./... -> rc=0",
+    "vet": "vet ./internal/server/ -> rc=0",
+    "gofmt": "gofmt -l on the edited file -> no output"
+  },
+  "mutants": {
+    "M2": {
+      "where": "relay_ws.go:2144",
+      "change": "if s.denyDecision(agentID, info.Name) -> if true",
+      "result": "RED p3130_relayed_deny_test.go:372 unrevoked re-registration NOT admitted: found=true status=\"inactive\" session=false live=false"
+    },
+    "M3": {
+      "where": "relay_ws.go:2150-2153",
+      "change": "site-2 Register + CreateSession + log line replaced by a bare return",
+      "result": "RED p3130_relayed_deny_test.go:375 site-2 admission swallowed: record still names \"agent-a\", frame claimed \"agent-b\""
+    },
+    "restored": "GREEN --- PASS: TestP3130_SecondSiteAdmitsUnrevoked (0.42s); git diff --stat relay_ws.go empty",
+    "old_arm_control": "the same two mutants against the pre-change arm at e78ff70: M2 -> PASS (0.45s), M3 -> PASS (0.93s). Green under both, which is the gate's finding reproduced."
+  },
+  "claims": {
+    "blueprint_refs": [],
+    "did_not_touch": [
+      "the p2104RegistryHas(srv, second) arm (P31-23A): byte-identical to e78ff70, only its line number moved 330 -> 378",
+      "no production code: relay_ws.go restored after every mutant run, diff empty; no version bump, no tag, no gofmt reflow of the pre-existing 863-line drift",
+      "the merge commit e78ff70 was not amended; this lands on top at 18f777b",
+      "no assertion loosened to turn the native cell green; it is green because site 2 admits, and red under both mutants",
+      "P31-103_UNIT.json's FIX-FIRST-against-repaired-close mismatch and the nineteen P31-77..94/98 uncommitted closes: recorded as carried-forward, not touched"
+    ]
+  },
+  "reviewed_by": null,
+  "verdict": "PENDING",
+  "rounds": null
+}
