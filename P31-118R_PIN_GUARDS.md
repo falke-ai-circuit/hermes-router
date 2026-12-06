@@ -3,8 +3,9 @@
 unit: P31-118R · owner: coder · mode: SURGEON
 repo: /opt/data/tmp/probe123/wt-p3001 · branch: p30-01/topology-identity
 base: 622a171 (= origin/p30-01/topology-identity at dispatch) · head: bc31d12638273db3822d9929179150bb896ca79b (pushed, == origin)
-reviewed_by: none — no gate has run on this artefact
-verdict: PENDING (self-measured mutant/clean evidence only; the three header fields name the head a gate must judge, they are not a review claim)
+**Commit:** `bc31d12638273db3822d9929179150bb896ca79b`
+reviewed_by: reviewer (P31-118RG independent gate — verdict transcribed at close, not authored by the parent)
+verdict: PASS (both negative cells are real pins; gate reproduced the weakening mutants that decide it)
 verdict_sha_of_head: bc31d12638273db3822d9929179150bb896ca79b
 
 ---

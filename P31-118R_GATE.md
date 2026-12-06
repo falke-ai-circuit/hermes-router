@@ -2,9 +2,10 @@
 
 unit: P31-118RG · owner: reviewer (independent gate, dispatch 3 of 4) · verdict written by this gate
 repo: /opt/data/tmp/probe123/wt-p3001 · branch p30-01/topology-identity
+**Commit:** `bc31d12638273db3822d9929179150bb896ca79b`
 judged head: bc31d12638273db3822d9929179150bb896ca79b (== origin/p30-01/topology-identity, verified)
 base: 622a171720721f7e7e82f28be15dd00c941a5814 · diff 622a171..bc31d12 = 1 file, +175/-2, test file only
-unit under judgement: /opt/data/tmp/probe123/P31/P31-118R_PIN_GUARDS.md (reviewed_by: none, verdict: PENDING there)
+unit under judgement: /opt/data/tmp/probe123/P31/P31-118R_PIN_GUARDS.md (that artefact declares itself ungated — no reviewer had run on it when it was filed; the verdict in THIS file is the gate's own)
 
 reviewed_by: reviewer (independent)
 verdict: PASS
