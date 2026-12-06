@@ -1,5 +1,7 @@
 # P31-113 — RE-GATE of 18f777b against the two P31-111 blocking findings
 
+**Commit:** `18f777bfd9f192f1964e5b4aeb2cbc5068cf67df`
+record_commit: `cdff7a5` (this artefact's own commit, record repo /opt/data/plugins/hermes_router — a gate does not advance the head it judges)
 reviewed_by: reviewer (merge gate)
 verdict: FIX-FIRST
 verdict_sha_of_head: 18f777bfd9f192f1964e5b4aeb2cbc5068cf67df

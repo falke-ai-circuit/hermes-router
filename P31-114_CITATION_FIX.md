@@ -404,6 +404,7 @@ unit: P31-114
 artefact: /opt/data/tmp/probe123/P31/P31-114_CITATION_FIX.md
 repo: /opt/data/tmp/probe123/wt-p3001
 branch: p30-01/topology-identity
+**Commit:** `39fca1b74a1dc5203ab25caae168c30e8f4d23e7`
 base: 18f777bfd9f192f1964e5b4aeb2cbc5068cf67df
 commit: 39fca1b74a1dc5203ab25caae168c30e8f4d23e7
 commit2: 4cb9558e7287932270817d45f2a28686bbb33526
