@@ -233,3 +233,71 @@ verdict_sha_of_head: `18f777bfd9f192f1964e5b4aeb2cbc5068cf67df`
 review_status: PENDING INDEPENDENT READ — P31-114 is the gate lane. The header above records the
 parent's measurement (both mutants RED by independent re-run, native green 9/9, diff test-only
 +50/-2); it is not an independent review and must not be read as one.
+
+---
+
+## 7. P31-112b — the full package found a regression in this control (`f5b21fc`)
+
+Appended by the authoring lane after the header above. That header's `verdict_sha_of_head` names
+`18f777b`; the tree has since moved to **`f5b21fc`** for the defect §7 records. The disagreement is
+stated rather than the field edited — the gate lane owns that header.
+
+Everything in §1–§6 was measured through the cell's own `-run 'TestP3130_'` filter. Running the
+**whole package** (774 cells, 819.7 s) is what exposed the following, and it is a defect in this
+unit's work, not in the code under test:
+
+```
+--- FAIL: TestP3130_SecondSiteAdmitsUnrevoked (0.42s)
+    p3130_relayed_deny_test.go:375: site-2 admission swallowed: record still names "agent-a", frame claimed "agent-b"
+```
+
+**Cause.** The arm read state behind `time.Sleep(300 * time.Millisecond)` — the window the original
+cell used, harmless while the assertion could not fail. Once the arm actually read mutable state, that
+window became load-bearing: under full-package scheduling the far-side goroutine had not reached
+`processAgentMessage` at t+300 ms, and a green tree reported a swallowed admission. Same defect class
+as the unit removes, one layer up — **a control whose outcome depends on a clock measures the machine,
+not the code.**
+
+**Fix (`f5b21fc`).** Poll `p3130Site2Acted` instead of sleeping. One predicate over BOTH outcomes, so a
+refusal is as visible as an admission: site 2 either refines the row's `Name` to the claimed value, or
+flips `Status` off `"active"` / drops the session / drops the conns entry — no such state pre-exists
+site 2, all are observable within one 20 ms interval. M3 is the honest exception, documented in the
+helper: a silent no-op writes nothing, so no predicate can observe it *finishing*; that arm spends its
+full 3 s deadline and then reports — the correct red, reached the slow way.
+
+**Attribution of the other 11 failures — pre-existing.** The identical 11 fail at `e78ff70` in an
+unmodified tree (base attribution run, same names):
+
+```
+TestCredentialExec_RedactsAllSinks              TestP19R26_RestartKeepsRotatedToken
+TestCredentialExec_Negatives                    TestP19R26_RotationsPersistIncrementally
+TestP1904_RotateAgentEndToEnd                   TestP19R26_PostRestartIdempotentRerotate
+TestP1904_CredentialsGetBodiesNeverCarryToken   TestP2107_RotationReformsOneNodeOnly
+TestP2108_TwoHopChain                           TestP2108_DeadHopStaysNamed
+TestP818ExecRefusesMismatchedJobClaim
+```
+
+After the fix the full package returns **11 FAIL — the same 11 — and
+`TestP3130_SecondSiteAdmitsUnrevoked` is absent from the list** (it was present before). 819.699 s.
+
+**Both mutants re-proved after the fix** — a fix that silenced the control would be worse than the bug:
+
+```
+M2   RED  p3130_relayed_deny_test.go:412: unrevoked re-registration NOT admitted:
+          found=true status="inactive" session=false live=false     (0.12s)
+M3   RED  p3130_relayed_deny_test.go:415: site-2 admission swallowed:
+          record still names "agent-a", frame claimed "agent-b"      (3.15s — full deadline, by design)
+restored  GREEN, git diff relay_ws.go empty
+```
+
+Cell alone at `-count=10`: PASS. `-run 'TestP3130_'`: 9/9 PASS. build rc=0, vet rc=0, gofmt clean.
+
+**Collision, recorded.** A parallel lane (P31-114) committed two comment-only corrections (`39fca1b`,
+`4cb9558`) onto `18f777b` while this fix was uncommitted, and the uncommitted edit was lost with it.
+The fix was re-applied on their tip and committed immediately. Their corrections sit above this cell
+(the `a0e2d80 does not define relayedAgentDenied` sentence at :293) and were preserved, not reverted.
+
+**Unreproduced, stated rather than claimed fixed.** In one batched script run the neighbour set
+(`TestP3120_|TestP3132_|TestP3133_|TestP3123A_`) returned FAIL; it passed 29/29 in 3 standalone runs, 2
+identical batch runs and 2 full-script runs immediately after, and no failing cell name was ever
+captured. Recorded as a one-off, not as repaired.
