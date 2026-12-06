@@ -6,6 +6,7 @@ verdict_sha_of_head: e78ff70ae26d1b969495c6cfb186ce6e635d3978
 
 unit: P31-111 [GATE]
 repo: /opt/data/tmp/probe123/wt-p3001
+**Commit:** `db2d13f` (this review's own commit in the record repo /opt/data/plugins/hermes_router; the review's subject head is e78ff70, unchanged and intentionally not advanced by a review)
 merge commit: `e78ff70ae26d1b969495c6cfb186ce6e635d3978` — "P31-109: merge origin/main (9d3b4a4)"
 parents: a0e2d80 (branch) × 9d3b4a4 (origin/main, tagged v1.20.6)
 artefact under review: /opt/data/tmp/probe123/P31/P31-109_MERGE_RECONCILE.md (12136 B)
