@@ -5,7 +5,7 @@ Base / inherited head: `18f777bfd9f192f1964e5b4aeb2cbc5068cf67df` (`18f777b`, P3
 Commits (this unit): `39fca1b74a1dc5203ab25caae168c30e8f4d23e7` (`39fca1b`, the citation repair) and
 `4cb9558e7287932270817d45f2a28686bbb33526` (`4cb9558`, same unit — one clause of that repair was itself
 false at HEAD; see §5b). Branch head at close: `f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6` (`f5b21fc`),
-carrying a sibling lane's P31-112b on top of this unit; both unit commits are its ancestors (§11).
+carrying a sibling lane's P31-112b on top of this unit; both unit commits are its ancestors (§10).
 Local == remote at `f5b21fc`, `refs/heads/p30-01/topology-identity`.
 Change class: COMMENT-ONLY. No production line, no test logic, no version bump, no tag, `relay_ws.go` byte-identical.
 Worktree clean at start: `git status --porcelain` empty at `18f777b` (verified, output in §2).
@@ -150,10 +150,38 @@ $ git show 9d3b4a4:internal/server/p3130_relayed_deny_test.go | wc -l
 341
 ```
 
+## 5b. One clause of my own repair was false — caught and fixed inside this unit
+
+The first repair commit said the file calls `srv.relayedAgentDenied`, "which this branch does not
+define". That is true of `a0e2d80` and **false of the commit I was writing it in**: `relay_deny.go`
+arrives with the merge, so the branch defines it from `e78ff70` onward.
+
+```
+$ git cat-file -t a0e2d80:internal/server/relay_deny.go
+fatal: path 'internal/server/relay_deny.go' exists on disk, but not in 'a0e2d80'   # ABSENT
+$ git cat-file -t e78ff70:internal/server/relay_deny.go
+blob
+$ git cat-file -t 18f777b:internal/server/relay_deny.go
+blob
+```
+
+A comment is read at HEAD, so "this branch does not define it" would send a reader looking for a file
+that is right there. `4cb9558` names the pinned commit instead:
+
+```
+$ git diff 39fca1b..4cb9558 --stat
+ internal/server/p3130_relayed_deny_test.go | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+```
+
+This is the same defect class the unit exists to remove — a claim that is not true in the tree the reader
+has open — found in my own first draft rather than in the inherited text, and fixed before the close
+rather than reported as a known-wrong line.
+
 ## 6. Acceptance
 
 **1 — diff touches only the test comment.** `git diff --name-only` → `internal/server/p3130_relayed_deny_test.go`.
-No production file, no other test. `relay_ws.go` restored to byte-identical (its temporary mutant is §7).
+No production file, no other test. `relay_ws.go` restored to byte-identical (its temporary mutant is §6.4).
 
 **2 — the old literal is gone, the new one resolves:**
 
@@ -172,17 +200,17 @@ $ grep -n ':292' internal/server/p3130_relayed_deny_test.go      # at f5b21fc, s
 
 ```
 $ env -u GOPATH GOTOOLCHAIN=local GOFLAGS=-mod=vendor /opt/data/go/bin/go1.23.12 test ./internal/server/ -run 'TestP3130_' -count=1 -v
---- PASS: TestP3130_Acceptance_RelayedRevokedAgentNeverLive (2.19s)
+--- PASS: TestP3130_Acceptance_RelayedRevokedAgentNeverLive (2.12s)
 --- PASS: TestP3130_CanonicalAgentID (0.00s)
 --- PASS: TestP3130_DeniedFailsClosed (0.00s)
---- PASS: TestP3130_RelayedRevokedAgentRefused (0.14s)
---- PASS: TestP3130_NestedRelayIDDenied (0.13s)
---- PASS: TestP3130_SecondAdmissionPointDenied (0.21s)
---- PASS: TestP3130_UnrevokedRelayedAgentAdmitted (0.10s)
---- PASS: TestP3130_SecondSiteAdmitsUnrevoked (0.44s)
---- PASS: TestP3130_RefusalArrivesBeforeAnyFrame (0.10s)
+--- PASS: TestP3130_RelayedRevokedAgentRefused (0.06s)
+--- PASS: TestP3130_NestedRelayIDDenied (0.03s)
+--- PASS: TestP3130_SecondAdmissionPointDenied (0.07s)
+--- PASS: TestP3130_UnrevokedRelayedAgentAdmitted (0.09s)
+--- PASS: TestP3130_SecondSiteAdmitsUnrevoked (0.06s)
+--- PASS: TestP3130_RefusalArrivesBeforeAnyFrame (0.08s)
 PASS
-ok  	github.com/falke-ai-circuit/probe/internal/server	3.319s
+ok  	github.com/falke-ai-circuit/probe/internal/server	2.519s
 ```
 
 Nine cells, all PASS. `go test` building the package is the compile receipt — a broken comment would not
@@ -191,33 +219,45 @@ have reached `=== RUN`.
 **4 — the control still bites after the edit (no behaviour changed).** Four outputs, in order:
 
 ```
+Measured in a DETACHED worktree at `f5b21fc` (`/tmp/p31114h3`), not in the shared worktree: a sibling
+lane was writing P31-112b into `internal/server/p3130_relayed_deny_test.go` at the time, and a red taken
+against a tree being mutated proves nothing. `git status --porcelain` was empty in that worktree before
+(a) and after (c); the sibling symbol `p3130Site2Acted` greps 0 there.
+
+$ cd /tmp/p31114h3 && git rev-parse --short HEAD
+f5b21fc
+
 (a) native, after the edit:
 $ ... go1.23.12 test ./internal/server/ -run 'TestP3130_SecondSiteAdmitsUnrevoked' -count=1 -v
 === RUN   TestP3130_SecondSiteAdmitsUnrevoked
---- PASS: TestP3130_SecondSiteAdmitsUnrevoked (0.42s)
-ok  	github.com/falke-ai-circuit/probe/internal/server	0.428s
+--- PASS: TestP3130_SecondSiteAdmitsUnrevoked (1.39s)
+ok  	github.com/falke-ai-circuit/probe/internal/server	1.395s
 
 (b) M2 applied by hand at relay_ws.go:2144
     (`if s.denyDecision(agentID, info.Name) {` -> `if true { // M2 MUTANT P31-114`):
+$ awk 'NR==2144{printf "%d|%s\n",NR,$0}' internal/server/relay_ws.go
+2144|			if true { // M2 MUTANT P31-114
 $ ... go1.23.12 test ./internal/server/ -run 'TestP3130_SecondSiteAdmitsUnrevoked' -count=1 -v
 === RUN   TestP3130_SecondSiteAdmitsUnrevoked
-    p3130_relayed_deny_test.go:383: unrevoked re-registration NOT admitted: found=true status="inactive" session=false live=false
---- FAIL: TestP3130_SecondSiteAdmitsUnrevoked (0.46s)
-FAIL	github.com/falke-ai-circuit/probe/internal/server	0.466s
+    p3130_relayed_deny_test.go:424: unrevoked re-registration NOT admitted: found=true status="inactive" session=false live=false
+--- FAIL: TestP3130_SecondSiteAdmitsUnrevoked (0.13s)
+FAIL	github.com/falke-ai-circuit/probe/internal/server	0.137s
 
-(c) restored from the pre-mutant copy:
-$ cp /tmp/p31114_relay_ws.orig internal/server/relay_ws.go
-$ git diff --stat internal/server/relay_ws.go
+(c) restored from the pre-mutant copy, tree clean:
+$ cp /tmp/p31114h3_rw.orig internal/server/relay_ws.go
+$ git diff internal/server/relay_ws.go | wc -l
 RELAY_DIFF_LINES=0
 $ git status --porcelain
- M internal/server/p3130_relayed_deny_test.go      # the comment edit only, relay_ws.go absent
+                        # empty — relay_ws.go byte-identical, nothing else modified
 
-(d) suite re-run after restore: §6.3 above (9 PASS) — the committed state.
+(d) suite re-run after restore: §6.3 above (9 PASS at f5b21fc) — the shipped state.
 ```
 
-The mutant goes red at the over-block assertion (`:383`, `status="inactive" session=false live=false`),
-which is the arm P31-112 installed and P31-113 discharged. Red at the right message, not red at a
-compile or timing artefact.
+The mutant goes red at the over-block assertion — `:424` at the sha measured above, `:384` at `4cb9558`,
+`:383` at `39fca1b`; the message and the state triple (`status="inactive" session=false live=false`) are
+identical in all three, which is the point: the number moves with sibling edits, the behaviour does not.
+This is the arm P31-112 installed and P31-113 discharged. Red at the right message, not red at a compile
+or timing artefact.
 
 **5 — commit messages name P31-114 and the class.** `39fca1b` (the repair) and `4cb9558` (the
 one-clause correction, §5b), both suffixed "Comment-only, no behaviour change":
@@ -240,10 +280,19 @@ Comment-only, no behaviour change. ...
 ```
 $ git push origin p30-01/topology-identity
    18f777b..39fca1b  p30-01/topology-identity -> p30-01/topology-identity
-$ git rev-parse HEAD
-39fca1b74a1dc5203ab25caae168c30e8f4d23e7
+$ git push -q origin p30-01/topology-identity      # second unit commit
+$ git rev-parse HEAD                              # wt-p3001, at close
+f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6
 $ git ls-remote origin refs/heads/p30-01/topology-identity
-39fca1b74a1dc5203ab25caae168c30e8f4d23e7	refs/heads/p30-01/topology-identity
+f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6	refs/heads/p30-01/topology-identity
+
+$ git merge-base --is-ancestor 39fca1b HEAD && git merge-base --is-ancestor 4cb9558 HEAD && echo BOTH_ANCESTORS
+BOTH_ANCESTORS
+$ git log --oneline -4
+f5b21fc P31-112b: the control's sample point is the decision, not a 300 ms clock
+4cb9558 P31-114: say which commit lacks relayedAgentDenied, not "this branch"
+39fca1b P31-114: correct the site-2 measurement citation — the recipe named the stub, the address was :292
+18f777b P31-112: the site-2 negative control is replaced by one that fails
 ```
 
 ## 7. Target 2 — `P31-109_MERGE_RECONCILE.md` §4: ZERO EDIT, and why that is not a skip
@@ -292,13 +341,63 @@ Claims 1, 3, 4 and the stub measurement in §4 were left exactly as the parent w
 
 ## 9. Open item
 
-One decision for the parent, unrelated to this edit: **the earlier P31-114 turn was BLOCKED, not duplicated,
-and its artefact was overwritten by this one.** The 10:40 lane it reported (P31-112b poll-instead-of-sleep,
-uncommitted in this worktree) is gone from `18f777b` — the tree I inherited was clean and `:324` holds
-`time.Sleep(300 * time.Millisecond)`, no `p3130Site2Acted` helper. So whatever that lane was doing did not
-land here, and if a P31-112b fix is still owed, nothing in this commit covers it.
+**P31-112b landed on this branch mid-turn as `f5b21fc`, and it edits the same test file.** No decision is
+owed on it — it is another lane's unit, it was pushed by its author, and it is green here (§6.3) — but the
+sequence matters to a reviewer of this unit, so it is recorded:
 
-## 10. Close header
+- At my turn start the tree was clean at `18f777b` and the file held `time.Sleep(300 * time.Millisecond)`
+  with no `p3130Site2Acted` helper — so the earlier P31-114 turn's BLOCKED report described a lane whose
+  work had not landed at that point.
+- Mid-turn that sibling wrote P31-112b into the shared worktree (uncommitted, `+43/-3`), which is why
+  acceptance 4 was re-measured in a detached worktree at `4cb9558`, and then re-measured again at
+  `f5b21fc` after the sibling committed and pushed it.
+- The mutant red moves from `:383` (at `39fca1b`) to `:384` (at `4cb9558`) to `:424` (at `f5b21fc`):
+  the assertion is a content anchor whose number moves with every sibling edit above it. The red is the
+  same message every time. **A red measured in the shared worktree at 11:02 read `:424` while HEAD read
+  `:384` — that was the sibling's uncommitted diff, not a commit of mine, and it is the reason the
+  numbers in §6.4 are quoted per-sha.**
+- My citation sentence lives at `:323-327` at `f5b21fc` (was `:291-297` at `4cb9558`): the demotion is
+  by content, exactly as the comment now instructs a reader to do.
+
+Nothing in my two commits touches the sibling's sample point, and `p3130Site2Acted` is absent from both
+of them — the greens in §6.3 do not ride P31-112b, and both unit commits hold at `4cb9558` on their own
+(measured there before the sibling landed, `9 PASS`).
+
+## 10. Collision record — a sibling lane committed into the same file mid-turn
+
+Recorded because the acceptance numbers in §6 have different line numbers per sha, and a reader comparing
+them against a single tree would otherwise conclude the receipt is wrong.
+
+```
+$ git log --oneline -4            # at close, wt-p3001
+f5b21fc P31-112b: the control's sample point is the decision, not a 300 ms clock
+4cb9558 P31-114: say which commit lacks relayedAgentDenied, not "this branch"
+39fca1b P31-114: correct the site-2 measurement citation — the recipe named the stub, the address was :292
+18f777b P31-112: the site-2 negative control is replaced by one that fails
+```
+
+Timeline, with what each tree measured:
+
+- `18f777b` — clean at turn start (porcelain empty). Nothing of P31-112b present: the file held
+  `time.Sleep(300 * time.Millisecond)`, `grep -c p3130Site2Acted` = 0.
+- `39fca1b` — my citation repair. Native PASS; M2 red at `:383`.
+- `4cb9558` — my one-clause correction (§5b). Re-measured in detached worktree `/tmp/p31114head`
+  (porcelain empty, `p3130Site2Acted` count 0): native PASS, M2 red at `:384`, suite 9 PASS.
+- between `4cb9558` and `f5b21fc` — the shared worktree went dirty with P31-112b (`+43/-3`:
+  a `p3130Site2Acted` helper and `sleep`→`poll`). A red I took in that window read `:424` while
+  `git show HEAD:...` read `:384`; that gap is theirs, not a commit of mine, and it is why I stopped
+  measuring in the shared tree.
+- `f5b21fc` — the sibling pushed it. Everything in §6.3 and §6.4 was re-measured in a fresh detached
+  worktree `/tmp/p31114h3` at this sha (porcelain empty), native PASS, M2 red at `:424`, suite 9 PASS.
+
+Ownership of the attestation, stated plainly: `f5b21fc` is not my commit and I did not review its
+content beyond establishing that it does not contain the citation I was sent to fix, does not revert my
+comment, and leaves the cell green. I pushed neither it nor anything on top of it. The push of `39fca1b`
+and of `4cb9558` moved only my own commits (the first landed before the sibling's, the second fast-forwarded
+onto it) — `git push` reported `18f777b..39fca1b`, and the `4cb9558` push was a plain fast-forward with no
+force and no rebase.
+
+## 11. Close header
 
 ```
 unit: P31-114
@@ -307,13 +406,18 @@ repo: /opt/data/tmp/probe123/wt-p3001
 branch: p30-01/topology-identity
 base: 18f777bfd9f192f1964e5b4aeb2cbc5068cf67df
 commit: 39fca1b74a1dc5203ab25caae168c30e8f4d23e7
-remote: 39fca1b74a1dc5203ab25caae168c30e8f4d23e7 (match)
-suite: TestP3130_ — 9 cells PASS, ok 3.034s
+commit2: 4cb9558e7287932270817d45f2a28686bbb33526
+head: f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6 (sibling P31-112b on top; both unit commits are ancestors)
+remote: f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6 (match)
+suite: TestP3130_ — 9 cells PASS at f5b21fc (ok 2.519s); 9 PASS at 4cb9558 before the sibling landed
 author: coder=test-comment
 reviewed_by: NONE — authoring unit; the gate is a separate dispatch and no reviewer has read this artefact
 verdict: NEEDS-REVIEW (self-declared placeholder: this line asserts the ABSENCE of a review, not the fact of one)
-verdict_sha_of_head: 39fca1b74a1dc5203ab25caae168c30e8f4d23e7
+verdict_sha_of_head: f5b21fcb6ff5ab8faf83b6da4ddf7c464a9b1aa6
 ```
 
-`verdict_sha_of_head` names the head this artefact describes; if a reviewer cannot resolve that sha, the
-artefact and the branch have diverged and this verdict block is stale.
+`verdict_sha_of_head` names the branch head this artefact was re-measured at, not a sha this unit authored:
+`f5b21fc` is the sibling's P31-112b, and the unit's own two commits are its ancestors (§10). A reviewer
+resolving `f5b21fc` and reading `:323-327` sees exactly the text quoted in §5; if that sha does not
+resolve, the artefact and the branch have diverged and this block is stale. The unit's commits can also be
+read in isolation at `git show 4cb9558:internal/server/p3130_relayed_deny_test.go`.
