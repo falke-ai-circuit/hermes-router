@@ -3,6 +3,7 @@ VERDICT PASS /opt/data/tmp/probe123/P31/P31-110F_GATE.md e4caa865c3cb suite: Tes
 # P31-110F — INDEPENDENT GATE of the rotation-grace fix
 
 **Unit:** P31-110FG (gate of P31-110F, artefact `/opt/data/tmp/probe123/P31/P31-110F_GRACE_FIX.md`, 15,019 B, sha `749c50a16974`)
+**Commit:** `e4caa865c3cb2064a7ef5472a6082989f00a9ff3`
 **Commit under judgement:** `e4caa865c3cb2064a7ef5472a6082989f00a9ff3` (HEAD == `origin/p30-01/topology-identity`), base `47b6a38`
 **Diff:** 2 files, 413 insertions(+), 4 deletions(-) — `internal/server/relay_identity.go` (58+/4−) and `internal/server/p3110f_rotation_grace_test.go` (355 lines). `relay_ws.go` untouched.
 **Mode:** GATE. No product byte written by me. No credential rotated, no container bounced, no posture default touched, `/opt/data/plugins/hermes_router` product code not opened.
