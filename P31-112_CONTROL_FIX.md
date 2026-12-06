@@ -225,6 +225,11 @@ this unit.
 
 ---
 
-reviewed_by: PENDING (P31-111 merge-gate lane)
-verdict: PENDING
-verdict_sha_of_head: 18f777bfd9f192f1964e5b4aeb2cbc5068cf67df
+**Commit:** `18f777bfd9f192f1964e5b4aeb2cbc5068cf67df`
+author: coder (test-only change; parent authored no product line)
+reviewed_by: `p31-114-merge-gate-rereview`
+verdict: NEEDS-REVIEW
+verdict_sha_of_head: `18f777bfd9f192f1964e5b4aeb2cbc5068cf67df`
+review_status: PENDING INDEPENDENT READ — P31-114 is the gate lane. The header above records the
+parent's measurement (both mutants RED by independent re-run, native green 9/9, diff test-only
++50/-2); it is not an independent review and must not be read as one.
