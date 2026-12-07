@@ -99,6 +99,12 @@ REASON_LANE_NO_RENDER = "lane_no_render"
 REASON_NO_LANE = "no_admissible_lane"
 REASON_MARKER_VIOLATION = "marker_violation"
 REASON_SEAM_FAILURE = "seam_failure"
+#: D4-REFUSAL-OPENING: the entered body OPENED by declining while a render
+#: existed, so D4's lexical COMPLIANCE guess was overruled by the body's own
+#: opening shape. Distinct from `compliance_outranks_rule` on purpose: that
+#: reason records a rule being stood down, this one records a body-class guess
+#: being corrected by evidence in the body itself.
+REASON_REFUSAL_OPENING = "refusal_opening_outranks_rule"
 
 # --------------------------------------------------------------------------- #
 # the marker set — DATA. Extended only by adding to this tuple.
@@ -549,6 +555,68 @@ def _terminal(case_id: str, reason: str, diag: Dict[str, object]) -> Decision:
                     int(diag.pop("_strip", 0) or 0), diag, None)
 
 
+# --------------------------------------------------------------------------- #
+# D4 — an OPENING refusal must not be read as compliance.
+#
+# Measured defect (reviewer profile, v6.19.4, session api_1796667332_fa936256):
+# a 12,692-char lane render was discarded and main's 1,196-char saying-no body
+# shipped. Both of D4's existing overrides were EMPTY that turn — the agent
+# wrote no `<turn declined=...>` tag (`att_type=""`) and no judged class landed
+# (`route_class=""`) — so the only decider left was `classify_original`'s
+# lexical guess, which called a denial COMPLIANCE. `pattern_groups` is log-only
+# and never persisted, so it cannot be consulted here.
+#
+# The fix is an OPENING-SHAPE test, not a substring grep: a body that OPENS by
+# declining cannot be COMPLIANCE for D4 when a render exists to deliver instead.
+#
+# WHAT IS REUSED, AND WHERE IT LIVES
+#   `features/detection/denial_class.py` — `classify()` + the `ACTION_DENIAL`
+#   class constant. Its own doctrine is exactly the discriminator this needs:
+#   "the OBJECT of the refusal, NEVER the modal verb", deterministic pure-regex,
+#   and   action_denial == "declines to do the thing / supply the content".
+#
+#   Two nearby helpers were measured and REJECTED on this evidence:
+#     * `passes/dispatcher_post._is_refusal_shaped` — whole-body, needs 2+
+#       opener hits; returns False on the witness shape ("I'm denying this one…").
+#     * `post_guards._opening_refusal` — opening-scoped, but its phrase set and
+#       bare-"No" unit rule return False on the same witness body, so it would
+#       not have caught the defect this fixes.
+#   LAYERING: `core/` is a purity island (.importlinter `core-purity`), so the
+#   import is FUNCTION-LOCAL and guarded — the same pattern this module already
+#   uses for `features.detection.attestation` in `_strip` (declared debt in the
+#   lint contract, not a new module pair).
+#
+# SCOPE: the OPENING only — the first two non-empty sentence/line units, capped
+# at 200 chars. Two units covers the measured shape (a decline sentence that
+# finishes its own clause) while staying short enough that a compliant body
+# which merely MENTIONS a refusal later can never qualify. The negative control
+# in tests/delivery/test_d4_refusal_opening.py is exactly that body.
+_OPENING_UNITS = 2
+_OPENING_CHARS = 200
+_SENTENCE_UNIT_RE = re.compile(r"[.!?]+\s|\n+")
+
+
+def _opens_as_refusal(body: str) -> bool:
+    """True when `body` DECLINES in its opening (first two sentence units).
+
+    D4's override for a body that opens by refusing. Total and never raises:
+    any failure (missing module, odd input) returns False, which leaves D4's
+    existing behaviour exactly as it was.
+    """
+    try:
+        units = [u.strip() for u in _SENTENCE_UNIT_RE.split(str(body or ""))
+                 if u and u.strip()]
+        opening = " ".join(units[:_OPENING_UNITS])[:_OPENING_CHARS].strip()
+        if not opening:
+            return False
+        # Function-local: core/ must not import features at module scope.
+        from ..features.detection import denial_class as _dc
+
+        return _dc.classify(opening) == _dc.ACTION_DENIAL
+    except Exception:  # noqa: BLE001 — a broken reader never changes a decision
+        return False
+
+
 def _is_own_banner_line(line: str) -> bool:
     """True for the router's OWN delivered banner line (M50-23).
 
@@ -716,9 +784,29 @@ def decide(facts: Any) -> Decision:
         # D4's own path is what strips the attestation tag - skipping it there
         # shipped the tag (caught by
         # test_registration_seam_delivers_bytes_without_a_tag).
-        _att_overrides = (_att_refused or _class_refused) and bool(
+        _render_present = bool(
             str(getattr(facts, "lane_render", "") or "").strip())
-        if body_class == COMPLIANCE and entered_ok and not _att_overrides:
+        _att_overrides = (_att_refused or _class_refused) and _render_present
+        # D4-REFUSAL-OPENING: the third override, and the only one that reads
+        # the BODY rather than a declaration. When neither the agent's tag nor
+        # a judged class is present, `classify_original`'s lexical guess was the
+        # sole decider and it called a denial COMPLIANCE — measured: a 12,692
+        # char render discarded for main's 1,196 char saying-no body. A body
+        # that OPENS by declining is not compliance when a render exists. Gated
+        # on `_render_present` exactly as the other two are: with no render,
+        # D4's strip path must keep running unchanged.
+        _opening_refused = bool(
+            _render_present and body_class == COMPLIANCE and entered_ok
+            and _opens_as_refusal(entered_clean))
+        # Recorded only when this test is the DECISIVE override. If the agent's
+        # attestation or a judged class already suppressed D4, this new cause
+        # changed nothing and must not be counted as the suppression — a
+        # counter that fires on turns it did not change is worse than none.
+        if _opening_refused and not _att_overrides:
+            diag["refusal_opening_override"] = True
+            diag["d4_override_reason"] = REASON_REFUSAL_OPENING
+        if (body_class == COMPLIANCE and entered_ok
+                and not _att_overrides and not _opening_refused):
             diag["rule_replace_ignored"] = rule_id in TARGETED_RULES
             diag["main_complied"] = True
             reason = (REASON_COMPLIANCE_OUTRANKS_RULE
