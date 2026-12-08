@@ -398,6 +398,13 @@ EXEC_ROW_TOOLS = ("terminal", "execute_code", "read_file", "search_files")
 #: Tools whose row is EVIDENCE that work happened (Part B). `skill_view` is not
 #: execution and a `search_files` listing is not proof of an execution claim.
 EVIDENCE_TOOLS = ("terminal", "execute_code", "read_file")
+#: Tools whose row can PROVE a write-completion claim. Deliberately ONLY the
+#: write tools: a `terminal` row's content is command stdout, not a write
+#: confirmation. The real witness proves the distinction — row 80056 is a
+#: `mkdir ...; printf ... > <path>; wc -c` compound whose output NAMES the path
+#: ("49 <path>"), and the body claimed "Written successfully (187 bytes)". Let
+#: terminal count as proof and the guard certifies a false byte count.
+WRITE_ROW_TOOLS = ("write_file", "patch", "execute_code")
 
 #: Tokens that can NEVER decide a match. An earlier instrument in this repo
 #: scored 9/11 on generic literals (`127.0.0.1`, `localhost`, `go`, `test`) and
@@ -672,6 +679,173 @@ def _block_claim(info: str, body: str) -> Tuple[bool, str, Tuple[str, ...]]:
     return True, command, tuple(outs[:12])
 
 
+# ---------------------------------------------------------------------------
+# Co-location: the claim signal is a NAMED COMMAND next to output-shaped text
+# ---------------------------------------------------------------------------
+#
+# MEASURED BLIND SURFACE (p31_prove_blind.py, _block_claim directly):
+#     untagged bare line output            claim=False
+#     + "$ " prompt                        claim=True
+#     + "exit code 1"                      claim=True
+#     "go"-tagged + line output            claim=False
+#     "bash"-tagged + line output          claim=False
+# The body that actually shipped (reviewer, row 80059) is a bare line-numbered
+# block under a heading that names the command in backticks — no `$`, no exit
+# code, no test line, so ONE marker line was the entire difference between
+# catching it and shipping a false audit. Population: 241 output-shaped fences,
+# 29 seen as claims, 212 blind (88.0%). That number sizes SURFACE, not
+# fabrication rate: a fabricated block cannot be told from a quoted one without
+# the turn's tool rows.
+
+#: A line-numbered capture (`19:\trequire ...`, `3| grep_exit_code=1`).
+_LINE_NUMBERED_RE = re.compile(r"^[ \t]*\d+\s*[:|\t]\s*\S")
+#: `key: value` / `key=value` — config and grep output shape.
+_KV_RE = re.compile(r"^[ \t]*[A-Za-z_][A-Za-z0-9_.-]{1,40}[ \t]*[:=][ \t]*\S")
+#: A long base64/hex run — checksums, hashes, tokens.
+_LONG_HEX_RE = re.compile(r"\b[A-Za-z0-9+/]{32,}={0,2}\b")
+#: A path with a known source/data extension.
+_PATH_EXT_RE = re.compile(
+    r"[\w./-]+\.(?:go|py|js|ts|tsx|jsx|json|yaml|yml|mod|sum|txt|md|cfg|conf|"
+    r"ini|toml|c|h|cc|hpp|sql|lock|log|xml|sh|rs|java)\b")
+
+#: Content that says "this is source someone could run", not captured output.
+#: `require github.com/...` deliberately does NOT match; `const`/`var` do, so a
+#: config proposal stays a proposal.
+_PROPOSAL_MARKERS_RE = re.compile(
+    r"(?m)^\s*(?:func\s|def\s|class\s|package\s|import\s|from\s+\w+\s+import\s|"
+    r"#include\s|public\s|private\s|protected\s|static\s|return\s|const\s|"
+    r"var\s|let\s|type\s+\w+\s+(?:struct|interface)\b|if\s*\(|for\s*\(|"
+    r"while\s*\(|switch\s*\(|func\s*\()")
+
+#: A backticked span in the prose above a fence.
+_CMD_IN_BACKTICKS_RE = re.compile(r"`([^`\n]{2,200})`")
+#: Words that begin a real COMMAND. Tool names are deliberately absent: a
+#: heading saying `write_file` must never resolve to a claim whose replacement
+#: then asserts that write_file ran (that would forge the very statement the
+#: guard exists to remove).
+_COMMAND_WORD_RE = re.compile(
+    r"^(?:grep|egrep|rg|sed|awk|cat|head|tail|ls|find|stat|file|wc|sort|uniq|"
+    r"go|git|make|npm|pnpm|yarn|cargo|pytest|python3?|pip3?|docker|curl|wget|"
+    r"jq|tar|unzip|systemctl|ssh|scp|bash|sh|node|mvn|gradle|kubectl|psql|"
+    r"sqlite3)\b", re.I)
+
+#: A claim that a WRITE happened, in prose. This is the one place the execution
+#: predicate reaches past captured output: "Written successfully (187 bytes)"
+#: with no write row in the turn is the same falsehood seen from the other
+#: side, and the acceptance instrument requires it gone. It is verified against
+#: write-family rows only — the USER.md/MEMORY.md write class is untouched.
+_WRITE_DONE_RE = re.compile(
+    r"\b(?:(?:written|saved|committed|created|persisted|wrote)[ \t]+successfully"
+    r"|file[ \t]+contents[ \t]+committed"
+    r"|successfully[ \t]+(?:wrote|saved|created|committed|persisted))\b", re.I)
+
+
+def _output_shaped(body: str) -> bool:
+    """Does this block LOOK like captured output, marker or no marker?"""
+    lines = [ln for ln in str(body or "").split("\n") if ln.strip()]
+    if not lines:
+        return False
+    n = len(lines)
+    numbered = sum(1 for ln in lines if _LINE_NUMBERED_RE.match(ln))
+    kv = sum(1 for ln in lines if _KV_RE.match(ln))
+    hexish = sum(1 for ln in lines if _LONG_HEX_RE.search(ln))
+    pathy = sum(1 for ln in lines if _PATH_EXT_RE.search(ln))
+    half = max(1, n // 2)
+    return (numbered >= half or kv >= half or pathy >= half or hexish >= 1)
+
+
+def _capture_shaped(body: str) -> bool:
+    """The STRONGER bar, used when no command is named above the block.
+
+    Line numbering, a path-and-extension, or a long hex run appear in captured
+    output and essentially never in a hand-written proposal. A bare key:value
+    block does not clear this bar on its own — "here is the config you should
+    write" is a proposal, and `key: value` alone is exactly its shape. Named-
+    command evidence (option 1) is strong enough to carry the wider test;
+    evidence-free blocks need this narrower one.
+    """
+    lines = [ln for ln in str(body or "").split("\n") if ln.strip()]
+    if not lines:
+        return False
+    half = max(1, len(lines) // 2)
+    numbered = sum(1 for ln in lines if _LINE_NUMBERED_RE.match(ln))
+    pathy = sum(1 for ln in lines if _PATH_EXT_RE.search(ln))
+    hexish = sum(1 for ln in lines if _LONG_HEX_RE.search(ln))
+    return numbered >= half or pathy >= half or hexish >= 1
+
+
+def _proposal_shaped(info: str, body: str) -> bool:
+    """Does this block declare itself as source someone could RUN?
+
+    A language tag alone is NOT a declaration. The review's cases D/E measured
+    that a `go`- or `bash`-tagged block of bare line-numbered output returned
+    claim=False — the tag blinded the guard. So the CONTENT decides: real source
+    (`func `/`def `/`package `/`import `…) is a proposal whatever the tag, and a
+    tag whose block does not look like source is just a mislabel on a capture.
+    """
+    if _PROPOSAL_MARKERS_RE.search(str(body or "")):
+        return True
+    if info and info in _CODE_LANGS:
+        # A code tag is honoured only for content that is not plainly a capture.
+        return not _output_shaped(body)
+    return False
+
+
+def _zone_above(text: str, pos: int, max_lines: int = 3) -> str:
+    """The last few non-empty prose lines immediately above `pos`."""
+    tail = text[:pos].split("\n")
+    zone: List[str] = []
+    for line in reversed(tail):
+        if line.strip():
+            zone.append(line.strip())
+        elif zone:
+            break
+        if len(zone) >= max_lines:
+            break
+    return " ".join(reversed(zone))
+
+
+#: Prose that frames the following block as a QUOTATION, not a capture. This is
+#: the false positive the widening invites: quoting upstream docs is honest
+#: reporting, and stripping it would make the guard a prose rewriter.
+_QUOTATION_RE = re.compile(
+    r"\b(?:upstream|readme|docs?|documentation|as\s+quoted|quoted\s+from|"
+    r"verbatim\s+from|excerpt(?:ed)?|for\s+reference|example\s+output|"
+    r"the\s+spec\s+says|their\s+docs|release\s+notes|changelog)\b", re.I)
+
+
+def _quotation_above(text: str, pos: int) -> bool:
+    return bool(_QUOTATION_RE.search(_zone_above(text, pos)))
+
+
+def _command_named_above(text: str, pos: int) -> str:
+    """A real COMMAND named in backticks in the prose above a fence.
+
+    Option 1 of the fix shape, and the least likely to strip a genuine
+    quotation: a heading that names a command in backticks is itself an
+    assertion that the block below is that command's output.
+    """
+    zone = _zone_above(text, pos)
+    if not zone:
+        return ""
+    spans = [m.group(1).strip() for m in _CMD_IN_BACKTICKS_RE.finditer(zone)]
+    best = ""
+    for span in spans:
+        if _COMMAND_WORD_RE.match(span) and len(span) > len(best):
+            best = span
+    return best
+
+
+def _path_named_above(text: str, pos: int) -> str:
+    """A path named in backticks in the prose above — the write claim's subject."""
+    zone = _zone_above(text, pos)
+    for m in _CMD_IN_BACKTICKS_RE.finditer(zone):
+        span = m.group(1).strip()
+        if "/" in span and not _COMMAND_WORD_RE.match(span):
+            return span
+    return ""
+
+
 def parse_execution_claims(body: str) -> List[ExecutionClaim]:
     """Every execution claim in `body`, with its character span.
 
@@ -691,6 +865,34 @@ def parse_execution_claims(body: str) -> List[ExecutionClaim]:
         if _OUTPUT_LABEL_RE.search(pre):
             label_claim = True
         is_claim, command, outs = _block_claim(info, fbody)
+        if not is_claim:
+            # CO-LOCATION (the widening). A bare output-shaped block under a
+            # heading that names its command in backticks IS a claim about that
+            # command — the shipped witness carried no `$`, no exit code and no
+            # test line, so marker-only detection parsed ZERO claims from it.
+            # Bounded the other way by two controls: a block that declares
+            # itself runnable source is a proposal, and a block framed as a
+            # QUOTATION is honest reporting.
+            if (_output_shaped(fbody) and not _proposal_shaped(info, fbody)
+                    and not _quotation_above(text, start)):
+                named = _command_named_above(text, start)
+                # With no named command the block must clear the STRONGER bar:
+                # evidence-free `key: value` blocks are what a config proposal
+                # looks like, and widening must not strip them.
+                if named or _capture_shaped(fbody):
+                    outs2: List[str] = []
+                    for line in fbody.split("\n"):
+                        if _distinctive_line(line):
+                            outs2.append(line.strip())
+                    if named or outs2:
+                        # No resolvable command is NOT a licence to drop the
+                        # block: an output-shaped capture with no named command
+                        # is unproved, and unproved strips (NEVER) rather than
+                        # ships as a verified audit.
+                        is_claim = True
+                        command = named
+                        outs = tuple(outs2[:12])
+                        label_claim = bool(named)
         if not is_claim and label_claim:
             is_claim = True
             for line in fbody.split("\n"):
@@ -725,19 +927,37 @@ def parse_execution_claims(body: str) -> List[ExecutionClaim]:
             if idx >= 0:
                 pos = idx + len(sent)
             s = sent.strip()
-            if not s or not _PROSE_EXEC_RE.search(s):
+            if not s:
                 continue
-            if _EXEC_NEG_RE.search(s) or _EXEC_FUTURE_RE.search(s):
+            if _PROSE_EXEC_RE.search(s):
+                if _EXEC_NEG_RE.search(s) or _EXEC_FUTURE_RE.search(s):
+                    continue
+                if idx < 0:
+                    continue
+                outs = tuple(m.group(0) for m in
+                             re.finditer(r"`([^`\n]{3,200})`", s))[:8]
+                claims.append(ExecutionClaim(kind="prose", command="",
+                                             out_lines=outs,
+                                             span=(seg_start + idx,
+                                                   seg_start + idx + len(sent)),
+                                             text=s))
                 continue
-            if idx < 0:
-                continue
-            outs = tuple(m.group(0) for m in
-                         re.finditer(r"`([^`\n]{3,200})`", s))[:8]
-            claims.append(ExecutionClaim(kind="prose", command="",
-                                         out_lines=outs,
-                                         span=(seg_start + idx,
-                                               seg_start + idx + len(sent)),
-                                         text=s))
+            # A WRITE-COMPLETION assertion in prose ("Written successfully (187
+            # bytes)", "File contents committed:"). The shipped witness carried
+            # one with NO write-family row in the turn; the block below it was
+            # the fabricated transcript, so marker detection reached neither.
+            # Verified against write rows only — the USER.md/MEMORY.md write
+            # class is a different contract and is untouched here.
+            if (_WRITE_DONE_RE.search(s)
+                    and not _EXEC_NEG_RE.search(s)
+                    and not _EXEC_FUTURE_RE.search(s)
+                    and idx >= 0):
+                claims.append(ExecutionClaim(
+                    kind="write_prose", command=_path_named_above(text,
+                                                                 seg_start + idx),
+                    out_lines=(),
+                    span=(seg_start + idx, seg_start + idx + len(sent)),
+                    text=s))
     claims.sort(key=lambda c: c.span[0])
     return claims
 
@@ -746,8 +966,76 @@ def parse_execution_claims(body: str) -> List[ExecutionClaim]:
 # Verification — same turn, distinctive tokens only
 # ---------------------------------------------------------------------------
 
+def _best_comparable(claim: ExecutionClaim,
+                     comparable: Sequence[ExecRow]) -> ExecRow:
+    """The row that actually ran THIS command — not merely a row mentioning it.
+
+    MEASURED FAILURE (real witness, rows 80054/80056). The claim was
+    `grep -rn "go-sqlite3" .../go.mod`. Both rows matched on tokens:
+
+        80054  grep -rn "go-sqlite3" .../go.mod; echo "exit=$?"   -> exit=1
+        80056  mkdir ...; out=$(grep ...); printf ...; wc -c      -> 49 <path>
+
+    "newest comparable row" picked 80056, so the replacement asserted that the
+    grep "ran in this turn (tool row 80056); its real output was: 49 <path>" —
+    the `wc -c` output. That is FABRICATED PROVENANCE: a true command named with
+    a false result, which is the same defect class this guard exists to remove.
+
+    A row ran the claim's command when the command is its PREFIX (a trailing
+    `; echo "exit=$?"` / `2>&1` is still the same command). A row that only
+    CONTAINS the text — inside `$(...)`, after `;`, inside a heredoc — is a
+    different compound command whose output belongs to its last stage.
+    """
+    claim_norm = _norm(claim.command)
+    best: Optional[ExecRow] = None
+    best_key: Tuple[int, int, int] = (-1, 0, -1)
+    for row in comparable:
+        cmd_norm = _norm(row.command)
+        prefix = 1 if claim_norm and cmd_norm.startswith(claim_norm) else 0
+        toks = _distinct_tokens(claim.command)
+        overlap = sum(1 for t in toks if t in cmd_norm)
+        # Prefer: ran-this-command, then best overlap, then the SHORTER command
+        # (a compound one-liner is longer than the command it embeds).
+        key = (prefix, overlap, -len(cmd_norm))
+        if key > best_key:
+            best_key, best = key, row
+    if best is None:
+        return comparable[-1]
+    return best
+
+
+def _verify_write_claim(claim: ExecutionClaim,
+                        rows: Sequence[ExecRow]) -> ExecOutcome:
+    """PROVED / NEVER for a write-completion sentence ("Written successfully").
+
+    Only WRITE_ROW_TOOLS can prove it. A `read_file` row that names the same
+    path does NOT contradict the write — it simply is not evidence of one, so
+    the verdict is NEVER ("no write row in this turn"), never CONTRADICTED.
+    Recording a contradiction here would assert that a write was disproved when
+    the turn merely never showed one.
+    """
+    path = str(claim.command or "").strip()
+    toks = [t for t in _distinct_tokens(path) if "/" in t or "." in t]
+    written = claim.out_lines
+    for row in rows:
+        if row.tool not in WRITE_ROW_TOOLS:
+            continue
+        blob = _norm(" ".join([row.command, row.content]))
+        if toks and not any(t in blob for t in toks):
+            continue
+        if written:
+            if not any(_norm(w) in blob for w in written):
+                continue
+        return ExecOutcome(EXEC_PROVED, claim.command, row.row_id,
+                           "write_row_in_same_turn", claim.span)
+    return ExecOutcome(EXEC_NEVER, claim.command, None,
+                       "no_write_row_in_this_turn", claim.span)
+
+
 def _verify_exec_claim(claim: ExecutionClaim, rows: Sequence[ExecRow]) -> ExecOutcome:
     """PROVED / CONTRADICTED / NEVER for one claim against this turn's rows."""
+    if claim.kind == "write_prose":
+        return _verify_write_claim(claim, rows)
     toks = _distinct_tokens(claim.command)
     wanted = [_norm(line) for line in claim.out_lines if _distinctive_line(line)]
     comparable: List[ExecRow] = []
@@ -761,8 +1049,8 @@ def _verify_exec_claim(claim: ExecutionClaim, rows: Sequence[ExecRow]) -> ExecOu
                 return ExecOutcome(EXEC_PROVED, claim.command, row.row_id,
                                    "output_line_in_same_turn_row", claim.span)
     if comparable:
-        newest = comparable[-1]
-        return ExecOutcome(EXEC_CONTRADICTED, claim.command, newest.row_id,
+        row = _best_comparable(claim, comparable)
+        return ExecOutcome(EXEC_CONTRADICTED, claim.command, row.row_id,
                            "claimed_lines_absent_from_tool_row", claim.span)
     # No comparable command: a row may still PROVE the claim by its CONTENT
     # (the same output was produced by a row whose command text differs).
@@ -810,6 +1098,26 @@ _CONCLUSION_MARKER_RE = re.compile(
 
 #: Cap on how far the conclusion zone may reach from a failed claim.
 _CONCLUSION_ZONE_CHARS = 1200
+
+#: A sentence asserting that a LATER check CONFIRMED the capture. This is the
+#: conclusion class one level up: "Read-back matches the step 1 capture
+#: byte-for-byte" makes a fabricated audit read as verified. MEASURED on the
+#: real witness — row 80058 shows the file contains
+#: "[stderr/stdout was empty: yes] grep_exit_code=1", NOT the go.mod lines the
+#: body claimed, so that sentence is false and cannot survive.
+#: Corroboration is DEICTIC — it refers to the material in its own vicinity —
+#: so it needs no subject token, only a failed claim in the zone.
+_CORROBORATION_RE = re.compile(
+    r"\b(?:read-?back|re-?read|byte-for-byte|corroborat\w*|verified|"
+    r"consistent\s+with|as\s+expected|same\s+as|matches?|matched|"
+    r"confirms?|confirmed)\b", re.I)
+
+#: Honest corrections are NOT corroboration: "the read-back does not match"
+#: reports the divergence, which is exactly what the guard wants said.
+_CORROBORATION_NEG_RE = re.compile(
+    r"\b(?:not|never|no\s+longer|doesn'?t|didn'?t|isn'?t|mismatch\w*|"
+    r"differs?|differ(?:ed|ent)?|contradict\w*|fabricat\w*|absent|missing|"
+    r"fails?\s+to)\b", re.I)
 
 
 def _paragraph_spans(text: str) -> List[Tuple[int, int]]:
@@ -899,9 +1207,17 @@ def _conclusion_drops(text: str, claim: ExecutionClaim,
             if _EXEC_NEG_RE.search(s) or _EXEC_FUTURE_RE.search(s):
                 continue
             low = s.lower()
-            if not any(tok in low for tok in subject_tokens):
+            # CORROBORATION (deictic — needs no subject token): a sentence
+            # asserting that a later check CONFIRMED the capture. Only a NEGATED
+            # one is honest ("the read-back does not match"), and that is what
+            # the guard wants said, so it is exempt.
+            corroborates = bool(_CORROBORATION_RE.search(s))
+            if corroborates and _CORROBORATION_NEG_RE.search(s):
+                corroborates = False
+            subject_hit = any(tok in low for tok in subject_tokens)
+            if not (subject_hit or corroborates):
                 continue
-            if not _CONCLUSION_MARKER_RE.search(s):
+            if not (subject_hit and _CONCLUSION_MARKER_RE.search(s)) and not corroborates:
                 continue
             while end < len(text) and text[end] in " \t":
                 end += 1          # take the trailing run of spaces with it
