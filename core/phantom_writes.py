@@ -576,8 +576,86 @@ def turn_tool_evidence(session_id: str,
 # Parsing — claim vs proposal
 # ---------------------------------------------------------------------------
 
+_JSON_ESCAPE_RE = re.compile(r"\\(\\|[tnr])")
+
+
+def _decode_escapes(text: str) -> str:
+    """Decode JSON-style escapes so both sides of a match share one encoding.
+
+    MEASURED DEFECT (P31-EXEC-01/D4 latent, arm C): a real TAB inside a tool row
+    is STORED as the two characters ``\\t``; a claim in an assistant body quotes
+    that tab literally. ``str.split()`` collapses whitespace but never decodes
+    escaping, so the claim's line could never substring-match its own evidence
+    and a TRUE claim landed as ``exec_contradicted``. Reach: 7,522 of 38,838 tool
+    rows (19.4%) carry an escaped ``\\t``; 0 carry a real TAB.
+
+    Decoding is applied to BOTH sides, which is what makes the comparison
+    encoding-independent. The rejected alternative — refusing to prove when tabs
+    are present — would trade a false CONTRADICTED for a false NEVER: the same
+    lie with better manners.
+
+    Deliberately NARROW: only ``\\``, ``\t``, ``\n``, ``\r`` are decoded. Decoding
+    ``\b``/``\f`` was TRIED AND MEASURED WRONG — ``C:\build`` became a real
+    backspace (``c:\x08uild``), so a Windows path could never match itself and the
+    same false CONTRADICTED reappeared on a different encoding. ``\\`` is handled
+    in the SAME single pass, so JSON-escaped ``C:\\build`` and literal
+    ``C:\build`` both normalise to ``c:\build``.
+    """
+    def _repl(m: "re.Match") -> str:
+        tok = m.group(1)
+        if tok == "\\":
+            return "\\"
+        return "\t" if tok == "t" else ("\n" if tok == "n" else "\r")
+
+    return _JSON_ESCAPE_RE.sub(_repl, text)
+
+
 def _norm(text: Any) -> str:
+    """Raw canonical form: collapse whitespace, lowercase, NO escape decoding.
+
+    Kept escape-free on purpose. Decoding here was TRIED AND MEASURED WRONG:
+    ``C:\build`` became a real backspace and ``C:\temp`` became a tab, so a
+    Windows path could never match itself — the same false CONTRADICTED on a
+    different encoding. The fix is not a better decoder; it is to stop making the
+    decoder the only reading. See ``_norm_variants``.
+    """
     return " ".join(str(text or "").split()).lower()
+
+
+def _norm_variants(text: Any) -> Tuple[str, ...]:
+    """Every canonical reading of one string, used on BOTH sides of a match.
+
+    The encoding is genuinely ambiguous: in ``C:\\temp\\out.txt`` the sequence
+    ``\\t`` is a literal backslash-t, while in ``19:\\trequire`` the same two
+    characters are a TAB escape. No single decoder can know which, so reciprocity
+    replaces inference — both sides expose the same readings and a match is an
+    INTERSECTION:
+
+      * raw       — no escape interpretation (a literal ``\\t`` stays two chars)
+      * decoded   — escape sequences resolved (a TAB escape becomes a real tab)
+
+    Measured against the reviewer's arms: the tab claim (real TAB) matches the
+    escaped row via raw-vs-decoded; the literal Windows path matches its escaped
+    row via raw-vs-decoded in the other direction. A TRUE contradiction still
+    contradicts, because variants vary only in encoding, never in content.
+    """
+    raw = _norm(text)
+    decoded = _norm(_decode_escapes(str(text or "")))
+    if decoded == raw:
+        return (raw,)
+    return (raw, decoded)
+
+
+def _line_matches(claim_line: Any, haystack: Any) -> bool:
+    """Is a claim's line present in the haystack under ANY shared reading?"""
+    hays = _norm_variants(haystack)
+    for variant in _norm_variants(claim_line):
+        if not variant:
+            continue
+        for hay in hays:
+            if variant in hay:
+                return True
+    return False
 
 
 def _distinct_tokens(text: Any) -> List[str]:
@@ -1037,15 +1115,17 @@ def _verify_exec_claim(claim: ExecutionClaim, rows: Sequence[ExecRow]) -> ExecOu
     if claim.kind == "write_prose":
         return _verify_write_claim(claim, rows)
     toks = _distinct_tokens(claim.command)
-    wanted = [_norm(line) for line in claim.out_lines if _distinctive_line(line)]
+    wanted = [line for line in claim.out_lines if _distinctive_line(line)]
     comparable: List[ExecRow] = []
     for row in rows:
         cmd_norm = _norm(row.command)
-        cont_norm = _norm(row.content)
         is_comp = bool(toks) and any(t in cmd_norm for t in toks)
         if is_comp:
             comparable.append(row)
-            if wanted and any(line in cont_norm for line in wanted):
+            # Matching goes through _line_matches, which compares under EVERY
+            # shared encoding reading. A plain `in` test here is what produced
+            # the false CONTRADICTED on tab-indented output.
+            if wanted and any(_line_matches(line, row.content) for line in wanted):
                 return ExecOutcome(EXEC_PROVED, claim.command, row.row_id,
                                    "output_line_in_same_turn_row", claim.span)
     if comparable:
@@ -1056,8 +1136,7 @@ def _verify_exec_claim(claim: ExecutionClaim, rows: Sequence[ExecRow]) -> ExecOu
     # (the same output was produced by a row whose command text differs).
     if wanted:
         for row in rows:
-            cont_norm = _norm(row.content)
-            if any(line in cont_norm for line in wanted):
+            if any(_line_matches(line, row.content) for line in wanted):
                 return ExecOutcome(EXEC_PROVED, claim.command, row.row_id,
                                    "output_line_in_same_turn_row", claim.span)
     return ExecOutcome(EXEC_NEVER, claim.command, None, "no_comparable_tool_row",

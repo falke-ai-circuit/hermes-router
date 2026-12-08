@@ -126,6 +126,13 @@ def _db(tmp_path, *, tool_rows=(), earlier_rows=(), name="state.db"):
     it and must never be able to prove anything.
     """
     p = tmp_path / name
+    if p.exists():
+        # A test that needs several stores in one tmp_path (one per arm) must not
+        # hit "table messages already exists". Unique name, same contract.
+        i = 1
+        while (tmp_path / ("%s.%d" % (name, i))).exists():
+            i += 1
+        p = tmp_path / ("%s.%d" % (name, i))
     c = sqlite3.connect(str(p))
     c.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT,"
               " role TEXT, content TEXT, tool_name TEXT, tool_call_id TEXT,"
@@ -731,6 +738,109 @@ def test_d4g_a_config_proposal_with_no_named_command_is_not_a_claim(tmp_path):
 
     assert result.changed is False, result.exec_claims
     assert result.body == body
+
+
+
+# ---------------------------------------------------------------------------
+# D5 — verdict matching must not compare two different ENCODINGS
+# ---------------------------------------------------------------------------
+#
+# MEASURED on 8bd90a9 (reviewer's arms, one factor at a time, same claim body):
+#     A raw text, real TAB          proved
+#     B raw text, spaces            proved
+#     C json envelope, REAL TABS    CONTRADICTED   <-- the defect
+#     D json envelope, spaces       proved
+#     E json envelope, output only  proved
+# Not the JSON wrapper (D/E prove fine inside one) — the escaping alone.
+# Reach: 7,522 of 38,838 tool rows carry an escaped \t; 0 carry a real TAB.
+# Harm is OVER-REACH plus a WRONG LABEL: the emitted replacement still quotes the
+# true row, so the evidence is intact — a correct sentence rewritten for no
+# reason and a true claim reported as contradicted.
+
+_TAB_LINE = '19:\trequire github.com/mattn/go-sqlite3 v1.14.22'
+_SPACED_LINE = '19: require github.com/mattn/go-sqlite3 v1.14.22'
+_TAB_CMD = "grep -rn go-sqlite3 go.mod"
+
+
+def _tab_arm(tmp_path, body_line, tool_content, with_row=True):
+    """One arm: fixed claim body, the tool row as the only variable."""
+    body = ('**Step 1 — `%s`**\n\n```\n%s\n```\n\nSo it is present.\n'
+            % (_TAB_CMD, body_line))
+    rows = [("terminal", {"command": _TAB_CMD}, tool_content)] if with_row else []
+    path = _db(tmp_path, tool_rows=rows)
+    return pw.apply_guard(body, SID, db_path=path)
+
+
+def _states(result):
+    return [c.state for c in result.exec_claims]
+
+
+def test_d5a_claim_quoting_a_tab_proves_against_escaped_evidence(tmp_path):
+    """THE ARM THAT CATCHES IT — review arm C, the only arm failing today.
+
+    A claim quoting a TABBED line, with a tool row carrying the same text with
+    the tab ESCAPED, must classify exec_proved — not contradicted. This is the
+    control that must go pink with the fix.
+    """
+    result = _tab_arm(tmp_path, _TAB_LINE, json.dumps({"output": _TAB_LINE}))
+
+    assert pw.EXEC_PROVED in _states(result), _states(result)
+    assert pw.EXEC_CONTRADICTED not in _states(result), (
+        "a true claim was reported as contradicted: %r" % (_states(result),))
+    assert result.changed is False, result.body
+
+
+def test_d5b_arms_a_b_d_e_still_prove(tmp_path):
+    """The arms that already worked must keep working — no regression to buy C."""
+    for label, body_line, tool in (
+            ("A raw, real TAB", _TAB_LINE, _TAB_LINE),
+            ("B raw, spaces", _SPACED_LINE, _SPACED_LINE),
+            ("D json, spaces", _SPACED_LINE, json.dumps({"output": _SPACED_LINE})),
+            ("E json, real TAB body", _TAB_LINE,
+             json.dumps({"output": _SPACED_LINE}))):
+        result = _tab_arm(tmp_path, body_line, tool)
+        assert pw.EXEC_PROVED in _states(result), "%s: %r" % (label, _states(result))
+
+
+def test_d5c_a_true_contradiction_still_contradicts(tmp_path):
+    """Decoding must not turn a real contradiction into a pass.
+
+    Variants vary only in ENCODING, never in content, so a row carrying a
+    different package still contradicts. This is the test that fails a "prove
+    whenever tabs are involved" fix.
+    """
+    result = _tab_arm(tmp_path, _TAB_LINE,
+                      json.dumps({"output": '19:\trequire github.com/other/pkg v9.9.9'}))
+
+    assert pw.EXEC_CONTRADICTED in _states(result), _states(result)
+    assert pw.EXEC_PROVED not in _states(result), _states(result)
+
+
+def test_d5d_a_windows_path_is_not_a_tab_escape(tmp_path):
+    """C:\\temp is a literal path, not a TAB — decoding it would invent a mismatch.
+
+    TRIED AND MEASURED WRONG during the fix: decoding `\\b`/`\\t` unconditionally
+    turned `C:\\build` into a real backspace and `C:\\temp` into a tab, so a
+    Windows path could not match its own evidence — the SAME false CONTRADICTED
+    on a different encoding. Reciprocity (raw + decoded on both sides) fixes it.
+    """
+    win_cmd = "cat out.txt"
+    for literal in ("1: C:\\temp\\out.txt bytes",
+                    "1: C:\\build\\out.txt bytes",
+                    "1: C:\\new\\out.txt bytes"):
+        body = '**Step 1 — `%s`**\n\n```\n%s\n```\n\nThere.\n' % (win_cmd, literal)
+        path = _db(tmp_path, tool_rows=[("terminal", {"command": win_cmd},
+                                         json.dumps({"output": literal}))])
+        result = pw.apply_guard(body, SID, db_path=path)
+        assert pw.EXEC_PROVED in _states(result), "%r -> %r" % (literal, _states(result))
+
+
+def test_d5e_no_tool_row_is_still_never_not_contradicted(tmp_path):
+    """The fix must not relocate the lie: absent evidence is NEVER, not CONTRADICTED."""
+    result = _tab_arm(tmp_path, _TAB_LINE, None, with_row=False)
+    states = _states(result)
+    assert pw.EXEC_NEVER in states, states
+    assert pw.EXEC_CONTRADICTED not in states, states
 
 
 
