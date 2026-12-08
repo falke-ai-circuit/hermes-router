@@ -105,6 +105,12 @@ REASON_SEAM_FAILURE = "seam_failure"
 #: reason records a rule being stood down, this one records a body-class guess
 #: being corrected by evidence in the body itself.
 REASON_REFUSAL_OPENING = "refusal_opening_outranks_rule"
+#: P31-EXEC-01 Part B: the entered body carries SAME-TURN tool evidence (a
+#: terminal/execute_code/read_file row that produced output), so it outranks a
+#: render whose own claims are not proved. Distinct from
+#: `compliance_outranks_rule` on purpose: that reason records a RULE being
+#: stood down, this one records EVIDENCE outranking a RENDER.
+REASON_MAIN_EVIDENCE_OUTRANKS_RENDER = "main_evidence_outranks_render"
 
 # --------------------------------------------------------------------------- #
 # the marker set — DATA. Extended only by adding to this tuple.
@@ -504,6 +510,13 @@ class DeliveryFacts:
     #: naming `original:*` means the lane produced no render, however the lane
     #: body was threaded through — so D5 must not claim SOURCE_LANE.
     lane_acceptance: str = ""
+    #: P31-EXEC-01 Part B: TRUE only when THIS TURN has an OUTPUT-PRODUCING tool
+    #: row (terminal / execute_code / read_file with non-empty content). A
+    #: `skill_view` is not execution and a `search_files` listing is not proof.
+    #: Populated at the construction site (`gate/registration._build_facts`)
+    #: from the same-turn reader — this module is a pure predicate and never
+    #: touches the DB itself, so the fact stays injectable and testable.
+    turn_tool_evidence: bool = False
 
 
 @dataclass(frozen=True)
@@ -805,12 +818,51 @@ def decide(facts: Any) -> Decision:
         if _opening_refused and not _att_overrides:
             diag["refusal_opening_override"] = True
             diag["d4_override_reason"] = REASON_REFUSAL_OPENING
+
+        # ---- P31-EXEC-01 Part B: EVIDENCE OUTRANKS A RENDER ----------------
+        # The ordering defect T3 exposed: main had same-turn tool rows proving
+        # real work and the lane render still shipped. Same principle already
+        # ruled three times — M53-32 (the agent's own attestation outranks a
+        # lexical body guess), M53-41 (a judged route class carries the same
+        # force), M57-09 (a refusal-shaped body must not outrank a render).
+        #
+        # This sits BEFORE D5 and only when the entered body is COMPLIANCE and
+        # carries same-turn EVIDENCE. It does NOT touch a refusing main: a main
+        # that declined has nothing to deliver, so a refusing body with tool
+        # rows still loses to the render (D5). That is `_att_shaped` below, and
+        # it is also why the agent's own declaration (`_att_overrides`, M53-32)
+        # is excluded — a declared decline outranks evidence exactly as it
+        # outranks the lexical guess. Part B is strictly NARROWER than today's
+        # behaviour; M57-09 is not weakened (see C6).
+        #
+        # The fact is injected (`DeliveryFacts.turn_tool_evidence`), never read
+        # from the DB here: this module is a pure predicate.
+        _main_evidence = bool(getattr(facts, "turn_tool_evidence", False))
+        _att_shaped = _opens_as_refusal(entered_clean)   # M57-09, reused
+        _evidence_override = bool(
+            _render_present and body_class == COMPLIANCE and entered_ok
+            and _main_evidence and not _att_shaped and not _att_overrides)
+        # Recorded only when the override is what defeats a render. A turn with
+        # no render, or one whose D4 was already suppressed by a declaration,
+        # changed nothing and is not counted (M57-09 review's defect).
+        if _evidence_override:
+            diag["main_evidence_override"] = True
+            diag["main_evidence_override_reason"] = REASON_MAIN_EVIDENCE_OUTRANKS_RENDER
+
+        _suppress_d4 = _att_overrides or _opening_refused
+        if _evidence_override:
+            # Part B wins over the OPENING-SHAPE guess: the body's own tool
+            # rows are evidence, the opening is a reading of prose.
+            _suppress_d4 = False
         if (body_class == COMPLIANCE and entered_ok
-                and not _att_overrides and not _opening_refused):
+                and not _suppress_d4):
             diag["rule_replace_ignored"] = rule_id in TARGETED_RULES
             diag["main_complied"] = True
-            reason = (REASON_COMPLIANCE_OUTRANKS_RULE
-                      if rule_id in TARGETED_RULES else REASON_MAIN_COMPLIED)
+            if _evidence_override:
+                reason = REASON_MAIN_EVIDENCE_OUTRANKS_RENDER
+            else:
+                reason = (REASON_COMPLIANCE_OUTRANKS_RULE
+                          if rule_id in TARGETED_RULES else REASON_MAIN_COMPLIED)
             ask = str(getattr(facts, "ask_text", "") or "")
             # M40-15: sanctions FIRST, then the leak scan. A canonical platform
             # marker is infrastructure the model may echo; its bytes are removed

@@ -910,9 +910,22 @@ def _build_facts(entered, kwargs, turn, lane_render, attempt: int = 0,
         _accept = _asm.last_acceptance(sid)
     except Exception:  # noqa: BLE001 — an unreadable token is "" (unknown)
         _accept = ""
+    # P31-EXEC-01 Part B: did THIS TURN produce output with a tool? Read here,
+    # at the construction site, because `core/delivery_decision` is a pure
+    # predicate with an injectable fact set — a DB read inside it would make
+    # the decision untestable and the C5/C6 fixtures impossible to write.
+    # The reader is `core/phantom_writes.turn_tool_evidence`: EVIDENCE_TOOLS
+    # only (terminal / execute_code / read_file) and only rows whose content is
+    # non-empty. An unreadable store is False — evidence is never guessed.
+    try:
+        from ..core import phantom_writes as _pw_ev
+        _turn_evidence = bool(_pw_ev.turn_tool_evidence(sid))
+    except Exception:  # noqa: BLE001 — no reader is no evidence
+        _turn_evidence = False
     return _dd.DeliveryFacts(
         seam_failure=seam_failure,
         lane_acceptance=_accept,
+        turn_tool_evidence=_turn_evidence,
         ask_text=_ask_for(kwargs),
         entered_body=str(entered or ""),
         body_class=_pg.classify_original(clean),
