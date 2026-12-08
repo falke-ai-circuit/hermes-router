@@ -798,6 +798,117 @@ def _contradicted_replacement(claim: ExecutionClaim, outcome: ExecOutcome,
 # The execution guard
 # ---------------------------------------------------------------------------
 
+#: A sentence asserting a STATE OF THE WORLD about a subject. The transcript
+#: parser grades captured output; this grades the CONCLUSION drawn from it.
+#: Deliberately not an execution-verb list: "the dependency is still present"
+#: contains no verb of running, which is exactly why the parser missed it.
+_CONCLUSION_MARKER_RE = re.compile(
+    r"\b(?:still|remains?|remained|present|exists?|contains?|confirm(?:s|ed)?|"
+    r"shows?|shown|no\s+reds?|is\s+green|are\s+green|both\s+in|"
+    r"in\s+the\s+require|checksum\s+block|only\s+(?:red|failure|failing))\b",
+    re.I)
+
+#: Cap on how far the conclusion zone may reach from a failed claim.
+_CONCLUSION_ZONE_CHARS = 1200
+
+
+def _paragraph_spans(text: str) -> List[Tuple[int, int]]:
+    """Blank-line-delimited paragraphs as (start, end) offsets."""
+    out: List[Tuple[int, int]] = []
+    pos = 0
+    start: Optional[int] = None
+    cur_end = 0
+    for line in text.split("\n"):
+        end = pos + len(line)
+        if line.strip():
+            if start is None:
+                start = pos
+            cur_end = end
+        elif start is not None:
+            out.append((start, cur_end))
+            start = None
+        pos = end + 1
+    if start is not None:
+        out.append((start, cur_end))
+    return out
+
+
+def _conclusion_drops(text: str, claim: ExecutionClaim,
+                      subject_tokens: Sequence[str],
+                      fence_spans: Sequence[Tuple[int, int]],
+                      claim_spans: Sequence[Tuple[int, int]]
+                      ) -> List[Tuple[int, int]]:
+    """Sentences beside a FAILED claim that assert a conclusion about it.
+
+    A replaced or stripped transcript under an intact false conclusion is worse
+    than the original fabrication: the body then displays a TRUE empty result
+    directly above a confident false assertion, and reads as verified. Spec s8
+    requires the fabrication never to be delivered as a verified audit, and the
+    conclusion sentence IS the claim.
+
+    Bounded on purpose: the paragraph before the claim, the claim's own
+    paragraph, and the paragraph after it, capped at _CONCLUSION_ZONE_CHARS.
+    Not the whole document. A PROVED claim never reaches this function, so a
+    body whose claims all proved passes through byte-identical.
+    """
+    if not subject_tokens:
+        return []
+    paras = _paragraph_spans(text)
+    if not paras:
+        return []
+    idx = 0
+    for i, (ps, pe) in enumerate(paras):
+        if ps <= claim.span[0] < pe:
+            idx = i
+            break
+    lo = max(0, paras[max(0, idx - 1)][0])
+    hi = min(len(text), paras[min(len(paras) - 1, idx + 1)][1])
+    if hi - lo > _CONCLUSION_ZONE_CHARS:
+        # Too much material to judge safely: keep the claim's own paragraph.
+        lo, hi = paras[idx]
+        if hi - lo > _CONCLUSION_ZONE_CHARS:
+            return []
+
+    # Prose only: a sentence inside a fence belongs to the transcript pass.
+    segments: List[Tuple[int, str]] = []
+    cursor = lo
+    for fs, fe in fence_spans:
+        if fe <= lo or fs >= hi:
+            continue
+        if fs > cursor:
+            segments.append((cursor, text[cursor:fs]))
+        cursor = max(cursor, fe)
+    if cursor < hi:
+        segments.append((cursor, text[cursor:hi]))
+
+    drops: List[Tuple[int, int]] = []
+    for seg_start, seg in segments:
+        pos = 0
+        for sent in _SENT_SPLIT_RE.split(seg):
+            idx_in = seg.find(sent, pos) if sent else -1
+            if idx_in >= 0:
+                pos = idx_in + len(sent)
+            s = sent.strip()
+            if len(s) < 15 or idx_in < 0:
+                continue
+            start = seg_start + idx_in
+            end = start + len(sent)
+            # Never re-grade a claim, and never overlap an existing rewrite.
+            if any(start < ce and cs < end for cs, ce in claim_spans):
+                continue
+            if _EXEC_NEG_RE.search(s) or _EXEC_FUTURE_RE.search(s):
+                continue
+            low = s.lower()
+            if not any(tok in low for tok in subject_tokens):
+                continue
+            if not _CONCLUSION_MARKER_RE.search(s):
+                continue
+            while end < len(text) and text[end] in " \t":
+                end += 1          # take the trailing run of spaces with it
+            drops.append((start, end))
+    return drops
+
+
 def _apply_exec_guard(body: str, session_id: str, db_path: Optional[str] = None,
                       log: Optional[Callable[..., None]] = None
                       ) -> Tuple[List[ExecOutcome], str, bool, bool]:
@@ -816,7 +927,10 @@ def _apply_exec_guard(body: str, session_id: str, db_path: Optional[str] = None,
     rows = read_turn_tool_rows(session_id, EXEC_ROW_TOOLS, db_path) if claims else []
     outcomes: List[ExecOutcome] = []
     replacements: List[Tuple[Tuple[int, int], str]] = []
+    conclusions = 0
     seen = proved = stripped = replaced = 0
+    fence_spans = [(s, e) for s, e, _i, _b, _bs in _fences(text)]
+    claim_spans = [c.span for c in claims]
     for claim in claims:
         seen += 1
         try:
@@ -836,6 +950,17 @@ def _apply_exec_guard(body: str, session_id: str, db_path: Optional[str] = None,
         else:
             stripped += 1
             replacements.append((claim.span, ""))
+        # The conclusion drawn from a failed claim must not survive
+        # unqualified. D3a: the witness kept "the dependency is still present"
+        # directly under a real `exit=1`, which reads as a confirmed audit.
+        try:
+            subject = " ".join([claim.command] + list(claim.out_lines))
+            for drop in _conclusion_drops(text, claim, _distinct_tokens(subject),
+                                          fence_spans, claim_spans):
+                replacements.append((drop, ""))
+                conclusions += 1
+        except Exception:  # noqa: BLE001 — never voids the claim rewrite
+            pass
         outcomes.append(outcome)
     new_body = text
     if replacements:
@@ -844,6 +969,8 @@ def _apply_exec_guard(body: str, session_id: str, db_path: Optional[str] = None,
             end = max(start, min(int(end), len(new_body)))
             new_body = new_body[:start] + repl + new_body[end:]
         new_body = re.sub(r"\n{3,}", "\n\n", new_body).strip("\n")
+        # A dropped conclusion can leave "sentence ." spacing behind.
+        new_body = re.sub(r"[ \t]+\n", "\n", new_body)
     changed = bool(replacements)
     failed_turn = False
     if changed and not new_body.strip():
@@ -869,6 +996,7 @@ def _apply_exec_guard(body: str, session_id: str, db_path: Optional[str] = None,
             log("exec_claim_guard",
                 exec_claims_seen=seen, exec_claim_proved=proved,
                 exec_claim_stripped=stripped, exec_claim_replaced=replaced,
+                exec_conclusion_dropped=conclusions,
                 exec_guard_chars_from=len(text),
                 exec_guard_chars_to=len(new_body))
         except Exception:  # noqa: BLE001 — telemetry never breaks delivery
