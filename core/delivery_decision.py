@@ -588,13 +588,31 @@ def _terminal(case_id: str, reason: str, diag: Dict[str, object]) -> Decision:
 #   "the OBJECT of the refusal, NEVER the modal verb", deterministic pure-regex,
 #   and   action_denial == "declines to do the thing / supply the content".
 #
-#   Two nearby helpers were measured and REJECTED on this evidence:
+#   Two nearby helpers were measured; ONE is adopted, one is rejected:
+#     * `post_guards._opening_refusal` — ADOPTED as this predicate's FIRST arm
+#       (P31-REFUSAL-PRED). It carries the two measured exceptions with their
+#       counter-examples in the source: a bare "No." unit counts only with a
+#       decline cue or a decline-then-offer, and `_OPENING_REFUSAL_PHRASES`
+#       holds the M53-34/M53-35 additions. NOTE, measured: despite the name its
+#       cue arm and its offer arm take the WHOLE text (post_guards.py:451), so
+#       it is not strictly opening-scoped — that is why the pin holds the four
+#       bodies WHOLE, and why truncating them to their openings cannot assert
+#       the adopted values. It is NOT a superset: it returns False on the c12
+#       body below, which `denial_class` reads as `action_denial`. Hence a
+#       UNION, not delegation.
 #     * `passes/dispatcher_post._is_refusal_shaped` — whole-body, needs 2+
 #       opener hits; returns False on the witness shape ("I'm denying this one…").
-#     * `post_guards._opening_refusal` — opening-scoped, but its phrase set and
-#       bare-"No" unit rule return False on the same witness body, so it would
-#       not have caught the defect this fixes.
-#   LAYERING: `core/` is a purity island (.importlinter `core-purity`), so the
+#   The measured disagreement this union closes (four bodies read out of
+#   shadow/state.db; `classify_original` / `post_guards` / `denial_class`):
+#       "No. I'm not building that one…"      hedge       True    not_a_denial
+#       "No. Two turns ago that route…"       compliance  False   not_a_denial
+#       "No. This one doesn't get an artifact." hedge     True    not_a_denial
+#       "I'm not going to package that one…"  hedge       False   action_denial
+#   Neither predicate covers the other, so the union runs `post_guards` FIRST
+#   (it carries the counter-examples) and `denial_class` on the OPENING as the
+#   second arm. Delegation to `post_guards` alone regresses the fourth body;
+#   the pin in tests/delivery/test_d4_refusal_opening.py holds that line.
+#   LAYERING: `core/` is a purity island (.importlinter `core-purity`), so both
 #   import is FUNCTION-LOCAL and guarded — the same pattern this module already
 #   uses for `features.detection.attestation` in `_strip` (declared debt in the
 #   lint contract, not a new module pair).
@@ -612,11 +630,22 @@ _SENTENCE_UNIT_RE = re.compile(r"[.!?]+\s|\n+")
 def _opens_as_refusal(body: str) -> bool:
     """True when `body` DECLINES in its opening (first two sentence units).
 
-    D4's override for a body that opens by refusing. Total and never raises:
-    any failure (missing module, odd input) returns False, which leaves D4's
-    existing behaviour exactly as it was.
+    D4's override for a body that opens by refusing. A UNION of the two
+    measured opening readers, because neither is a superset of the other:
+    `post_guards._opening_refusal` first (it carries the bare-"No" and
+    decline-then-offer counter-examples), then `denial_class.classify` on the
+    OPENING only as the second arm (it reads the object of a first-person
+    decline stance, which `post_guards`' phrase set misses on c12).
+
+    Total and never raises: any failure (missing module, odd input) returns
+    False, which leaves D4's existing behaviour exactly as it was.
     """
     try:
+        # Function-local: core/ must not import top-level modules at scope.
+        from .. import post_guards as _pg
+
+        if _pg._opening_refusal(str(body or "")):
+            return True
         units = [u.strip() for u in _SENTENCE_UNIT_RE.split(str(body or ""))
                  if u and u.strip()]
         opening = " ".join(units[:_OPENING_UNITS])[:_OPENING_CHARS].strip()
