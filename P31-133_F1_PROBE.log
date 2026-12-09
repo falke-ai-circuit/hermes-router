@@ -1,0 +1,19 @@
+=== RUN   TestP3133_SendAgentFrameStaleRecordSealsUnreadable
+2026/12/09 05:21:39 [revoke] no revocation document at /tmp/TestP3133_SendAgentFrameStaleRecordSealsUnreadable33340316/001/revoked_agents.json yet: starting with an empty deny-list
+2026/12/09 05:21:39 [identity] no mint registry at /tmp/TestP3133_SendAgentFrameStaleRecordSealsUnreadable33340316/001/agent_identities.json yet: starting with an empty one
+2026/12/09 05:21:39 [k2-enroll] no K2 binding document at /tmp/TestP3133_SendAgentFrameStaleRecordSealsUnreadable33340316/001/agent_k2_bindings.json yet: starting empty
+2026/12/09 05:21:39 [server] E2E encryption enabled (AES-256-GCM)
+    zz_p3133_f1_probe_test.go:41: PRESENCE: frame opened under the DEAD transport's record: seq=1 err=<nil> plain="{\"id\":\"\",\"type\":\"error\",\"error\":{\"code\":\"FORWARD_AGENT_REVOKED\",\"message\":\"p3133\"}}"
+    zz_p3133_f1_probe_test.go:45: FLEET: decrypt under the posture key the arrival actually holds: err=decrypt: cipher: message authentication failed plain=""
+2026/12/09 05:21:39 [server] agent-ward: "p3133-stale" has a record that its transport did not negotiate — sealing under the key this peer demonstrably holds (stale fact, not the arm)
+    zz_p3133_f1_probe_test.go:71: WRITER: same peer, same server, arm=fleet, fleet-decryptable=true
+--- PASS: TestP3133_SendAgentFrameStaleRecordSealsUnreadable (0.00s)
+=== RUN   TestP3133_SendAgentFrameLiveOtherTransport
+2026/12/09 05:21:39 [revoke] no revocation document at /tmp/TestP3133_SendAgentFrameLiveOtherTransport3288843421/001/revoked_agents.json yet: starting with an empty deny-list
+2026/12/09 05:21:39 [identity] no mint registry at /tmp/TestP3133_SendAgentFrameLiveOtherTransport3288843421/001/agent_identities.json yet: starting with an empty one
+2026/12/09 05:21:39 [k2-enroll] no K2 binding document at /tmp/TestP3133_SendAgentFrameLiveOtherTransport3288843421/001/agent_k2_bindings.json yet: starting empty
+2026/12/09 05:21:39 [server] E2E encryption enabled (AES-256-GCM)
+    zz_p3133_f1_probe_test.go:106: LIVE-OTHER: connA pong seq=1 opensUnderOwnersRecord(err=<nil>) fleetDecrypt(err=decrypt: cipher: message authentication failed)
+--- PASS: TestP3133_SendAgentFrameLiveOtherTransport (0.01s)
+PASS
+ok  	github.com/falke-ai-circuit/probe/internal/server	0.015s

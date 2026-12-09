@@ -1,0 +1,110 @@
+package server
+
+// P31-133 probe (NOT a product file; lives only in the scratch worktree wt-p3133).
+// Measures F1: sendAgentFrame seals on PRESENCE, so a record whose negotiating
+// transport is gone is used for a peer that holds only the fleet key.
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/falke-ai-circuit/probe/internal/crypto"
+	"github.com/falke-ai-circuit/probe/internal/protocol"
+	"github.com/falke-ai-circuit/probe/internal/session"
+)
+
+func TestP3133_SendAgentFrameStaleRecordSealsUnreadable(t *testing.T) {
+	dead := &p3156Conn{}    // negotiated the record, now gone
+	arrival := &p3156Conn{} // the peer standing here now, holds only the fleet key
+	srv := p3128Server(t, true, "p3133-stale", dead)
+
+	env := protocol.Envelope{Type: "error", Error: &protocol.ErrorInfo{Code: RefusalAgentRevoked, Message: "p3133"}}
+
+	if err := srv.sendAgentFrame("p3133-stale", arrival, env); err != nil {
+		t.Fatalf("sendAgentFrame: %v", err)
+	}
+	if arrival.writeCount() != 1 {
+		t.Fatalf("frames written = %d, want 1", arrival.writeCount())
+	}
+	frame := arrival.writes[0]
+
+	rec := srv.l3Session("p3133-stale")
+	if rec == nil {
+		t.Fatalf("FIXTURE: record gone")
+	}
+	seq, serr := session.L3FrameSeq(frame)
+	if serr != nil {
+		t.Fatalf("frame is not L3-framed: %v", serr)
+	}
+	plain, oerr := session.OpenL3(rec.keys.ServerKey(), rec.aadID, rec.channelID, seq,
+		session.DirS2C, session.L3OriginServer, frame)
+	t.Logf("PRESENCE: frame opened under the DEAD transport's record: seq=%d err=%v plain=%q", seq, oerr, plain)
+
+	mgr := crypto.NewManager("test-token", true)
+	fleetPlain, ferr := mgr.Decrypt(frame)
+	t.Logf("FLEET: decrypt under the posture key the arrival actually holds: err=%v plain=%q", ferr, fleetPlain)
+
+	if oerr != nil {
+		t.Errorf("expected the stale-record seal (F1 not reproduced)")
+	}
+	if ferr == nil {
+		t.Errorf("frame opened under the fleet key too — measurement inconclusive")
+	}
+
+	// CONTRAST: the writer, given the same resting peer, picks fleet.
+	sink := &p3128Sink{}
+	arm, werr := srv.sealAgentWard(directPeer{agentID: "p3133-stale", transport: arrival, proven: true}, env, sink.deliver)
+	if werr != nil {
+		t.Fatalf("sealAgentWard: %v", werr)
+	}
+	if arm != agentWardArmFleet {
+		t.Errorf("writer arm = %s, want fleet", arm)
+	}
+	wplain, wderr := mgr.Decrypt(sink.payload)
+	if wderr != nil {
+		t.Fatalf("writer fleet frame does not open under the fleet key: %v", wderr)
+	}
+	var got protocol.Envelope
+	if json.Unmarshal(wplain, &got) != nil || got.Error == nil {
+		t.Errorf("writer frame is not a refusal: %q", wplain)
+	}
+	t.Logf("WRITER: same peer, same server, arm=%s, fleet-decryptable=true", arm)
+}
+
+// TestP3133_SendAgentFrameLiveOtherTransport — the update window, no death
+// needed: the record is LIVE by l3SessionLiveFor for the transport that owns it
+// (connB), and connA is still an admitted, live socket for the same id. This is
+// the P31-56 overwrite rule (agent_sec.go:170-176: a reconnecting direct agent
+// re-handshakes on a fresh socket and the record is REPLACED), so between the
+// replacement and the old socket's death the record names connB while connA
+// still answers pings.
+func TestP3133_SendAgentFrameLiveOtherTransport(t *testing.T) {
+	connA := &p3156Conn{} // live, admitted, still answering pings — record now names connB
+	connB := &p3156Conn{} // negotiated the replacement record
+	srv := p3128Server(t, true, "p3133-live", connB)
+
+	if rec := srv.l3SessionLiveFor("p3133-live", connB); rec == nil {
+		t.Fatalf("FIXTURE: record is not live for its own transport")
+	}
+	if rec := srv.l3SessionLiveFor("p3133-live", connA); rec != nil {
+		t.Fatalf("FIXTURE: record claims connA — the case needs a record connA does not own")
+	}
+
+	env := protocol.Envelope{Type: "pong"}
+	if err := srv.sendAgentFrame("p3133-live", connA, env); err != nil {
+		t.Fatalf("sendAgentFrame: %v", err)
+	}
+	rec := srv.l3Session("p3133-live")
+	seq, serr := session.L3FrameSeq(connA.writes[0])
+	if serr != nil {
+		t.Fatalf("connA's pong is not L3-framed: %v", serr)
+	}
+	_, oerr := session.OpenL3(rec.keys.ServerKey(), rec.aadID, rec.channelID, seq,
+		session.DirS2C, session.L3OriginServer, connA.writes[0])
+	mgr := crypto.NewManager("test-token", true)
+	_, ferr := mgr.Decrypt(connA.writes[0])
+	t.Logf("LIVE-OTHER: connA pong seq=%d opensUnderOwnersRecord(err=%v) fleetDecrypt(err=%v)", seq, oerr, ferr)
+	if oerr != nil || ferr == nil {
+		t.Errorf("expected the pong on connA to be sealed under connB's record and unreadable to connA")
+	}
+}
