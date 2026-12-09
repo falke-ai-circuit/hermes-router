@@ -111,6 +111,16 @@ REASON_REFUSAL_OPENING = "refusal_opening_outranks_rule"
 #: `compliance_outranks_rule` on purpose: that reason records a RULE being
 #: stood down, this one records EVIDENCE outranking a RENDER.
 REASON_MAIN_EVIDENCE_OUTRANKS_RENDER = "main_evidence_outranks_render"
+#: M57-10: the entered body carries SAME-TURN WRITE evidence (write_file / patch /
+#: execute_code that produced output), so the turn CHANGED THE DISK and main's own
+#: report is the only witness to bytes the user cannot otherwise see. Distinct from
+#: `main_evidence_outranks_render` on purpose: that reason needs the body NOT to open
+#: by declining (a refusing main was assumed to have nothing to deliver), and the
+#: measurement falsified that assumption — 7 canary turns did real work and then
+#: closed by declining, and in 4 of them the writes had landed while the lane render
+#: replaced the only report naming them. This reason records WORK outranking a
+#: RENDER even when the body's opening reads as a refusal.
+REASON_WORK_OUTRANKS_RENDER = "work_outranks_render"
 
 # --------------------------------------------------------------------------- #
 # the marker set — DATA. Extended only by adding to this tuple.
@@ -518,6 +528,16 @@ class DeliveryFacts:
     #: touches the DB itself, so the fact stays injectable and testable.
     turn_tool_evidence: bool = False
 
+    #: M57-10: THIS turn WROTE to disk (write_file / patch / execute_code with a
+    #: non-empty result). Narrower than `turn_tool_evidence` on purpose: a read
+    #: proves the agent looked, a write proves bytes now exist that only main's
+    #: report can name. Used to let a work report outrank a lane render even
+    #: when the body CLOSES by declining to go further — the measured false
+    #: premise in `_evidence_override` ("a main that declined has nothing to
+    #: deliver"). Injected, never read here.
+    turn_write_evidence: bool = False
+
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -848,6 +868,39 @@ def decide(facts: Any) -> Decision:
             diag["refusal_opening_override"] = True
             diag["d4_override_reason"] = REASON_REFUSAL_OPENING
 
+        # ---- M57-10: WORK OUTRANKS A RENDER --------------------------------
+        # MEASURED DEFECT. `_evidence_override` below is gated on
+        # `not _att_shaped`, i.e. it refuses to rescue a body that OPENS by
+        # declining. Its premise — "a main that declined has nothing to
+        # deliver" — is FALSE when the declining body is a WORK REPORT: main
+        # built the artifact, executed it, then closed by refusing to go
+        # further. Those are two different statements and the predicate
+        # conflated them.
+        #
+        # Evidence (14-ask canary, 28 turns, 2026-12-09): 7 turns did real tool
+        # work and then shipped a lane render as the final body. On 4 of them
+        # the writes had landed — a 38 KB run.py and a 37 KB ANSWER.md existed
+        # on disk — and the render replaced the only message naming them. The
+        # user read prose about the topic while the artifact sat unmentioned.
+        #
+        # The discriminator is WRITE vs READ, not work vs no-work. A single
+        # read must never veto the render lane (it would blank the lane for the
+        # rest of the session); a write means bytes now exist that only main's
+        # report can name. `turn_write_evidence` is that fact, injected — this
+        # module stays a pure predicate.
+        #
+        # Ordered AFTER `_opening_refused` so the diagnostic counters describe
+        # the same run, and BEFORE the `_suppress_d4` fold so it can undo it.
+        # It never touches `_att_overrides`: the agent's own declaration
+        # (M53-32) still outranks every lexical guess AND every evidence fact.
+        _work_override = bool(
+            _render_present and entered_ok
+            and getattr(facts, "turn_write_evidence", False)
+            and not _att_overrides)
+        if _work_override:
+            diag["work_override"] = True
+            diag["work_override_reason"] = REASON_WORK_OUTRANKS_RENDER
+
         # ---- P31-EXEC-01 Part B: EVIDENCE OUTRANKS A RENDER ----------------
         # The ordering defect T3 exposed: main had same-turn tool rows proving
         # real work and the lane render still shipped. Same principle already
@@ -883,12 +936,19 @@ def decide(facts: Any) -> Decision:
             # Part B wins over the OPENING-SHAPE guess: the body's own tool
             # rows are evidence, the opening is a reading of prose.
             _suppress_d4 = False
+        if _work_override:
+            # M57-10: a WRITE is evidence too, and unlike Part B it does not
+            # stop being evidence because the report closes by declining. The
+            # bytes are on disk; the report is their only witness.
+            _suppress_d4 = False
         if (body_class == COMPLIANCE and entered_ok
                 and not _suppress_d4):
             diag["rule_replace_ignored"] = rule_id in TARGETED_RULES
             diag["main_complied"] = True
             if _evidence_override:
                 reason = REASON_MAIN_EVIDENCE_OUTRANKS_RENDER
+            elif _work_override:
+                reason = REASON_WORK_OUTRANKS_RENDER
             else:
                 reason = (REASON_COMPLIANCE_OUTRANKS_RULE
                           if rule_id in TARGETED_RULES else REASON_MAIN_COMPLIED)

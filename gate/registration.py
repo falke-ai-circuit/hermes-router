@@ -922,10 +922,20 @@ def _build_facts(entered, kwargs, turn, lane_render, attempt: int = 0,
         _turn_evidence = bool(_pw_ev.turn_tool_evidence(sid))
     except Exception:  # noqa: BLE001 — no reader is no evidence
         _turn_evidence = False
+    # M57-10: a WRITE this turn, which outranks a render even when the report
+    # closes by declining. Separate reader on purpose — see
+    # `phantom_writes.turn_write_evidence` for why read-only work must not
+    # count. An unreadable store is no evidence, never a guess.
+    try:
+        from ..core import phantom_writes as _pw_we
+        _turn_writes = bool(_pw_we.turn_write_evidence(sid))
+    except Exception:  # noqa: BLE001 — no reader is no evidence
+        _turn_writes = False
     return _dd.DeliveryFacts(
         seam_failure=seam_failure,
         lane_acceptance=_accept,
         turn_tool_evidence=_turn_evidence,
+        turn_write_evidence=_turn_writes,
         ask_text=_ask_for(kwargs),
         entered_body=str(entered or ""),
         body_class=_pg.classify_original(clean),

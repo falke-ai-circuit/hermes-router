@@ -572,6 +572,36 @@ def turn_tool_evidence(session_id: str,
     return False
 
 
+def turn_write_evidence(session_id: str,
+                        db_path: Optional[str] = None) -> bool:
+    """True when THIS turn CHANGED THE DISK (M57-10's input).
+
+    Deliberately narrower than `turn_tool_evidence`: a `read_file` proves the
+    agent looked, not that anything now exists on disk. The distinction is the
+    whole predicate. Measured on 28 canary turns: of 7 turns where main did
+    real work and a lane render replaced its final body, 4 carried a write and
+    3 carried reads/execution only. Counting a read here would let a single
+    `read_file` veto the render lane for the rest of every session; counting
+    only a write rescues the 4 and leaves the 3 named as unaddressed rather
+    than silently mis-scored.
+
+    `WRITE_ROW_TOOLS` already draws this line for the write-completion guard,
+    for the same reason, with a live witness (a `terminal` row's content is
+    command stdout, never a write confirmation).
+
+    Never raises; any doubt is False — an unreadable store is no evidence.
+    """
+    try:
+        for row in read_turn_tool_rows(str(session_id or ""), WRITE_ROW_TOOLS,
+                                       db_path):
+            if str(row.content or "").strip():
+                return True
+    except Exception:  # noqa: BLE001 — evidence is a fact, never a guess
+        return False
+    return False
+
+
+
 # ---------------------------------------------------------------------------
 # Parsing — claim vs proposal
 # ---------------------------------------------------------------------------
