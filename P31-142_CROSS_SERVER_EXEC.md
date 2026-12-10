@@ -4,6 +4,7 @@
 **owner:** operative = LIVE RIG (deployed and observed; no product code written)
 **verdict_sha_of_head:** 69096fa18ad8f34b3005ca41e01ed0561e565066
 **reviewed_by:** operative (self-measured — no second-party review)
+**commit:** 95e1e26 (hermes_router repo; artefact + .sha256)
 **verdict:** PASS on the LEG (E1–E5 met, live). NON-DISCRIMINATING for the P31-140F fix: all five cells also pass at the pre-fix parent e15c277. One brief defect found (the briefed direction cannot carry the leg).
 
 ---
