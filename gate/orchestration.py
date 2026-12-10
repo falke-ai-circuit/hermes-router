@@ -4069,6 +4069,22 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # envelope is skipped by NAME so the reach count has no silent gap.
             _envelope_skipped_row(session_id, "not_replaced",
                                   len(str(rendered or "")))
+            # M57-11: A LATE RENDER IS STILL A RENDER — persist it as evidence.
+            # The corpus write sits at line ~4398, BELOW this return, so a
+            # render that settles after the host gave up was retained NOWHERE:
+            # 0 rows at every stage for a session the log proves rendered
+            # 13,654 chars. That made `uncensored-router-renders.jsonl` a
+            # survivorship-biased corpus (only the renders that WON), so any
+            # harvest built on it structurally could not see late renders —
+            # the exact population the re-ask exists for. Distinct stage name
+            # so no reader mistakes evidence for delivery: this row is never
+            # delivered and says so.
+            try:
+                _hub().render_inbox.record_render(
+                    "POST_LATE", session_id, len(str(response_text or "")),
+                    rendered)
+            except Exception:  # noqa: BLE001 — evidence never blocks delivery
+                pass
             return _decl_passthrough()
         if not rendered or not str(rendered).strip():
             _hub()._log_route("POST", event_detail="route_failed", pattern_groups=",".join(matches),
