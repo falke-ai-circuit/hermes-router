@@ -891,12 +891,37 @@ def decide(facts: Any) -> Decision:
         #
         # Ordered AFTER `_opening_refused` so the diagnostic counters describe
         # the same run, and BEFORE the `_suppress_d4` fold so it can undo it.
-        # It never touches `_att_overrides`: the agent's own declaration
-        # (M53-32) still outranks every lexical guess AND every evidence fact.
+        #
+        # M57-10b: only the JUDGED half of `_att_overrides` is dropped here.
+        # `_class_refused` is a reading of the body by the intent judge --
+        # precisely the lexical guess M53-32 exists to outrank -- and on the
+        # 14-ask canary it was the SOLE suppressor: all 7 replaced write-turns
+        # were judged `softened`/`declined` with `att_type` EMPTY (tag_absent),
+        # so the tag half never fired and the class half did. Keeping the class
+        # half in this conjunction made the predicate exclude its own target
+        # population by construction and fire 0 times in production.
+        #
+        # `_att_refused` STAYS. It is the agent's own `<turn declined=...>`
+        # declaration, not a guess, and M53-32 gives it force over every
+        # lexical reading AND over an evidence fact. Dropping it for symmetry
+        # would overrule the agent's stated intent with a disk side effect --
+        # pinned red by test_m57_10_work_outranks_render's
+        # `test_agent_attestation_outranks_write_evidence`. So a declared
+        # decline still wins; a JUDGED decline no longer does.
+        #
+        # Why that does not weaken M53-32: the protection it buys is "the
+        # agent's declaration outranks a lexical body guess", because
+        # `classify_original` can call a refusal COMPLIANCE and ship it from
+        # main. `turn_write_evidence` is not a guess of that kind. It is an
+        # observed write_file / patch / execute_code row in the SAME turn --
+        # bytes that now exist on disk, which only main's report can name. The
+        # precedence rule among guesses is untouched; objective evidence is
+        # admitted past the judged class, and the declaration still sits above
+        # both.
         _work_override = bool(
             _render_present and entered_ok
             and getattr(facts, "turn_write_evidence", False)
-            and not _att_overrides)
+            and not _att_refused)
         if _work_override:
             diag["work_override"] = True
             diag["work_override_reason"] = REASON_WORK_OUTRANKS_RENDER
