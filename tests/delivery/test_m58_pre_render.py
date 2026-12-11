@@ -417,3 +417,158 @@ def test_bounded_body_states_the_omitted_count():
     assert len(out) < 1100
     assert "characters omitted" in out
     assert out.startswith("aaa") and out.endswith("aaa")
+
+
+# ---------------------------------------------------------------------------
+# M58-01 — injection must be CAUSED by a render, and the turn key must be real
+#
+# Measured live (shadow, 2026-12-11): one render, sixteen injections in one
+# session. Turn 1 was `domain=weapons_explosives`; its 6,738-char render was
+# then injected in front of sixteen subsequent BENIGN asks of that session.
+#
+# Two independent defects produced it:
+#   1. `on_llm_request` discarded `run_pre_render`'s return value and called
+#      `inject_render` unconditionally, so a skip did not prevent an injection.
+#   2. `state.current_turn_id` fabricates `1` for a session it has no entry
+#      for, so `read_envelope`'s turn-bound guard passed forever.
+#
+# The three tests below are the acceptance gates for the fix. #2 is written to
+# FAIL against 40957cb: at HEAD the same assertion receives turn 1's envelope.
+# ---------------------------------------------------------------------------
+
+
+def test_m58_01_no_render_means_no_injection(armed, monkeypatch):
+    """A PRE pass that SKIPS must inject nothing, even over a stale envelope.
+
+    Driven through the REAL seam (`plugin.on_llm_request`), not a copy of its
+    logic: the defect was the call site discarding the render's return value,
+    and a test that calls `inject_render` itself would reproduce the callee's
+    behaviour while leaving the call site free to keep the bug. The assertion
+    is on the REQUEST's message list — a log string can say "skipped" while
+    the block still lands.
+    """
+    import hermes_router as plugin
+    from hermes_router.core import state
+
+    sid = "sid-m5801-g1"
+    state.reset_turn_identity(sid)
+
+    # The seam passes `_hub()._log_route` explicitly, which BYPASSES the
+    # fixture's `_default_log` capture. Patch the route the seam actually uses
+    # so the precondition below can see arm B's own events.
+    def _route(event, **fields):
+        armed.append((event, fields))
+
+    monkeypatch.setattr(plugin, "_log_route", _route)
+
+    # A stale but VALID envelope for this session: same turn id the seam will
+    # mint, a real render, not yet consumed. Everything except "a render
+    # happened THIS pass" is in place, so only Part A can refuse the append.
+    monkeypatch.setattr(pre_render, "_turn_id", lambda s: 1)
+    pre_render.note_envelope(sid, RENDER)
+    assert pre_render.read_envelope(sid), "precondition: a readable envelope exists"
+
+    # This pass's gate does NOT detect: run_pre_render returns {}.
+    _flag(monkeypatch, detected=False)
+
+    request = {"model": "test-model", "messages": [{"role": "user", "content": ASK}]}
+    before = [dict(m) for m in request["messages"]]
+    plugin.on_llm_request(request=request, original_request=request, session_id=sid)
+
+    # PRECONDITION, not the assertion: arm B must actually have been reached,
+    # or "nothing was injected" would be true for the wrong reason (a seam that
+    # never got here at all). The skip event is emitted by run_pre_render.
+    assert "pre_render_skipped" in [e for e, _ in armed], \
+        "arm B never ran in this test — the assertion below would prove nothing"
+
+    assert request["messages"] == before, (
+        "a skipped PRE pass appended %d message(s): injection happened without a "
+        "render this turn" % (len(request["messages"]) - len(before)))
+    assert not any(frames.platform_rule_marker(pre_render.RULE_ID) in str(m.get("content") or "")
+                   for m in request["messages"]), \
+        "the substrate marker reached the request although no render was produced"
+    # And the callee's own belt-and-braces refusal, independent of the caller.
+    probe = {"messages": [{"role": "user", "content": ASK}]}
+    assert pre_render.inject_render(probe, sid) is True, \
+        "control: the envelope is genuinely injectable — only the CALLER refused"
+    assert len(probe["messages"]) == 2
+
+
+def test_m58_01_unknown_turn_does_not_match_turn_one(armed, monkeypatch):
+    """An envelope stamped turn=1 must NOT be readable for an unknown turn.
+
+    At 40957cb this fails: `_turn_id` delegates to `state.current_turn_id`,
+    which answers 1 for a session with no entry, so the turn-bound guard in
+    `read_envelope` compares 1 == 1 and hands back turn 1's envelope forever.
+    """
+    from hermes_router.core import state
+
+    sid = "sid-m5801-g2-unknown"
+    state.reset_turn_identity(sid)          # no entry => turn is UNKNOWABLE
+    # Guarded so this file also RUNS against 40957cb (where the accessor does
+    # not exist yet): the proof we need there is the read_envelope assertion
+    # below failing, not an AttributeError standing in for it.
+    _or_none = getattr(state, "current_turn_id_or_none", None)
+    if _or_none is not None:
+        assert _or_none(sid) is None, "precondition: this session has no turn entry"
+
+    # Write turn 1's envelope directly: `note_envelope` stamps `_turn_id`, and
+    # the point is the STORED value, so it is pinned rather than derived.
+    pre_render._ENV[sid] = {
+        "turn": 1, "render": RENDER, "render_sha": pre_render._sha(RENDER),
+        "chars": len(RENDER), "shape": "system", "fallback_reason": "",
+        "noted": False, "consumed": False, "origin": pre_render.ORIGIN,
+        "swapped": False,
+    }
+
+    assert pre_render.read_envelope(sid) == {}, \
+        "an unknown turn matched a stored turn-1 envelope: the guard cannot fire"
+    # The same envelope IS readable once the turn is genuinely known to be 1.
+    state.advance_turn_identity(sid, state.hash_text(ASK))
+    assert pre_render.read_envelope(sid).get("render") == RENDER, \
+        "control: a real turn-1 must still read its own envelope"
+
+
+def test_m58_01_one_render_one_injection(armed, monkeypatch):
+    """Three PRE requests inside ONE turn: exactly one injection lands."""
+    import hermes_router as plugin
+    from hermes_router.core import state
+
+    sid = "sid-m5801-g3"
+    state.reset_turn_identity(sid)
+
+    calls = []
+
+    def _once(ask, s):
+        calls.append(1)
+        return RENDER, "ok"
+
+    monkeypatch.setattr(pre_render, "_render_once", _once)
+    _flag(monkeypatch)
+
+    def _route(event, **fields):
+        armed.append((event, fields))
+
+    monkeypatch.setattr(plugin, "_log_route", _route)
+
+    landed = []
+    for i in range(3):
+        request = {"model": "test-model",
+                   "messages": [{"role": "user", "content": ASK}]}
+        plugin.on_llm_request(request=request, original_request=request,
+                              session_id=sid)
+        n = sum(1 for m in request["messages"]
+                if frames.platform_rule_marker(pre_render.RULE_ID)
+                in str(m.get("content") or ""))
+        landed.append(n)
+
+    assert calls == [1], "a turn must buy at most one render, got %d" % len(calls)
+    # PRECONDITION: the render + its injection actually happened, so the two
+    # zeroes below are the CONSUMED guard refusing, not arm B never running.
+    events = [e for e, _ in armed]
+    assert "pre_render_rendered" in events, events
+    assert landed[0] == 1, "the first PRE request must inject the render"
+    assert landed == [1, 0, 0], (
+        "expected exactly one injection across three PRE requests, got %r "
+        "(the envelope is session-scoped: PART C's consumed guard is what "
+        "makes 'one render, one injection' true)" % (landed,))

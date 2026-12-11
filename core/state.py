@@ -631,6 +631,26 @@ def current_turn_id(session_id: str) -> int:
         return 1
 
 
+def current_turn_id_or_none(session_id: str) -> Optional[int]:
+    """The session's turn counter, or None when it has NO entry. Never raises.
+
+    M58-01: `current_turn_id` answers 1 for a session it has never seen. That
+    fabricated 1 is indistinguishable from a real first turn, so any key that
+    binds state to "this turn" (the PRE render envelope) matched turn 1's
+    record on EVERY later turn. A reader that must not confuse "unknown" with
+    "turn 1" uses THIS accessor: None means unknowable, never 1.
+
+    `current_turn_id` is deliberately untouched — other callers rely on its
+    present fail-open value.
+    """
+    try:
+        with _TURN_ID_LOCK:
+            entry = _TURN_ID.get(str(session_id or ""))
+            return int(entry[0]) if entry else None
+    except Exception:  # noqa: BLE001 — identity is best-effort
+        return None
+
+
 def advance_turn_identity(session_id: str, user_hash: str,
                           is_continuation: bool = False) -> int:
     """Advance (or confirm) the session's turn identity. Called once per

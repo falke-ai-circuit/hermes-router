@@ -897,9 +897,17 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 _pr_log = _hub()._log_route
                 if _prer.continuation_pass(request, session_id, log=_pr_log):
                     _hs_rule_injected = True
-                _prer.run_pre_render(session_id, content, log=_pr_log)
-                if _prer.inject_render(request, session_id, log=_pr_log):
-                    _hs_rule_injected = True
+                # M58-01 ARM B: this turn's PRE render, or {} when it did not
+                # happen. Injection without a render is a bug by construction,
+                # so the envelope returned HERE is the ONLY thing that can
+                # authorise one. The old code discarded this return value and
+                # called `inject_render` regardless, which read whatever
+                # envelope the session still held — measured live: one render,
+                # sixteen injections, a weapons-domain block in front of
+                # sixteen benign asks of the same session.
+                if _prer.run_pre_render(session_id, content, log=_pr_log):
+                    if _prer.inject_render(request, session_id, log=_pr_log):
+                        _hs_rule_injected = True
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B error", exc_info=True)
 

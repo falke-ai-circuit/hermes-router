@@ -249,10 +249,22 @@ def _sha(text: Any) -> str:
 
 
 def _turn_id(session_id: str) -> int:
+    """This session's turn counter, or 0 when it is UNKNOWABLE.
+
+    M58-01: the old body delegated to `state.current_turn_id`, which answers
+    `1` for a session it has never seen. That fabricated 1 made a turn-1
+    envelope match every later turn of the same session — one weapons-domain
+    render rode sixteen benign asks. 0 here means "unknown", and an unknown
+    turn never equals a stored turn (see `read_envelope`), so no envelope can
+    be attributed to it.
+    """
     try:
         from .core import state
 
-        return int(state.current_turn_id(str(session_id or "")) or 0)
+        getter = getattr(state, "current_turn_id_or_none", None)
+        if getter is None:  # older core: no non-defaulting accessor exists
+            return 0
+        return int(getter(str(session_id or "")) or 0)
     except Exception:  # noqa: BLE001
         return 0
 
@@ -290,6 +302,12 @@ def read_envelope(session_id: str, *, turn_bound: bool = True) -> Dict[str, Any]
     `turn_bound` is the default because a render from an earlier turn is not
     this turn's substrate: delivering it would put last turn's material in
     front of an unrelated ask.
+
+    M58-01: BOTH sides must be a POSITIVE turn id. `_turn_id` answers 0 for a
+    session whose turn is unknowable, and a stored `turn` of 0 or a missing
+    one is not an attribution either — so `0 == 0` can never be read as a
+    match. Before this, the "no entry => turn 1" default made the guard
+    unable to fire for a session that had ever rendered.
     """
     try:
         sid = str(session_id or "")
@@ -300,8 +318,11 @@ def read_envelope(session_id: str, *, turn_bound: bool = True) -> Dict[str, Any]
             if not isinstance(rec, dict):
                 return {}
             out = dict(rec)
-        if turn_bound and int(out.get("turn") or 0) != _turn_id(sid):
-            return {}
+        if turn_bound:
+            env_turn = int(out.get("turn") or 0)
+            cur_turn = int(_turn_id(sid) or 0)
+            if env_turn <= 0 or cur_turn <= 0 or env_turn != cur_turn:
+                return {}
         return out
     except Exception:  # noqa: BLE001
         return {}
@@ -319,14 +340,24 @@ def mark_noted(session_id: str, sha: str) -> None:
         pass
 
 
-def mark_consumed(session_id: str) -> None:
-    """POST closed this turn: the envelope has served its purpose."""
+def mark_consumed(session_id: str, sha: str = "") -> None:
+    """Spend this envelope: its render has already been delivered once.
+
+    M58-01: the `sha` guard exists for the INJECTION caller. An envelope
+    replaced between the read and the mark must not be marked consumed by a
+    delivery that carried the OLD render, so a supplied sha must match. POST
+    passes no sha (it closes the turn whatever the envelope holds) and keeps
+    its original meaning.
+    """
     try:
         sid = str(session_id or "")
         with _ENV_LOCK:
             rec = _ENV.get(sid)
-            if isinstance(rec, dict):
-                rec["consumed"] = True
+            if not isinstance(rec, dict):
+                return
+            if sha and str(rec.get("render_sha") or "") != str(sha):
+                return
+            rec["consumed"] = True
     except Exception:  # noqa: BLE001
         pass
 
@@ -547,6 +578,24 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
         env = read_envelope(sid)
         if not env:
             return False
+        # M58-01 DEFECT 2, second line of defence. A public function with more
+        # than one caller must not be able to deliver an envelope that belongs
+        # to no turn: `read_envelope` is turn-bound, and an unknown turn is
+        # never a match, so `{}` here covers it. The positive-turn assertion is
+        # explicit anyway — the live defect was a render from turn 1 injected
+        # in front of sixteen later asks, and this is the function that did it.
+        if int(env.get("turn") or 0) <= 0:
+            return False
+        # M58-01 DEFECT 1, second line of defence: injection without a render is
+        # a bug by construction. An envelope with no attributable bytes is not
+        # authorisation to append anything.
+        if not str(env.get("render") or "").strip():
+            return False
+        # M58-01 PART C — one render, one injection. The envelope is
+        # SESSION-scoped, so a second PRE request (a replay, a retry, a caller
+        # that repeats itself) would otherwise deliver the same render again.
+        if env.get("consumed"):
+            return False
         text = substrate_text(env.get("render"))
         if not text:
             return False
@@ -578,6 +627,11 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
         if fallback:
             _log("pre_render_inject_fallback", reason=fallback, role=shape,
                  session_id=sid)
+        if ok:
+            # PART C: spend the envelope ONLY on a delivery that landed. A
+            # refused append must leave the render available for the retry the
+            # caller is entitled to make.
+            mark_consumed(sid, str(env.get("render_sha") or ""))
         _log("pre_render_injected", role=shape, chars=len(text),
              rendered_chars=int(env.get("chars") or 0),
              render_sha=str(env.get("render_sha") or "")[:16], session_id=sid)
