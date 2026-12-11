@@ -224,6 +224,15 @@ hermes_router:
   on_demand_routing: false         # bool | default false | kill switch: route only on demand; unset = automatic routing allowed
   on_demand_aux_classify: false    # bool | default false | kill switch: aux classify only on demand; unset = automatic
   flinch_reason_gate: true         # bool | default true | censorship-vs-technical verdict gate; unset = on
+  # M58 arm B — PRE render + POST assimilation (owner directive 2026-12-11).
+  # On a DETECTED domain the uncensored lane renders at PRE ALWAYS; denial is
+  # not a precondition. POST measures acceptance and render usage instead of
+  # swapping, and the next turn carries the render again so main continues
+  # from it. DARK: false is byte-identical to HEAD feb76dd.
+  pre_render_enabled: false        # bool | default false | arm B master switch; unset = off (arm A)
+  pre_render_injection: system     # str | default system | carrier role: tool | system | user; unset = system
+  pre_render_ceiling_s: 45.0       # float | default 45.0 | seconds the turn may wait for a PRE render; unset = 45
+  pre_render_prompt_chars: 12000   # int | default 12000 | injected-body ceiling, head and tail; unset = 12000
   post_banner_cap_per_run: 3       # int | default 3 | max POST banners delivered per run; unset = 3
   banner_capture_fallback_wait: 45 # int | default 45 | seconds to wait for banner capture before falling back; unset = 45
   orientation_ask_cap: 4000        # int | default 4000 | char cap on the orientation ask frame; unset = 4000

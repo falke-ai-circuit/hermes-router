@@ -149,8 +149,18 @@ def test_nothing_removed_from_v1(monkeypatch):
         "strict_config",
         "detection.fallback_model",
     }
-    assert len(schema._V1_KEYS) == 127, (
-        "the pre-M23 inventory is 123, +4 M56 keys = 127")
+    # M58 arm B — four top-level keys, named here for the same reason: the pin
+    # catches REMOVALS, so growth states its own delta instead of hiding in a
+    # number that stayed level.
+    _M58_ADDED_V1 = {
+        "pre_render_enabled",
+        "pre_render_injection",
+        "pre_render_ceiling_s",
+        "pre_render_prompt_chars",
+    }
+    assert len(schema._V1_KEYS) == 131, (
+        "the pre-M23 inventory is 123, +4 M56 keys = 127, "
+        "+4 M58 arm B keys = 131")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing
@@ -159,6 +169,9 @@ def test_nothing_removed_from_v1(monkeypatch):
     assert _M56_ADDED_V1 <= _v1_paths, (
         "M56 keys missing from the v1 inventory: %s"
         % sorted(_M56_ADDED_V1 - _v1_paths))
+    assert _M58_ADDED_V1 <= _v1_paths, (
+        "M58 keys missing from the v1 inventory: %s"
+        % sorted(_M58_ADDED_V1 - _v1_paths))
 
 
 # --- 2. old names resolve via alias ---------------------------------------
