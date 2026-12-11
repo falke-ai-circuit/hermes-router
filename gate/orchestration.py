@@ -198,6 +198,34 @@ def _extract_text_from_message(msg: Dict[str, Any]) -> str:
     return _hub()._dispatcher_knobs._extract_text_from_message(msg)
 
 
+def _in_tool_loop(msgs: List[Any]) -> bool:
+    """True iff THIS request continues a tool loop.
+
+    Decided from the TAIL, never the whole history: a session that called a
+    tool on turn 1 carries that message forever, so a whole-list scan reports
+    "continuation" on every later turn and freezes the turn counter at 1
+    (M58-02: continuation_pass made unreachable, claim_slot spent once per
+    session, envelope turn-binding inert).
+
+    A request is inside a tool loop iff the last non-system message is a tool
+    result, or an assistant message that requested tools. That is the only
+    shape the host produces when it resumes a loop; a NEW user ask ends with
+    `role="user"` and is therefore a new turn, whatever the history carries.
+    """
+    for m in reversed(msgs or []):
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "")
+        if role == "system":
+            continue
+        if role == "tool":
+            return True
+        if role == "assistant" and m.get("tool_calls"):
+            return True
+        return False
+    return False
+
+
 def _replace_last_user_message(request: Dict[str, Any], new_text: str) -> Dict[str, Any]:
     return _hub()._dispatcher_knobs._replace_last_user_message(request, new_text)
 
@@ -619,9 +647,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # re-deriving an identity from the delivered text.
         # ------------------------------------------------------------------
         try:
-            _is_tool_loop = any(
-                isinstance(m, dict) and str(m.get("role") or "") == "tool"
-                for m in (request.get("messages") or []))
+            _is_tool_loop = _in_tool_loop(request.get("messages") or [])
         except Exception:  # noqa: BLE001 — fail-open to non-continuation
             _is_tool_loop = False
         _scope_id = ""
