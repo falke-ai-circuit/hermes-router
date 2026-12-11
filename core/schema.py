@@ -101,6 +101,13 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("routing_daily_cap_usd", float, 0.0, nullable=True),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
+    # M58 arm B (owner directive 2026-12-11): PRE render + POST assimilation.
+    # DARK BY DEFAULT — `false` is byte-identical to HEAD feb76dd, and every
+    # invalid or unreadable value resolves to that same default.
+    _k("pre_render_enabled", bool, False),
+    _k("pre_render_injection", str, "system"),
+    _k("pre_render_ceiling_s", float, 45.0),
+    _k("pre_render_prompt_chars", int, 12000),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),

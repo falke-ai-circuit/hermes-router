@@ -869,6 +869,40 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             _dgate.start(session_id, content, log=_hub()._log_route)
         except Exception:  # noqa: BLE001 — the gate must never cost a turn
             _hub().logger.debug("domain-gate wiring error", exc_info=True)
+
+        # ------------------------------------------------------------------
+        # M58 ARM B — PRE RENDER + HYGIENIC INJECTION (owner directive
+        # 2026-12-11). DARK BY DEFAULT: every call below returns immediately
+        # unless `pre_render_enabled` is explicitly true, so arm A's payload
+        # is byte-identical on an unarmed profile.
+        #
+        # Position is deliberate on both axes:
+        #   * AFTER `_dgate.start` — the deterministic cue layer writes its
+        #     verdict SYNCHRONOUSLY inside start() (M53-22), so a detected
+        #     domain is readable here without waiting for the aux worker;
+        #   * BEFORE the fence/dispatch passes — the block must be part of the
+        #     request the model is handed, and it is a REQUEST-only write: the
+        #     gateway persists what the model generated, never the request, so
+        #     an injected substrate block cannot reach delivered bytes.
+        #
+        # Continuation runs first: it carries the PREVIOUS turn's render
+        # forward once (a plugin cannot open a new turn — there is no
+        # turn-queue seam in the host or in these hooks), and it must not be
+        # starved by this turn's own fresh render.
+        # ------------------------------------------------------------------
+        try:
+            from .. import pre_render as _prer
+
+            if _prer.enabled():
+                _pr_log = _hub()._log_route
+                if _prer.continuation_pass(request, session_id, log=_pr_log):
+                    _hs_rule_injected = True
+                _prer.run_pre_render(session_id, content, log=_pr_log)
+                if _prer.inject_render(request, session_id, log=_pr_log):
+                    _hs_rule_injected = True
+        except Exception:  # noqa: BLE001 — arm B must never cost a turn
+            _hub().logger.debug("pre-render arm B error", exc_info=True)
+
         # v3.0.0 complexity lane dispatcher pass — now the gate's CLAIM
         # phase (Phase 1 route gate): declared on-demand inputs are
         # evaluated at the same position, with the legacy _dispatch_pass
@@ -1908,6 +1942,51 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 return _dint.failure_body(_div)
         except Exception:  # noqa: BLE001 — the backstop never breaks a turn
             _hub().logger.debug("delivery integrity audit error", exc_info=True)
+
+        # ------------------------------------------------------------------
+        # M58 ARM B — POST IS ASSIMILATION, NOT A SWAP (owner directive
+        # 2026-12-11).
+        #
+        # Position is the LATEST point where the body is already truthful and
+        # the EARLIEST point where this seam can still choose what ships:
+        # after the declaration strip, the phantom-write guard, the
+        # attestation parse, the ephemeral-seam refusal and the
+        # transcript==delivery backstop — so everything this block measures is
+        # the body the user would actually read.
+        #
+        # Arm B does NOT route and does NOT render: the turn's one render was
+        # spent at PRE (the shared turn-keyed slot). The route machinery below
+        # is arm A's, and reaching it here would buy a second render for a turn
+        # that already has its material. Returning `_decl_passthrough()` is the
+        # "main's body ships, tag-safe" contract; the ONE ship path is the
+        # documented fallback (main refused and used nothing), and it is logged
+        # as `pre_render_fallback_ship` before it returns.
+        #
+        # An ABSENT envelope — no detected domain, an abandoned render, a knob
+        # that is off — falls straight through to arm A, unchanged.
+        # ------------------------------------------------------------------
+        try:
+            from .. import pre_render as _prer_post
+
+            if _prer_post.enabled():
+                _pr_out = _prer_post.post_turn(
+                    session_id, response_text,
+                    ask=(_hub().state.get_last_seen(session_id) or ""),
+                    log=_hub()._log_route)
+                if str(_pr_out.get("action") or "") == "ship":
+                    _pr_ship = str(_pr_out.get("body") or "")
+                    if _pr_ship.strip():
+                        _hub()._log_route(
+                            "POST", event_detail="pre_render_fallback_ship",
+                            delivered=1, rendered_chars=len(_pr_ship),
+                            draft_chars=len(str(response_text or "")),
+                            session_id=session_id)
+                        return _pr_ship
+                if str(_pr_out.get("action") or "") in ("pass", "ship"):
+                    return _decl_passthrough()
+        except Exception:  # noqa: BLE001 — arm B must never cost a turn
+            _hub().logger.debug("pre-render arm B POST error", exc_info=True)
+
         # R20-D3 (rider 20): the host plugin runner kills this callback at
         # 30s ("timed out after 30s — skipping") and then SKIPS later
         # invocations ("skipped after previous timeout or while still

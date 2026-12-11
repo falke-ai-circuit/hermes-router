@@ -207,6 +207,19 @@ hermes_router:
   thread_digest_chars: 3000
   thread_digest_asks: 6
   flinch_reason_gate: true
+  # M58 arm B — PRE render + POST assimilation. DARK BY DEFAULT: false is
+  # byte-identical to HEAD feb76dd. On a DETECTED domain the uncensored lane
+  # renders at PRE (denial is NOT a precondition), POST measures acceptance and
+  # render usage instead of swapping, and the next turn carries the render
+  # again so main continues from it.
+  #   pre_render_enabled    false = arm A, unchanged
+  #   pre_render_injection  tool | system | user  (tool needs a pairing call)
+  #   pre_render_ceiling_s  past this the render is abandoned, main answers
+  #   pre_render_prompt_chars  injected-body ceiling, head and tail
+  pre_render_enabled: false
+  pre_render_injection: system
+  pre_render_ceiling_s: 45.0
+  pre_render_prompt_chars: 12000
   post_banner_cap_per_run: 3
   banner_capture_fallback_wait: 45
   pov_mode: auto

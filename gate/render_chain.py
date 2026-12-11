@@ -253,6 +253,36 @@ def may_chain(session_id: str, turn_id: Any = "") -> Tuple[bool, str]:
         return False, "error"
 
 
+def claim_slot(session_id: str, turn_id: Any = "",
+               owner: str = "pre_render") -> str:
+    """Claim this turn's ONE render slot for a non-chain producer.
+
+    M58: the budget key is the TURN, not the seam. PRE and POST must share one
+    slot, so a PRE render records itself HERE — through the same counter — and
+    POST's `may_chain` then reads `slot_taken` and cannot buy a second render
+    inside the same turn. No second counter exists.
+
+    Returns the owner token ("pre_render") when the slot was free and is now
+    held, "" when it was already spent (5xx retry, the chain, or an earlier PRE
+    render this turn) — a caller must not render on "".
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return ""
+        st = _state_for(sid)
+        tk = _turn_key(turn_id)
+        _begin_turn(st, tk)
+        if st["used"].get(tk):
+            return ""
+        st["used"][tk] = str(owner or "pre_render")
+        if tk not in st["attempts"]:
+            st["attempts"].append(tk)
+        return str(owner or "pre_render")
+    except Exception:  # noqa: BLE001 — an unreadable counter refuses the slot
+        return ""
+
+
 def note_attempt(session_id: str, turn_id: Any = "") -> None:
     """Record that the chain DID render once: spends the slot, counts the turn."""
     try:
