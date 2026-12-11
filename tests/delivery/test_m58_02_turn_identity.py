@@ -392,16 +392,24 @@ def _plain_request():
 def test_continuation_refuses_on_an_unknown_turn(armed, monkeypatch):
     """An UNKNOWABLE turn on either side must refuse, never fire.
 
-    Two rows, both asserted here because they fail at base for opposite
+    Two rows, both asserted here because they fail at base for different
     reasons:
 
-      * env=1 / cur=0 — the correction's row. It already returns False at base
-        by arithmetic accident (`1 >= 0` is True), so this half PROVES NOTHING
-        at base; it is pinned so the fix cannot regress it while making `0` an
-        explicit refusal.
-      * env=0 / cur=1 — the row that actually fires at base. `0 >= 1` is False,
-        so the guard passes and continuation injects on a turn whose identity
-        is unknown. THIS is the failure the live log recorded.
+      * env=1 / cur=0 — the row the correction names. It ALREADY returns False
+        at base (`1 >= 0` is True, so the guard refuses), which means this half
+        proves nothing at base; it is pinned so the fix cannot regress it while
+        `0` becomes an explicit refusal.
+      * env=0 / cur=1 — the unknown-turn row that DOES fire at base. `0 >= 1`
+        is False, so the guard passes and continuation injects on a turn whose
+        identity is unknown. This is the absorb I could reproduce.
+
+    What the arithmetic permits, stated so nobody reads more into it: the
+    guard fires only when `env_turn < cur_turn`. With the live log's stored
+    envelope at turn=1, firing requires a current turn of 2 or more — NOT 0.
+    So the correction's `env=1, cur=0` explanation cannot produce the observed
+    event; either the current turn was genuinely later (the intended path), or
+    the envelope was stamped 0 by an unknown turn. Which of the two the live
+    session hit is NOT decided here (see the report's "not proved").
     """
     sid_unknown_now = "sid-m5802b-unknown-current"
     pre_render.clear_state()
