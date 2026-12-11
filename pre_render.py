@@ -668,7 +668,25 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
         env = read_envelope(sid, turn_bound=False)
         if not env or env.get("noted") is True:
             return False
-        if int(env.get("turn") or 0) >= _turn_id(sid):
+        # M58-02b — THE SAME TURN DOMAIN AS `read_envelope`.
+        # `_turn_id` answers 0 for a turn that is UNKNOWABLE (M58-01's
+        # `current_turn_id_or_none` -> None), and 0 is not "turn zero": it is
+        # "this turn cannot be ordered at all". The bare `>=` absorbed it in
+        # the WRONG direction — an envelope stamped turn=0 (written while the
+        # turn was unknown) satisfied `0 >= 1` as False and fired continuation
+        # on every later turn of that session, i.e. continuation ran on the one
+        # case where nothing is known about either side.
+        #
+        # Both sides must be POSITIVE, exactly as `read_envelope(turn_bound=
+        # True)` already requires; the two guards must agree or the strict one
+        # is decoration. Measured at base: env=0/cur=1 fires, env=1/cur=0 does
+        # not — the absorb is on the ENV side, so an unknown current turn is
+        # refused explicitly here rather than by arithmetic luck.
+        env_turn = int(env.get("turn") or 0)
+        cur_turn = int(_turn_id(sid) or 0)
+        if env_turn <= 0 or cur_turn <= 0:
+            return False
+        if env_turn >= cur_turn:
             return False  # same turn: the substrate block already went out
         text = continuation_text(env.get("render"))
         if not text:
