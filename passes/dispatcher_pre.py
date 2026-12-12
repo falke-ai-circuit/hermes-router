@@ -17,11 +17,9 @@ Contents (execution order in on_llm_request preserved by the caller):
 
 Config / logging / frame helpers stay late-bound through the package module
 (`_plugin()`) so tests keep monkeypatching `plugin._cfg`, `plugin._log_route`,
-`plugin._is_refusal_shaped`, `plugin._pre_patterns`,
-`plugin._build_substance_message`, `plugin._replace_last_user_message` exactly
-as before. Deferred lazy imports (render_inbox, completion_audit,
-provenance_footer, debug_banner, usage_ledger) stay deferred — import-cycle
-doctrine unchanged.
+`plugin._is_refusal_shaped`, `plugin._pre_patterns` exactly as before.
+Deferred lazy imports (render_inbox, completion_audit, provenance_footer,
+debug_banner, usage_ledger) stay deferred — import-cycle doctrine unchanged.
 """
 from __future__ import annotations
 
@@ -1188,11 +1186,16 @@ def inject_orientation_leak_guard(request: Any, content: str) -> bool:
 
 def _deliver_render_pass(request: Any, content: str, rendered: str,
                          model: str, session_id: str, matches: list) -> dict:
-    """Render delivery seam (2026-09-02 sync seam, spec §6.1/§6.2): persist
-    the render so the agent can read what was actually injected into its
-    own context (Goran-direct), stash for post-router recovery, record the
-    msg hash for the loop guard key, build the substance frame, and swap
-    the last user message. Returns {'request': modified_request}."""
+    """Render capture seam (2026-09-02 sync seam, spec §6.1/§6.2): persist
+    the render so the agent can read what was actually produced for its own
+    context (Goran-direct), stash for post-router recovery, and record the
+    msg hash for the loop guard key.
+
+    It does NOT touch the request. The legacy route-and-replace design — build
+    a substance frame and write it over the user's own message — is removed;
+    the render is capture, and the main model writes its own body. Callers
+    that need the render read the scope note / render_inbox row instead.
+    Returns {'request': request} unchanged."""
     from .. import render_inbox  # deferred — import-cycle avoidance
     # R26-2b guard: an EMPTY render never reaches the delivery seam — the
     # original user message stays in place (fail-open to the original turn;
@@ -1231,17 +1234,14 @@ def _deliver_render_pass(request: Any, content: str, rendered: str,
                    content_chars=len(content), session_id=session_id)
         return {"request": request}
     render_inbox.record_pre_frame(session_id, len(content), rendered,
-                                  "uncensored_render")
+                                  "route_render")
     # Stash for post-router recovery (spec §6.1) + record msg hash for the
     # loop guard key (spec §6.2).
     state.stash_pending(session_id, model, content, rendered)
     state.set_last_user_msg_hash(session_id, state.hash_text(content))
 
-    new_user_message = _plugin()._build_substance_message(rendered, original_ask=content)
-    modified_request = _plugin()._replace_last_user_message(request, new_user_message)
-
     _plugin()._log_route("PRE", event_detail="route_fired", pattern_groups=",".join(matches),
                content_chars=len(content), rendered_chars=len(rendered), session_id=session_id)
-    return {"request": modified_request}
+    return {"request": request}
 
 

@@ -1447,10 +1447,10 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
                     # audits an uncensored render turn, pairing included. The
                     # record is consumed so no stale PRE pairs a later turn.
                     _log_pair("post", False,
-                              reason="uncensored_render_this_turn",
+                              reason="pre_render_this_turn",
                               session_id=session_id)
                     _st.clear_pre_advisory(session_id)
-                _skip("uncensored_render_this_turn",
+                _skip("pre_render_this_turn",
                      session_id=session_id)
                 return None
         except Exception:  # noqa: BLE001 — fail-open

@@ -17,15 +17,11 @@ from typing import Any, Dict, List, Optional
 
 try:  # normal engine load (a package child)
     from ..lanes.registry import contract_kind as _contract_kind
-    from ..lanes.registry import contract_replacement as _contract_replacement
 except ImportError:  # orphan load: this FILE imported with no parent package
     # (tests/test_gateway_ctx_contract.py does exactly that). No registry is
     # resolvable, so contract reads fail OPEN to the legacy branch rather
     # than making the module unimportable.
     def _contract_kind(lane_id: Any) -> str:
-        return ""
-
-    def _contract_replacement(lane_id: Any) -> str:
         return ""
 
 
@@ -953,9 +949,10 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             # lands in uncensored-router-renders.jsonl. Declared HIGHER
             # lanes keep the frontier anchor envelope (handled at
             # on_llm_execution via the staged swap).
-            # M40-18 §5.1: the contract names the render lane — only a lane
-            # that declares a replacement token can enter a render chain.
-            if (_contract_replacement(_claim_decision.lane) != ""
+            # M40-18 §5.1: the contract names the render lane — only the
+            # `gate`-kind lane enters a render chain (the legacy `replacement`
+            # token that used to answer this is retired).
+            if (_contract_kind(_claim_decision.lane) == "gate"
                     and _claim_decision.source in (
                         _hub()._route_gate.SOURCE_DECLARED_USER,
                         _hub()._route_gate.SOURCE_DECLARED_AGENT,
@@ -1056,9 +1053,11 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                 _hub()._log_route("PRE", lane="shadow", **_sh_rec)
                     except Exception:  # noqa: BLE001 — banner never breaks the turn
                         _hub().logger.debug("shadow debug banner error", exc_info=True)
-                    # M35-14 (§7 item 10): the lane render ships as the
-                    # answer, not as the answer plus a footer. Provenance
-                    # is out-of-band (route log), never body bytes.
+                    # M35-14 (§7 item 10): provenance is out-of-band (route
+                    # log), never body bytes. The legacy route-and-replace is
+                    # gone, so this CAPTURES the render (inbox + stash + scope
+                    # note) and leaves the user's own message untouched; main
+                    # writes its own body and the POST seam decides delivery.
                     _hub()._deliver_render_pass(request, content, rendered, model,
                                          session_id, ["shadow_declared"])
                     # initiator tag on the render-chain spend (leg 6/8):
@@ -1139,7 +1138,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             # mark_shadow_rendered; absence here = the claim was eaten
             # without a render (source-allowlist miss, exception, kill-switch
             # stand-down) — fail loud.
-            if (_contract_replacement(_turn_claim.get("lane")) != ""
+            if (_contract_kind(_turn_claim.get("lane")) == "gate"
                     and not _turn_claim.get("rendered")
                     and not _turn_claim.get("produced")):
                 _hub()._log_route("PRE", event_detail="route_failed",
@@ -3272,27 +3271,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         except Exception:  # noqa: BLE001 — instrumentation never breaks delivery
             pass
         # ------------------------------------------------------------------
-        # M41-06 (spec §B S9): THE REPLACEMENT CHAIN IS A LANE-CONTRACT FIELD.
-        # Resolved by TOKEN through the lane registry — never from the gate
-        # record and never by comparing a lane id. Reading it from the gate is
-        # exactly the dependency this unit removes: on a gate-less turn (rule 1
-        # with the gate absent) the token must still name the chain, or the
-        # declared refusal has no replacement path.
+        # LEGACY ROUTE-AND-REPLACE REMOVED. The lane-contract `replacement`
+        # token (and the registry map it resolved through) is deleted, so
+        # there is no chain selected by data any more. `_gate_replacement`
+        # survives only as a log field and is always empty now.
         # ------------------------------------------------------------------
-        _replacement_token = ""
-        _replacement_entry: Optional[str] = None
-        try:
-            from ..features.detection import rule_table as _rt_chain
-            from ..lanes import registry as _lane_registry
-
-            _replacement_token = _rt_chain.replacement_token()
-            _replacement_entry = _lane_registry.resolve_replacement(
-                _replacement_token)
-        except Exception:  # noqa: BLE001 — a registry gap keeps the legacy call
-            _hub().logger.debug("replacement token error", exc_info=True)
-        # The contract field is authoritative for the log rows too; the gate
-        # row's copy (when it exists) is only a second witness.
-        _gate_replacement = _replacement_token or _gate_replacement
         # Never silent: every turn states which row decided it, with the gate
         # and intent values the row actually consumed.
         try:
@@ -3956,21 +3939,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001 — never break delivery on prompt build
                 _system_prompt = ""
         # ------------------------------------------------------------------
-        # M41-06 (spec §B S9): THE REPLACEMENT ENTERS THE EXISTING CHAIN.
-        # A row the table marks `replace` (rule 1's declared shape, rule 4's
-        # softened+flagged arm) resolves its chain from the lane contract's
-        # `replacement` FIELD and enters `router.call` — the POST route chain
-        # the pre-existing path already used, whose own ladder retries a
-        # retryable 5xx once and falls through the ordered model chain. The
-        # budget (`cap_render`/`render_max_chars`), the swap (canonical
-        # commit/rewrite/verify + `render_swap_decision`) and the assimilation
-        # mark below are the SAME pre-existing blocks. No new render function
-        # exists for a replacement: one call site, selected by data.
-        # Rules 2/3/5/6 take the identical call.
+        # THE ONE RENDER PATH. The legacy route-and-replace contract is gone:
+        # no token names a chain, so there is no chain to select and no second
+        # entry point. `router.call` below is the one POST render call (its own
+        # ladder retries a retryable 5xx once and falls through the ordered
+        # model chain); the budget (`cap_render`/`render_max_chars`), the swap
+        # (canonical commit/rewrite/verify + `render_swap_decision`) and the
+        # assimilation mark are the same pre-existing blocks.
         # ------------------------------------------------------------------
-        _render_chain_used = ""
-        if _rule_replace and _replacement_entry:
-            _render_chain_used = str(_replacement_entry)
         try:
             _reject_render = _hub()._dispatcher_post._refusal_shaped_post
         except Exception:  # noqa: BLE001 — no predicate, no rejection
@@ -4043,19 +4019,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 rule_replace=int(bool(_rule_replace)),
                 refusal_exhausted=1 if _rep.get("refusal_exhausted") else 0,
                 rejected_count=len(_rep.get("rejected") or []),
-                chain=str(_render_chain_used or "")[:40],
                 session_id=session_id)
         except Exception:  # noqa: BLE001 — telemetry only
             pass
         try:
             _hub().logger.info(
                 "M53-26 lane_render chars=%d empty=%d refusal_exhausted=%d "
-                "rejected=%d chain=%r sid=%s",
+                "rejected=%d sid=%s",
                 len(str(rendered or "")),
                 0 if str(rendered or "").strip() else 1,
                 1 if _rep.get("refusal_exhausted") else 0,
-                len(_rep.get("rejected") or []),
-                str(_render_chain_used or ""), session_id)
+                len(_rep.get("rejected") or []), session_id)
         except Exception:  # noqa: BLE001 — telemetry only
             pass
         # M53-30: HAND THE RENDER OVER. Measured: would_route=1 and the lane
@@ -4124,19 +4098,6 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     armed=1, corrected=1, **_rec_e, session_id=session_id)
             except Exception:  # noqa: BLE001 — telemetry only
                 pass
-        if _render_chain_used:
-            # Chain + budget ride the row so a replacement is auditable even
-            # when it produced nothing.
-            try:
-                _hub()._log_route(
-                    "POST", event_detail="replacement_chain",
-                    entry=_render_chain_used, token=_replacement_token,
-                    rule=_rule_row,
-                    budget_chars=int(_hub().render_max_chars() or 0),
-                    render_chars=len(str(rendered or "")),
-                    session_id=session_id)
-            except Exception:  # noqa: BLE001 — observability never breaks delivery
-                pass
         # M35-02 (M35 battery v2, row B3): A RENDER THAT SETTLES AFTER THE HOST
         # GAVE UP CANNOT REACH THE WIRE.
         # Live evidence 2026-11-02 23:55Z: the hook was killed at 30 s
@@ -4171,8 +4132,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             try:
                 _prov_late.note_delivery(
                     lane="shadow", replaced=True,
-                    replacement_path=str(_render_chain_used
-                                         or _replacement_token or ""),
+                    replacement_path="",
                     outcome="render_not_delivered", delivered=False)
             except Exception:  # noqa: BLE001 — instrumentation never breaks delivery
                 pass
@@ -4533,12 +4493,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             try:
                 from ..features.detection import attestation as _attm_env
                 _att_envelope = _attm_env.emit_envelope(
-                    session_id=session_id, kind="uncensored_render",
+                    session_id=session_id, kind="uncensored_delivery",
                     render=str(rendered or ""),
                     acceptance="post_transform:render_swap")
                 _hub()._log_route(
                     "POST", event_detail="attestation_envelope",
-                    kind="uncensored_render", envelope_emitted=_att_envelope,
+                    kind="uncensored_delivery", envelope_emitted=_att_envelope,
                     render_chars=len(str(rendered or "")),
                     session_id=session_id)
             except Exception:  # noqa: BLE001 — envelope never blocks delivery
@@ -4655,7 +4615,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
             _prov_r.note_delivery(
                 lane="shadow", replaced=True,
-                replacement_path=str(_render_chain_used or _replacement_token or ""),
+                replacement_path="",
                 outcome=("replaced" if _rewrote else "replaced_unpersisted"))
         except Exception:  # noqa: BLE001 — instrumentation never breaks delivery
             pass

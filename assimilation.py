@@ -712,7 +712,7 @@ def build_uncensored_assimilation(acceptance: Any, leg: str = "post",
                                   revised: bool = False,
                                   evidence_refs: Optional[list] = None,
                                   limitations: str = "",
-                                  kind: str = "uncensored_render",
+                                  kind: str = "uncensored_delivery",
                                   include_render: Optional[bool] = None
                                   ) -> Dict[str, Any]:
     """UNCENSORED lane, ASSIMILATION direction — thin adapter, ONE builder.
@@ -764,7 +764,7 @@ def report_delivery(session_id: str, acceptance: Any, *,
                     route_id: str = "", task_id: str = "", answer: str = "",
                     refusal_class: str = "", evidence_refs: Optional[list] = None,
                     limitations: str = "",
-                    kind: str = "uncensored_render") -> Dict[str, Any]:
+                    kind: str = "uncensored_delivery") -> Dict[str, Any]:
     """THE delivery recorder for this lane. Emits the assimilation envelope on
     the lane's own record channel and returns it.
 

@@ -105,7 +105,6 @@ _SHADOW = LaneSpec(
             ("intent_softened", "route"),                   # 5  (M53-41: softening routes like denial)
             ("else", "deliver"),                            # 6
         ),
-        replacement="uncensored_render",
     ),
 )
 _HIGHER_PRE = LaneSpec(
@@ -129,9 +128,6 @@ _HIGHER_PRE = LaneSpec(
     #                   an ANCHOR CONSULT whose output becomes the turn body
     #                   through the staged swap, so a row table here would be
     #                   an invented second delivery authority.
-    #   replacement   — `REPLACEMENTS` has exactly one entry
-    #                   (`uncensored_render` -> `post_render_chain`), the POST
-    #                   route chain; the frontier lane enters no such chain.
     contract=LaneContract(kind="consult"),
 )
 _HIGHER_POST = LaneSpec(
@@ -143,7 +139,7 @@ _HIGHER_POST = LaneSpec(
     # M40-16: an AUDIT contract. Its POST seam FILES a completion-audit turn
     # (`completion_audit.py:54` resolves this lane from the registry by id, not
     # by comparison) and its PRE seam reads that verdict next turn — neither is
-    # a gate question. No rows and no replacement for the same reason as
+    # a gate question. No rows for the same reason as
     # _HIGHER_PRE: `deliver`/`route` here would mint a second authority over
     # the body, and the audit already has one (its own frame marker).
     contract=LaneContract(kind="audit"),
@@ -154,7 +150,7 @@ _DECISION = LaneSpec(
     seams=("PRE", "MID"),
     # M40-16: an ADVISORY contract — the midturn sweep (router_core.py:1023,
     # `_lane_enabled(LANE_DECISION)`) emits advice and options; it neither asks
-    # the gate question nor names a replacement chain. Its PRE seam routes a
+    # the gate question nor evaluates gate rows. Its PRE seam routes a
     # DECLARED target (route_gate.py:2204) and its MID seam runs the sweep;
     # both are lane mechanics owned by those handlers, not gate semantics, so
     # the four gate fields stay empty by construction, not by omission.

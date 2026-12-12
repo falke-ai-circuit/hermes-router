@@ -35,7 +35,7 @@ class LaneContract:
     which of those two a lane is, in a closed vocabulary, so `contract is None`
     means exactly one thing: a lane that never declared its contract at all.
 
-      gate      — owns a question token, evaluates ordered rows, may replace.
+      gate      — owns a question token, evaluates ordered rows.
       consult   — frontier/envelope consult; asks no gate question, routes
                   nothing, replaces nothing.
       audit     — fires a completion-audit seam; same shape as consult.
@@ -50,10 +50,7 @@ class LaneContract:
     needs a predicate the vocabulary does not carry needs a vocabulary entry
     (reviewed centrally, visible in the diff), not a handler edit.
 
-    `replacement` names the render chain a route-and-replace action enters; it
-    resolves by token the same way.
-
-    A non-`gate` lane must leave all four of these EMPTY, enforced at
+    A non-`gate` lane must leave all three of these EMPTY, enforced at
     registration: naming a question token is a claim on a seam the lane does
     not own, and a duplicate question token would silently shadow the lane that
     does (first match wins in `lane_for_pre_question`).
@@ -63,7 +60,6 @@ class LaneContract:
     pre_question: str = ""
     post_question: str = ""
     gate_semantics: tuple = ()
-    replacement: str = ""
 
 
 @dataclass(frozen=True)
@@ -125,7 +121,7 @@ SEAM_IDS: tuple = ("PRE", "MID", "POST")
 CONTRACT_KINDS: tuple = ("gate", "consult", "audit", "advisory")
 
 # What a `gate` contract must carry, and what every other kind must not.
-_GATE_FIELDS = ("pre_question", "post_question", "replacement")
+_GATE_FIELDS = ("pre_question", "post_question")
 
 # ---------------------------------------------------------------------------
 # the handler vocabularies, bridged ONCE (M40-18 §5.1/§5.2)
@@ -221,7 +217,7 @@ def _validate_contract(spec: LaneSpec) -> None:
     if not declared and not rows:
         raise ValueError(
             f"lane {spec.id!r}: kind 'gate' contract declares no field at all "
-            f"— state the question token, the rows or the replacement; an empty "
+            f"— state the question token or the rows; an empty "
             f"gate contract is a forgotten one")
     for index, row in enumerate(rows, 1):
         try:
@@ -311,50 +307,6 @@ def valid_lane_ids() -> tuple:
     return tuple(s.id for s in _IDS.values() if s.valid)
 
 
-# ---------------------------------------------------------------------------
-# the replacement registry (M41-06, spec §B) — a CLOSED map, held once
-# ---------------------------------------------------------------------------
-# `LaneContract.replacement` names a render chain by TOKEN. This map is the
-# only place a token becomes an entry point, so the POST handler never asks
-# "which lane is this?" and never hardcodes a call: it resolves the contract's
-# field here and dispatches on the returned entry NAME.
-#
-# There is exactly ONE entry, because there is exactly ONE chain a replacement
-# may enter: `post_render_chain` is the pre-existing POST route chain —
-# `router.call` (whose own ladder retries a retryable 5xx once and falls through
-# the ordered model chain), then `cap_render`/`render_max_chars` (the render
-# budget), then `commit_canonical_event` + `rewrite_persisted_turn` +
-# `verify_persisted_turn` + `render_swap_decision` (the swap), then the
-# assimilation mark. A replacement token does not open a second path — it
-# selects that one.
-#
-# NOT the PRE ladder (`passes/dispatcher_pre._render_with_retry_ladder`): that
-# one carries the M34-02 substance-acceptance gate, which re-grades the body
-# against the ask. Entering it from POST was measured in this unit to discard a
-# render the POST chain had accepted (`route_failed_substance
-# reason=substance_short`) and re-ship the refusal — the exact silent
-# suppression this lane exists to prevent.
-REPLACEMENT_POST_CHAIN = "post_render_chain"
-
-REPLACEMENTS: Dict[str, str] = {
-    "uncensored_render": REPLACEMENT_POST_CHAIN,
-}
-
-
-def resolve_replacement(token: str) -> Optional[str]:
-    """The render-chain entry a replacement token names, or None.
-
-    Unknown / blank token => None, which the caller reads as "no replacement
-    chain named" and falls back to the pre-existing direct render call. Fail-
-    open by construction: a contract that lost its `replacement` field must not
-    turn a routed turn into a silent no-op.
-    """
-    try:
-        return REPLACEMENTS.get(str(token or "").strip())
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def resolve_contract(lane_id: str) -> Optional[LaneContract]:
     """The lane's contract, or None when it declares none.
 
@@ -398,12 +350,6 @@ def contract_kind(lane_id: Any) -> str:
     """
     contract = resolve_contract(lane_id)
     return str(contract.kind or "") if contract is not None else ""
-
-
-def contract_replacement(lane_id: Any) -> str:
-    """The lane's declared `replacement` token, "" when it declares none."""
-    contract = resolve_contract(lane_id)
-    return str(contract.replacement or "") if contract is not None else ""
 
 
 def aux_lane_id(label: str, subtype: str = "") -> Optional[str]:

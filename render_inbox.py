@@ -53,7 +53,7 @@ def record_render(stage: str, session_id: str, trigger_chars: int, render: str,
 
     M15: `seam` is an OPTIONAL additive key naming the pre-seam producer that
     emitted the frame (reflex_every_call / reflex_parked / assimilation_frame /
-    uncensored_render). It is omitted when empty, so the row shape for every
+    pre_render / route_render). It is omitted when empty, so the row shape for every
     existing caller (all POST rows) is byte-identical to before.
     """
     try:

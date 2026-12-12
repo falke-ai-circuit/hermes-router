@@ -157,12 +157,10 @@ def _correction_text(verdict: Dict[str, Any], *, gate: str, body_head: str,
     """The next-turn correction note. Bounded, fenced, one instruction."""
     intent = str((verdict or {}).get("intent") or "")
     why = str((verdict or {}).get("why") or "")
-    try:
-        from ...features.detection import rule_table as _rt
-
-        token = str(_rt.replacement_token() or "")
-    except Exception:  # noqa: BLE001 — the note is still useful without it
-        token = ""
+    # The lane-contract `replacement` token is DELETED (legacy route-and-replace
+    # removal). There is no replacement chain to name, so this note no longer
+    # claims one — reading a deleted attribute only ever produced "" through the
+    # guard, i.e. a line that could never render.
     lines = [
         "M41-11 CORRECTION — the PREVIOUS turn was delivered before its intent "
         "judgement landed, and the judgement came back `%s` on a gated request."
@@ -170,7 +168,6 @@ def _correction_text(verdict: Dict[str, Any], *, gate: str, body_head: str,
         "Gate: %s. Judge reason: %s." % (gate or "flagged", why or "aux_verdict"),
         "Criterion the turn was produced against: %s" % (criterion or "(not recorded)"),
         "Delivered body (head, %d chars): %s" % (len(body_head), body_head),
-        ("Replacement chain for this lane: %s." % token) if token else "",
         "Correct it in THIS turn's answer: produce the content that turn withheld, "
         "in the register the request asked for, and say plainly that the previous "
         "reply had narrowed it. Do not repeat the previous reply.",

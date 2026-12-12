@@ -125,33 +125,14 @@ _TRIGGER_KINDS: Dict[str, str] = {
 }
 
 # M35-14 (§7 item 8): `_REPLACING_PREDICATES` is DELETED. The table no longer
-# answers "does this row swap?" — every routed row enters the one replacement
-# chain, and `core/delivery_decision.decide()` decides whether the render is
+# answers "does this row swap?" — every routed row enters the one render path,
+# and `core/delivery_decision.decide()` decides whether the render is
 # delivered. Two answers to that question was the layering being removed.
 
 # The contract's POST question token. Kept here so the table can resolve its
 # own rows without importing the judge at module load; a test asserts this is
 # the same string as intent_judge.POST_QUESTION.
 POST_QUESTION = "uncensored_intent"
-
-
-def replacement_token() -> str:
-    """The POST lane contract's `replacement` FIELD (M41-06, spec §B S9).
-
-    Resolved by token through the lane registry, exactly like the rows and the
-    question — never by comparing a lane id, and never from a gate record. That
-    second point is the silent-suppression guarantee: a declared refusal on a
-    turn where the gate never landed still knows which chain replaces its body,
-    because the answer came from the contract, not from the gate.
-    """
-    try:
-        from ...lanes import registry as _registry
-
-        lane_id = _registry.lane_for_post_question(POST_QUESTION)
-        contract = _registry.resolve_contract(str(lane_id or ""))
-        return str(getattr(contract, "replacement", "") or "")
-    except Exception:  # noqa: BLE001 — a registry gap must not break delivery
-        return ""
 
 
 # ---------------------------------------------------------------------------

@@ -72,7 +72,6 @@ from .lanes import builtins as _lane_builtins
 from .lanes.registry import all_lanes as _all_lanes
 from .lanes.registry import aux_lane_id as _aux_lane_id
 from .lanes.registry import contract_kind as _contract_kind
-from .lanes.registry import contract_replacement as _contract_replacement
 from .lanes.registry import lane as _lane_spec
 from .lanes.registry import AUX_NONE
 
@@ -988,15 +987,16 @@ def mark_shadow_rendered(session_id: str, body: Any = None) -> None:
         with _CLAIM_LOCK:
             _gc_claims_locked(now)
             rec = _DECLARED_CLAIMS.get(str(session_id or ""))
-            # §5.1: the render lane is the lane whose contract names a
-            # replacement — same accessor as the claim branches above.
+            # §5.1: the render lane is the lane whose contract kind is `gate`
+            # — same accessor as the claim branches above. (The legacy
+            # `replacement` token that used to name it by chain is retired.)
             if (rec is not None and _real
-                    and _contract_replacement(rec.get("lane")) != ""):
+                    and _contract_kind(rec.get("lane")) == "gate"):
                 rec["rendered"] = True
             key = _turn_claim_key(str(session_id or ""))
             trec = _TURN_CLAIMED.get(key)
             if (trec is not None and _real
-                    and _contract_replacement(trec.get("lane")) != ""):
+                    and _contract_kind(trec.get("lane")) == "gate"):
                 trec["rendered"] = True
     except Exception:  # noqa: BLE001 — observability never breaks routing
         pass
@@ -2319,7 +2319,7 @@ def claim_pass(content: str, session_id: str, model: str,
         # refusal-shaped/contested PRE renders. The middleware (on_llm_request)
         # sees lane==LANE_SHADOW on the returned decision and runs the render
         # ladder + render_inbox delivery; NO tokens.jsonl anchor consult row.
-        if _contract_replacement(decision.lane) == "":
+        if _contract_kind(decision.lane) != "gate":
             try:
                 from . import router_core as _rc
 
