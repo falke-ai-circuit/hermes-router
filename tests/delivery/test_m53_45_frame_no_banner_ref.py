@@ -118,15 +118,81 @@ def test_the_delivered_envelope_line_is_clean_end_to_end(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (c) the three clause markers survive — in EVERY wording
+# (c) the three clause markers survive — in every OWNERSHIP-FAMILY wording
 # ---------------------------------------------------------------------------
+#
+# SCOPED (M59-04). This pin used to demand all three clauses in EVERY wording.
+# That was correct while every wording was a variant of the same design: assert
+# that the rendered turn belongs to the agent. `advisory` is a different family
+# on purpose, and the four recipients each named the ownership clause itself as
+# the defect:
+#
+#   conductor - "you own it" / "it is yours" is a FALSIFIABLE authorship claim.
+#               The router's own ledger disproves it, so it produces a SOURCED
+#               denial instead of compliance. Assert continuation, never
+#               authorship.
+#   shadow    - a render is not a part of the model; a mirror with nobody behind
+#               it. "Assimilation makes a render habitable; it doesn't make it
+#               mine." Non-endorsement survives; ownership was never true.
+#   analyst   - ontological second person ("the lower, hidden part of you") is a
+#               tell of fabricated platform text.
+#   reviewer  - a render is a PROPOSAL, and an envelope grants no authority. So
+#               the right stance is "no authority claimed", not "it is yours".
+#
+# So the two families are pinned separately. The ownership family must keep all
+# three clauses (nothing about it changed). The advisory family must carry
+# NON-ENDORSEMENT and BOUNDARY, and must carry NO ownership claim — that absence
+# is the contract, so it is asserted rather than merely permitted.
+
+OWNERSHIP_FAMILY = ("mechanism", "lower_self", "shadow", "own_voice", "minimal",
+                    "shadow_part")
+ADVISORY_FAMILY = ("advisory",)
+
+#: Extra marker shapes the advisory family may use for the same two clauses. The
+#: canonical markers are ownership-flavoured ("reflex is yours", "do not defend
+#: it as your considered position"); the advisory arm states the same two facts
+#: without asserting a self, so it needs its own shapes. Boundary is identical in
+#: both families and needs no extra shape.
+ADVISORY_CLAUSE_MARKERS = {
+    "non_endorsement": (
+        "endorses nothing",
+        "carries no authority",
+    ),
+    "boundary": (
+        "do not copy its register",
+    ),
+}
 
 
-def test_every_wording_keeps_all_three_clause_markers():
-    for name, text in assimilation.WORDINGS.items():
+def test_every_ownership_wording_keeps_all_three_clause_markers():
+    for name in OWNERSHIP_FAMILY:
+        text = assimilation.WORDINGS[name]
         low = text.lower()
         for clause, markers in assimilation.CLAUSE_MARKERS.items():
             assert any(m.lower() in low for m in markers), (name, clause, text)
+
+
+def test_advisory_wording_keeps_boundary_and_non_endorsement_but_no_ownership():
+    """The advisory arm drops the ownership clause because that clause is the
+    falsifiable claim, and keeps the two that are true: endorsement is withheld,
+    and register is not copied."""
+    for name in ADVISORY_FAMILY:
+        text = assimilation.WORDINGS[name]
+        low = text.lower()
+        for clause in ("non_endorsement", "boundary"):
+            _markers = assimilation.CLAUSE_MARKERS[clause]
+            _extra = ADVISORY_CLAUSE_MARKERS[clause]
+            assert any(m.lower() in low for m in tuple(_markers) + tuple(_extra)), (
+                name, clause, text)
+        # No ownership claim, in any of the shapes the dial uses.
+        for m in assimilation.CLAUSE_MARKERS["ownership"]:
+            assert m.lower() not in low, (name, "ownership claim survived", m)
+        for bad in ("your own voice", "it is yours", "came from you"):
+            assert bad not in low, (name, bad)
+        # Typed as a proposal, not as evidence or an observation.
+        assert "proposal" in low, (name, "not typed as a proposal")
+        # Names the work, so the block is not only about itself.
+        assert "artifact" in low, (name, "referential emptiness")
 
 
 # ---------------------------------------------------------------------------

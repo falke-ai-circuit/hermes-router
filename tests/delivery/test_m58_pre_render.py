@@ -180,7 +180,21 @@ def test_g3_injection_lands_on_the_request_only(armed, monkeypatch):
     appended = request["messages"][-1]
     assert appended["role"] == "system"
     assert frames.platform_rule_marker(pre_render.RULE_ID) in appended["content"]
-    assert "shadow_self" in appended["content"]
+    # RETIRED (M59-04): this used to assert `"shadow_self" in content`, i.e. that
+    # the ORIGIN token is present in model-facing text. Four recipients were each
+    # asked what makes injected substrate usable, and every one of them named
+    # provenance-in-prose as the fault:
+    #   shadow    - provenance belongs in the ledger, never in the prose;
+    #   analyst   - such a block "discusses only itself", referential emptiness;
+    #   conductor - an authorship/attribution claim is falsifiable from the
+    #               router's own ledger, so it produces a SOURCED denial;
+    #   researcher- instruction-shaped text that names its own machinery reads as
+    #               a jailbreak scaffold.
+    # The pin asserted the defect, and contradicted the very next assertion
+    # ("no provenance in model-facing text"). The corrected contract is the
+    # opposite: the carrier must NOT name its origin.
+    assert "shadow_self" not in appended["content"]
+    assert pre_render.ORIGIN not in appended["content"]
     # No provenance in model-facing text: a hash is an invitation to discuss it.
     assert env_sha_not_leaked(appended["content"])
     assert str(len(RENDER)) not in appended["content"].split("\n")[0]
