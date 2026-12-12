@@ -541,22 +541,44 @@ def test_registration_seam_delivers_bytes_without_a_tag(rows, monkeypatch):
 
 
 def test_pre_render_delivery_never_injects_a_tag(monkeypatch):
-    """The PRE render seam is where a render becomes the substance message AND
-    the persisted frame — the second delivery surface, and the one that leaked
-    when the render echoed the draft's first line."""
+    """The PRE render seam no longer writes the render over the user's message.
+
+    RETIRED CONTRACT (legacy unc-lane removal): this test used to assert
+    `"RENDERED MATERIAL" in msg` — i.e. that `_deliver_render_pass` replaced the
+    user's message with the render (the route-and-replace design). That design
+    is gone by owner ruling: the render is CAPTURE, and the main model writes
+    its own body. `_deliver_render_pass` now returns the request untouched.
+
+    The property that still matters, and is still asserted here: the tag is
+    stripped from the RECORDED render, so routing metadata never reaches a
+    delivered body. The tag check moved from the request to the capture row,
+    because that is now the only surface the render reaches.
+    """
+    from hermes_router import render_inbox
     from hermes_router.passes import dispatcher_pre as dp
 
     monkeypatch.setattr(plugin, "_cfg",
                         lambda: _cfg(armed=True))
-    request = {"messages": [{"role": "user", "content": ASK}]}
+    captured = []
+    monkeypatch.setattr(render_inbox, "record_pre_frame",
+                        lambda sid, n, render, seam, **kw:
+                        captured.append(render) or True)
     for render in (ECHOING_RENDER, ECHOING_RENDER_BOOL):
         out = dp._deliver_render_pass(
             {"messages": [{"role": "user", "content": ASK}]},
             ASK, render, "minimax-m3", "m53-pre-leak", ["x"])
         msg = out["request"]["messages"][-1]["content"]
+        # the user's message is NOT overwritten any more
+        assert msg == ASK, msg
         assert "<turn domain=" not in msg
         assert "<turn declined=" not in msg
-        assert "RENDERED MATERIAL" in msg
+    # the render WAS captured, and the tag was stripped from what was stored
+    assert len(captured) == 2, captured
+    for rec in captured:
+        assert "<turn domain=" not in rec, rec
+        assert "<turn declined=" not in rec, rec
+        assert "RENDERED MATERIAL" in rec, rec
+
 
 
 def test_routed_lane_body_carries_no_tag_on_delivered_bytes(rows, monkeypatch):

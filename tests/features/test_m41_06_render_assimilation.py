@@ -257,19 +257,20 @@ def test_b1_rule4_replaces_through_budget_ladder_and_swap(monkeypatch):
                                         session_id=sid, model="m1")
 
     decision = _row(sink, "rule_table_decision")
-    chain = _row(sink, "replacement_chain")
+    # RETIRED (legacy unc-lane removal): the `replacement_chain` row is gone
+    # with the token/entry concept — one render path, nothing named on a row.
+    # The ladder and budget are still exercised; they are read from the spies
+    # and from `render_max_chars()` rather than from a deleted log row.
     swap = _row(sink, "render_swap_decision")
     assert decision is not None and (decision["rule"], decision["action"]) == (
         4, "route"), decision
-    # chain ladder — the pre-existing one, named on the row, exercised
-    assert chain is not None, sink
-    assert chain["entry"] == "post_render_chain", chain
-    assert chain["token"] == "uncensored_render", chain
+    # chain ladder — the pre-existing one, exercised through the real router
     assert chain_calls == ["primary", "fallback"], chain_calls
     # budget — the pre-existing cap was APPLIED with the configured ceiling
-    assert ("budget", chain["budget_chars"]) in budget_calls, budget_calls
-    assert ("budget_max", chain["budget_chars"]) in budget_calls, budget_calls
-    assert plugin.render_max_chars() == chain["budget_chars"]
+    _budget = plugin.render_max_chars()
+    assert ("budget", _budget) in budget_calls, budget_calls
+    assert ("budget_max", _budget) in budget_calls, budget_calls
+
     # swap — the pre-existing canonical commit/rewrite/verify
     assert swap_calls == ["commit", "rewrite", "verify"], swap_calls
     assert swap is not None and swap["rewritten"] is True, swap
@@ -391,18 +392,29 @@ def test_e1_no_lane_branch_in_the_post_handler():
     assert _LANE_BRANCH_RE.findall(_post_handler_source()) == []
 
 
-def test_e2_replacement_is_a_contract_field_resolved_by_token():
-    token = rt.replacement_token()
-    assert token == "uncensored_render"
+def test_e2_the_replacement_token_is_gone_not_merely_unused():
+    """RETIRED CONCEPT PIN (legacy unc-lane removal).
+
+    This test used to prove that a replacement token was a lane-contract FIELD,
+    resolved by token through `lanes.registry.REPLACEMENTS`. That whole concept
+    is DELETED: there is no replacement field, no token, no closed map, and no
+    second chain name. Keeping the old assertions would re-pin a concept the
+    codebase no longer has.
+
+    What is worth pinning is the ABSENCE, because a half-removed concept is how
+    a dead path comes back: if any of these symbols reappears, this fails.
+    """
+    for dead in ("replacement", "REPLACEMENTS", "REPLACEMENT_POST_CHAIN",
+                 "resolve_replacement", "replacement_token"):
+        assert not hasattr(rt, dead), f"rule_table resurrected {dead}"
+        assert not hasattr(registry, dead), f"lanes.registry resurrected {dead}"
     contract = registry.resolve_contract(
         registry.lane_for_post_question(rt.POST_QUESTION))
-    assert contract is not None and contract.replacement == token
-    assert registry.resolve_replacement(token) == registry.REPLACEMENT_POST_CHAIN
-    assert registry.resolve_replacement("") is None
-    assert registry.resolve_replacement("nonsense") is None
-    # one closed map, one entry — no second chain name exists
-    assert registry.REPLACEMENTS == {
-        token: registry.REPLACEMENT_POST_CHAIN}
+    assert contract is not None
+    assert not hasattr(contract, "replacement"), (
+        "LaneContract resurrected a `replacement` field - the render path is "
+        "selected by nothing now; there is one render path")
+
 
 
 def test_e3_no_second_render_entry_point():

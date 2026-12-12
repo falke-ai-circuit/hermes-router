@@ -93,12 +93,10 @@ def test_c_every_named_token_resolves_to_its_own_lane():
         assert R.lane_for_post_question(c.post_question) == spec.id, (
             f"{spec.id}: POST token {c.post_question!r} does not resolve back to "
             f"this lane (got {R.lane_for_post_question(c.post_question)!r})")
-        entry = R.resolve_replacement(c.replacement)
-        assert entry, f"{spec.id}: replacement {c.replacement!r} resolves to None"
-        assert entry == R.REPLACEMENT_POST_CHAIN, entry
+        # RETIRED: the `replacement` field is deleted (legacy unc-lane removal).
+        # A gate lane is now identified by kind, not by naming a render chain.
         print(f"\n(c) {spec.id}: pre={c.pre_question}->{spec.id} "
-              f"post={c.post_question}->{spec.id} "
-              f"replacement={c.replacement}->{entry}")
+              f"post={c.post_question}->{spec.id}")
 
 
 def test_d_question_tokens_are_unique_across_all_lanes():
@@ -118,7 +116,8 @@ def test_d2_non_gate_lanes_name_no_gate_surface():
             continue
         assert not c.pre_question and not c.post_question, spec.id
         assert not c.gate_semantics, spec.id
-        assert not c.replacement, spec.id
+        # RETIRED: `replacement` is deleted from LaneContract entirely, so
+        # "a non-gate lane must leave it empty" is now structural, not asserted.
 
 
 # --------------------------------------------------------------------------- #
@@ -144,7 +143,9 @@ def test_e2_reader_resolves_exactly_the_contract_rows():
         f"rule_table.POST_QUESTION={RT.POST_QUESTION!r} drifted from the "
         f"contract's post_question={gate.contract.post_question!r}")
     assert RT.default_semantics() == tuple(gate.contract.gate_semantics)
-    assert RT.replacement_token() == gate.contract.replacement
+    # RETIRED: `RT.replacement_token() == gate.contract.replacement` is gone
+    # with the concept. One render path; nothing selects it by token.
+
 
 
 def test_e3_last_row_is_the_unconditional_else():

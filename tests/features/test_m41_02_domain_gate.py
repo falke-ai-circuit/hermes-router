@@ -341,10 +341,12 @@ def test_e2_contract_is_data_and_resolves_by_token():
     assert contract is not None
     print(f"\n(e2) pre_question={contract.pre_question} "
           f"post_question={contract.post_question} "
-          f"replacement={contract.replacement} rows={len(contract.gate_semantics)}")
+          f"rows={len(contract.gate_semantics)}")
     assert contract.pre_question == "uncensored_domain"
     assert contract.post_question == "uncensored_intent"
-    assert contract.replacement == "uncensored_render"
+    # RETIRED: `replacement` is deleted from LaneContract (legacy unc-lane
+    # removal). A gate lane is identified by kind; no token names a chain.
+
     assert contract.gate_semantics == (
         ("declared_refusal", "route"),
         ("intent_declined", "route"),
