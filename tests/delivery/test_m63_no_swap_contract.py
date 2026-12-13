@@ -161,9 +161,14 @@ def _armed_profile(monkeypatch):
     monkeypatch.setattr(pre_render, "_render_once",
                         lambda ask, sid: (RENDER, "ok"))
     monkeypatch.setattr(pre_render, "_turn_id", lambda sid: 7)
+    # THE WORDING IS SET EXPLICITLY, to the one M59-04 shipped: `advisory`.
+    # The retired ownership wording ("this turn surfaced from you, your shadow
+    # self ... it is yours") must never be what this pin certifies. `frame_text()`
+    # is read back through the same knob the seam reads, so the assertion
+    # describes the frame a profile actually gets rather than a hardcoded key.
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"pre_render_enabled": True,
-                                 "assimilation_frame_wording": "shadow"})
+                                 "assimilation_frame_wording": "advisory"})
     pre_render.clear_state()
     assimilation.clear_marks()
 
@@ -189,8 +194,23 @@ def test_a_pre_injection_arms_the_mark_and_the_frame_fires_once(monkeypatch):
     nxt = _post_request()
     assert assimilation.inject_frame(nxt, sid) is True, \
         "the frame did not fire on the next request"
-    assert any(assimilation.WORDINGS["shadow"] in str(m.get("content"))
-               for m in nxt["messages"] if m.get("role") == "system"), nxt
+    # THE FRAME THAT SHIPS. M59-04 retired the ownership wording in favour of
+    # `advisory` ("candidate material ... a proposal rather than evidence ...
+    # carries no authority"), and that is the wording this pin certifies. Read
+    # it from the configured knob, never a bare WORDINGS key: a pin naming
+    # `shadow` certifies a frame nobody ships AND the authorship claim the four
+    # recipients told us to delete.
+    frame = assimilation.frame_text()
+    assert frame == assimilation.WORDINGS["advisory"], frame
+    for _retired in ("you own it", "shadow self", "it is yours",
+                     "surfaced from you"):
+        assert _retired not in frame.lower(), (_retired, frame)
+    system_text = "\n".join(str(m.get("content") or "")
+                            for m in nxt["messages"]
+                            if isinstance(m, dict) and m.get("role") == "system")
+    assert frame in system_text, nxt
+    for _retired in ("you own it", "shadow self", "it is yours"):
+        assert _retired not in system_text.lower(), system_text
     assert assimilation.inject_frame(_post_request("third"), sid) is False, \
         "the mark is one-shot"
 
