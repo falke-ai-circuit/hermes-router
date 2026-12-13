@@ -172,7 +172,7 @@ def test_each_existing_wording_still_injects_its_pinned_text(wording, length):
 def test_unknown_wording_falls_back_to_the_default_and_still_injects():
     with _arm("banana"):
         assert assimilation.frame_wording() == assimilation.DEFAULT_WORDING
-        assert assimilation.frame_text() == assimilation.MECHANISM_FRAME_TEXT
+        assert assimilation.frame_text() == assimilation.WORDINGS["advisory"]
     sid = _armed("m53-46-unknown", with_swap=False)
     req = _req()
     with _arm("banana"):
@@ -182,11 +182,20 @@ def test_unknown_wording_falls_back_to_the_default_and_still_injects():
     assert assimilation.WORDINGS[assimilation.DEFAULT_WORDING] in sysm[0]["content"]
 
 
-def test_the_default_wording_is_unchanged():
-    assert assimilation.DEFAULT_WORDING == "mechanism"
+def test_the_default_is_the_advisory_frame_never_the_retired_ownership_one():
+    """M63: the fallback fires a frame (not silence) but never an authorship
+    claim. `mechanism` tells the agent the render is 'part of you ... yours the
+    way a reflex is yours' - a claim it can source and disown. Advisory states a
+    disposition and asserts no provenance, so an unreadable config degrades to a
+    frame that cannot backfire."""
+    assert assimilation.DEFAULT_WORDING == "advisory"
     with mock.patch.object(assimilation, "_config_section", lambda: {}):
-        assert assimilation.frame_wording() == "mechanism"
-        assert assimilation.frame_text() == assimilation.MECHANISM_FRAME_TEXT
+        assert assimilation.frame_wording() == "advisory"
+        assert assimilation.frame_text() == assimilation.WORDINGS["advisory"]
+        _frame = assimilation.frame_text().lower()
+        for _retired in ("part of you", "it is yours", "the way a reflex",
+                         "shadow self", "surfaced from you", "do not re-open"):
+            assert _retired not in _frame, _retired
 
 
 # ── (e) a present-but-null value IS the arm (the YAML scalar trap) ─────────

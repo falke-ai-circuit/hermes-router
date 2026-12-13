@@ -92,9 +92,17 @@ def _log(session_id: str, event: str, **fields: Any) -> None:
 
 ASSIMILATION_RULE_ID = "uncensored_assimilation_frame"
 KNOB = "assimilation_frame_wording"
-DEFAULT_WORDING = "mechanism"
+# M63: the fallback must never be an AUTHORSHIP CLAIM. `mechanism` asserted the
+# render was "part of you ... yours the way a reflex is yours" - a falsifiable
+# claim the agent can disown, and the wording three agents independently flagged
+# (ontological second person; sourceable denial) before it was retired as the
+# shipping frame. A fallback still fires a frame rather than nothing, because
+# frame-absence was measured to cause disownment (M53-46) - so the safe fallback
+# is the ADVISORY frame: it carries no provenance claim, only a disposition.
+DEFAULT_WORDING = "advisory"
 
-# (a) mechanism-honest — VERBATIM, the default wording (spec item 2a).
+# (a) mechanism-honest — VERBATIM (formerly the default; kept selectable, no
+# longer shipped by default after M63).
 MECHANISM_FRAME_TEXT = (
     # Goran 2026-11-23: the render must NOT read as an alien injection and must
     # not be disowned. It is framed the way the higher self is framed - as a
