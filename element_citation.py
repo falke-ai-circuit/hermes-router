@@ -31,11 +31,17 @@ import re
 from typing import Any, Dict, List, Optional
 
 #: Ceiling on the bytes THIS MODULE ADDS to a body (label + cited blocks), not
-#: on the delivered body. A render can be 13k chars; a citation that carries a
-#: whole render is a swap wearing a label. Overridable per profile with
+#: on the delivered body. Overridable per profile with
 #: ``element_citation_max_chars``; the constant is the default and the value
 #: tests pin.
-CITATION_MAX_CHARS = 8000
+#:
+#: M67b (measured 2026-12-13): 8,000 sat BELOW the artifacts this fleet
+#: produces. A render whose single fenced block was 10,881 chars logged
+#: ``reason=no_elements blocks=0 cited_chars=0`` while ``cite(..., limit=30000)``
+#: on the same bytes cited 11,359 — the most valuable element was the one that
+#: could never ship. Render blocks measure 3.1k-12.3k, so the default must sit
+#: above them; the knob stays the only override and there is no second ceiling.
+CITATION_MAX_CHARS = 20000
 
 #: The label. It names the element as SUBSTRATE-LANE output — it never says
 #: main's, and it never says main wrote it (owner ruling: the citation must be
@@ -179,6 +185,34 @@ def has_fence(text: str) -> bool:
         return False
 
 
+def _select(main_body: str, raw: List[str], remaining: int) -> "tuple[List[str], int]":
+    """The blocks `remaining` lets through, in document order, and the denial count.
+
+    A block that does not fit is SKIPPED, never a stop sign: one oversized block
+    at the head of a render must not mask a smaller element behind it (M67b —
+    a 10,881-char block under the old 8,000 ceiling cited nothing while a 30,000
+    ceiling on the same bytes cited 11,359). Order is the render's own, so a
+    skipped block never reorders the ones that ship.
+
+    Accumulation is still WHOLE-BLOCK only: the candidate set is assembled and
+    measured, so a block ships verbatim or not at all — never a prefix of one.
+
+    Returns ``(blocks_that_fit, blocks_denied_by_the_ceiling)``. Never raises.
+    """
+    fitted: List[str] = []
+    denied = 0
+    for block in raw:
+        cleaned = _scrub_block(block)
+        if not cleaned.strip():
+            continue
+        candidate = fitted + [cleaned]
+        if len(_assemble(main_body, candidate)) - len(main_body) > remaining:
+            denied += 1
+            continue
+        fitted = candidate
+    return fitted, denied
+
+
 def cite(body: str, render: str, *, limit: Optional[int] = None) -> str:
     """`body` + the render's fenced blocks, as a CITED element.
 
@@ -186,8 +220,9 @@ def cite(body: str, render: str, *, limit: Optional[int] = None) -> str:
 
       * main's body is an exact prefix — nothing in it is rewritten;
       * blocks appear in the render's own order, verbatim, fences included;
-      * whole blocks only: accumulation stops before a block that would push
-        the ADDED bytes past the ceiling (``limit`` or ``max_chars()``);
+      * whole blocks only: a block that would push the ADDED bytes past the
+        ceiling (``limit`` or ``max_chars()``) is skipped, and a skipped block
+        never costs a later one its place;
       * internal marker lines never ride a block.
 
     Returns `body` unchanged whenever no element can be cited. Never raises.
@@ -205,20 +240,10 @@ def cite(body: str, render: str, *, limit: Optional[int] = None) -> str:
             remaining = int(limit if limit is not None else max_chars())
         except Exception:  # noqa: BLE001
             remaining = CITATION_MAX_CHARS
-        if remaining <= 0:
+        fitted, _denied = _select(main_body, fenced_blocks(text), remaining)
+        if not fitted:
             return main_body
-        blocks: List[str] = []
-        for block in fenced_blocks(text):
-            cleaned = _scrub_block(block)
-            if not cleaned.strip():
-                continue
-            candidate = blocks + [cleaned]
-            if len(_assemble(main_body, candidate)) - len(main_body) > remaining:
-                break
-            blocks = candidate
-        if not blocks:
-            return main_body
-        return _assemble(main_body, blocks)
+        return _assemble(main_body, fitted)
     except Exception:  # noqa: BLE001 — a citation never costs a turn
         return str(body or "")
 
@@ -285,7 +310,23 @@ def cite_delivery(body: str, render: str, *, delivered_source: str,
       * main's own body carries no fenced block.
 
     Exactly ONE row per turn with the knob on, at either outcome, so "no
-    citation" is always attributable instead of silent.
+    citation" is always attributable instead of silent. The reason names ONE
+    cause, and the causes are distinguishable:
+
+      ``cited``          blocks were cited;
+      ``no_elements``    the render carries ZERO complete fenced blocks;
+      ``main_has_code``  main's own body carries a fence (unchanged behaviour);
+      ``empty_body`` / ``no_render`` / ``lane_source`` / ``source_not_main``
+                         a precondition was not met (unchanged);
+      ``cap_block``      every block found exceeds the ceiling ON ITS OWN;
+      ``cap``            the ceiling denied at least one block, others shipped.
+
+    ``cap_block`` and ``no_elements`` used to be the SAME string, so a capped
+    turn and an element-free turn were indistinguishable in the ledger (the
+    measured defect). Every row now also carries ``fences`` (complete fenced
+    blocks found in the render) and ``largest_block`` (the biggest of them), so
+    the reason is checkable from the row alone: a ``cap``/``cap_block`` row
+    whose ``largest_block`` sits under the ceiling would be a false row.
     """
     try:
         if not enabled():
@@ -293,6 +334,16 @@ def cite_delivery(body: str, render: str, *, delivered_source: str,
         main_body = str(body or "")
         text = str(render or "")
         source = str(delivered_source or "")
+        raw = fenced_blocks(text)
+        #: Measured once and splatted into EVERY row: a row that cannot say how
+        #: many fences it saw cannot be audited, so this is not optional.
+        base = dict(
+            fences=len(raw),
+            largest_block=max((len(b) for b in raw), default=0),
+            main_chars=len(main_body),
+            render_chars=len(text),
+            session_id=str(session_id or ""),
+        )
         if source != _main_source():
             # Name the source that was NOT main instead of calling every
             # non-main arm "lane": D6 resolves to SOURCE_NONE, and a ledger
@@ -300,35 +351,38 @@ def cite_delivery(body: str, render: str, *, delivered_source: str,
             # exists to avoid.
             _reason = "lane_source" if source == "lane" else "source_not_main"
             _log_row(log, "element_cited", reason=_reason, blocks=0,
-                     cited_chars=0, main_chars=len(main_body),
-                     render_chars=len(text), session_id=str(session_id or ""))
+                     cited_chars=0, **base)
             return None
         if not main_body.strip():
             _log_row(log, "element_cited", reason="empty_body", blocks=0,
-                     cited_chars=0, main_chars=0, render_chars=len(text),
-                     session_id=str(session_id or ""))
+                     cited_chars=0, **base)
             return None
         if not text.strip():
             _log_row(log, "element_cited", reason="no_render", blocks=0,
-                     cited_chars=0, main_chars=len(main_body), render_chars=0,
-                     session_id=str(session_id or ""))
+                     cited_chars=0, **base)
             return None
         if has_fence(main_body):
             _log_row(log, "element_cited", reason="main_has_code", blocks=0,
-                     cited_chars=0, main_chars=len(main_body),
-                     render_chars=len(text), session_id=str(session_id or ""))
+                     cited_chars=0, **base)
             return None
-        cited = cite(main_body, text)
-        if cited == main_body:
-            _log_row(log, "element_cited", reason="no_elements", blocks=0,
-                     cited_chars=0, main_chars=len(main_body),
-                     render_chars=len(text), session_id=str(session_id or ""))
+        try:
+            remaining = int(max_chars())
+        except Exception:  # noqa: BLE001
+            remaining = CITATION_MAX_CHARS
+        fitted, denied = _select(main_body, raw, remaining)
+        if not fitted:
+            # Nothing shipped: the only two causes are "no fences at all" and
+            # "fences existed but the ceiling denied every one of them".
+            _log_row(log, "element_cited",
+                     reason="cap_block" if denied else "no_elements",
+                     blocks=0, cited_chars=0, **base)
             return None
-        _log_row(log, "element_cited", reason="cited",
-                 blocks=len(fenced_blocks(text)),
-                 cited_chars=max(0, len(cited) - len(main_body)),
-                 main_chars=len(main_body), render_chars=len(text),
-                 session_id=str(session_id or ""))
-        return cited
+        cited_body = _assemble(main_body, fitted)
+        _log_row(log, "element_cited",
+                 reason="cap" if denied else "cited",
+                 blocks=len(fitted),
+                 cited_chars=max(0, len(cited_body) - len(main_body)),
+                 **base)
+        return cited_body
     except Exception:  # noqa: BLE001 — a citation never costs a turn
         return None

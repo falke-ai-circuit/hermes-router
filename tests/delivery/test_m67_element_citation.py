@@ -29,6 +29,13 @@ WHAT THESE PINS HOLD
     T13 the render is THIS turn's envelope; a stale one is not cited
     T14 the seam applies the helper's output, so the pins above are the ones
         the delivery edge actually runs
+    T21 a 10,881-char block SHIPS under the default ceiling (the measured
+        defect: 8,000 sat below the artifacts the fleet produces)
+    T22 a block over an explicit ceiling is `cap_block`, not `no_elements`
+    T23 a giant block never masks a small one behind it
+    T24 a fence-free render says `no_elements` AND reports fences=0
+    T25 EVERY row carries fences= and largest_block=
+    T26 no row says `no_elements` while fences > 0
 """
 from __future__ import annotations
 
@@ -422,3 +429,187 @@ def test_t1b_knob_off_seam_output_hashes_identically_with_and_without_a_render(
         hashlib.sha256(without.encode()).hexdigest()
     assert hashlib.sha256(without.encode()).hexdigest() == \
         hashlib.sha256(MAIN_BODY.encode()).hexdigest()
+
+
+# ====================================================================== M67b ==
+#: The measured artifact: a render whose SINGLE fenced block was 10,881 chars.
+#: Under the old 8,000 ceiling that block never shipped and the row said
+#: `no_elements` — the same string an element-free render gets.
+BIG_BLOCK_CHARS = 10881
+
+
+def _block_of_size(total: int, func: str = "artifact") -> str:
+    """A COMPLETE fenced block whose byte length is exactly `total`."""
+    head, tail = "```python\n", "\n```"
+    body_len = total - len(head) - len(tail)
+    line = f"def {func}():  # "
+    block = head + line + "x" * (body_len - len(line)) + tail
+    assert len(block) == total, (len(block), total)
+    return block
+
+
+def _row(rows, body, render, source="main"):
+    """Run the delivery edge once and return the single row it wrote."""
+    ec.cite_delivery(body, render, delivered_source=source, session_id=SESSION,
+                     log=lambda *a, **k: rows.append((a, k)))
+    assert len(rows) >= 1
+    return rows[-1][1]
+
+
+# -------------------------------------------------------------------------- T21
+def test_t21_a_10881_char_block_ships_under_the_default_ceiling(knob_on, monkeypatch):
+    """The ceiling must sit ABOVE the artifacts, or the best element never ships.
+
+    Measured 2026-12-13: this exact shape logged `reason=no_elements blocks=0
+    cited_chars=0` while `cite(..., limit=30000)` on the same bytes cited
+    11,359. The default is the thing that was wrong.
+    """
+    monkeypatch.setattr(ec, "_section", lambda: {})  # the DEFAULT ceiling
+    block = _block_of_size(BIG_BLOCK_CHARS)
+    render = "The lane worked it end to end. Here is the material.\n\n" + block + "\n"
+    rows = []
+
+    cited = ec.cite_delivery(MAIN_BODY, render, delivered_source="main",
+                             session_id=SESSION,
+                             log=lambda *a, **k: rows.append((a, k)))
+
+    assert ec.CITATION_MAX_CHARS == 20000
+    assert ec.max_chars() == 20000
+    assert isinstance(cited, str), rows
+    assert cited.startswith(MAIN_BODY)      # main's bytes stay an exact prefix
+    assert block in cited                   # the block ships WHOLE, byte for byte
+    assert cited.count("```") == 2          # one complete fence pair
+    assert "chars omitted" not in cited     # never a truncation notice
+    row = rows[-1][1]
+    assert row["reason"] == "cited"
+    assert row["fences"] == 1
+    assert row["largest_block"] == BIG_BLOCK_CHARS
+    assert row["blocks"] == 1
+    assert row["cited_chars"] > BIG_BLOCK_CHARS
+
+    # R1: the knob still overrides the constant — and it is the ONLY override.
+    monkeypatch.setattr(ec, "_section", lambda: {"element_citation_max_chars": 30000})
+    assert ec.max_chars() == 30000
+
+
+# -------------------------------------------------------------------------- T22
+def test_t22_a_block_over_an_explicit_ceiling_is_cap_block_not_no_elements(
+        knob_on, monkeypatch):
+    """A size denial must say SIZE. `no_elements` here is the defect."""
+    monkeypatch.setattr(ec, "_section", lambda: {"element_citation_max_chars": 500})
+    block = _block_of_size(BIG_BLOCK_CHARS)
+    render = "the element\n\n" + block + "\n"
+    rows = []
+
+    out = ec.cite_delivery(MAIN_BODY, render, delivered_source="main",
+                           session_id=SESSION,
+                           log=lambda *a, **k: rows.append((a, k)))
+
+    assert out is None                                  # unchanged body, no cite
+    assert ec.cite(MAIN_BODY, render, limit=500) == MAIN_BODY
+    row = rows[-1][1]
+    assert row["reason"] == "cap_block"
+    assert row["fences"] == 1
+    assert row["largest_block"] == BIG_BLOCK_CHARS      # the row explains itself
+    assert row["blocks"] == 0 and row["cited_chars"] == 0
+    # nothing was cut open: the unchanged body carries a balanced fence count
+    assert MAIN_BODY.count("```") % 2 == 0
+
+    # the same bytes DO cite once the ceiling sits above them: the element was
+    # never the problem, the ceiling was.
+    monkeypatch.setattr(ec, "_section",
+                        lambda: {"element_citation_max_chars": 30000})
+    assert ec.cite(MAIN_BODY, render) != MAIN_BODY
+
+
+# -------------------------------------------------------------------------- T23
+def test_t23_a_giant_block_does_not_mask_a_small_one_behind_it(knob_on):
+    """Order preserved, giant skipped, small cited — not "stop at the giant"."""
+    giant = _block_of_size(21000, "giant")
+    small = "```bash\ngit restore --source HEAD -- .\n```"
+    render = "material:\n\n" + giant + "\n\n" + small + "\n"
+    rows = []
+
+    cited = ec.cite_delivery(MAIN_BODY, render, delivered_source="main",
+                             session_id=SESSION,
+                             log=lambda *a, **k: rows.append((a, k)))
+
+    assert isinstance(cited, str)
+    assert cited.startswith(MAIN_BODY)
+    assert small in cited
+    assert giant not in cited and "def giant()" not in cited
+    assert cited.index(small) > cited.index(MAIN_BODY.strip()[-20:])
+    assert cited.count("```") == 2                      # only the block that fit
+    row = rows[-1][1]
+    assert row["reason"] == "cap"                       # denied one, shipped one
+    assert row["fences"] == 2
+    assert row["largest_block"] == 21000
+    assert row["blocks"] == 1
+
+
+# -------------------------------------------------------------------------- T24
+def test_t24_zero_fences_says_no_elements_and_reports_fences_zero(knob_on):
+    rows = []
+
+    out = ec.cite_delivery(MAIN_BODY, "the lane wrote prose, no element",
+                           delivered_source="main", session_id=SESSION,
+                           log=lambda *a, **k: rows.append((a, k)))
+
+    assert out is None
+    row = rows[-1][1]
+    assert row["reason"] == "no_elements"
+    assert row["fences"] == 0
+    assert row["largest_block"] == 0
+
+
+# -------------------------------------------------------------------------- T25
+def test_t25_every_row_carries_fences_and_largest_block(knob_on, monkeypatch):
+    """The reason is only checkable if the row also carries what it decided on."""
+    giant = _block_of_size(21000, "giant")
+    cases = [
+        ("no_render", MAIN_BODY, "", "main"),
+        ("empty_body", "   ", RENDER, "main"),
+        ("main_has_code",
+         MAIN_BODY + "\n\n```python\nprint('mine')\n```\n", RENDER, "main"),
+        ("no_elements", MAIN_BODY, "prose, no element", "main"),
+        ("cited", MAIN_BODY, RENDER, "main"),
+        ("cap", MAIN_BODY, giant + "\n\n```bash\ngit restore\n```", "main"),
+        ("lane_source", MAIN_BODY, RENDER, "lane"),
+        ("source_not_main", MAIN_BODY, RENDER, ""),
+    ]
+    rows = []
+    for name, body, render, source in cases:
+        row = _row(rows, body, render, source)
+        assert row["reason"] == name, row
+        assert "fences" in row and "largest_block" in row, (name, row)
+        raw = ec.fenced_blocks(render)
+        assert row["fences"] == len(raw), name
+        assert row["largest_block"] == max((len(b) for b in raw), default=0), name
+
+    # every other row, plus the one reason that needs its own ceiling
+    monkeypatch.setattr(ec, "_section",
+                        lambda: {"element_citation_max_chars": 500})
+    row = _row(rows, MAIN_BODY, _block_of_size(BIG_BLOCK_CHARS), "main")
+    assert row["reason"] == "cap_block"
+    assert row["fences"] == 1 and row["largest_block"] == BIG_BLOCK_CHARS
+    assert len(rows) == len(cases) + 1
+
+
+# -------------------------------------------------------------------------- T26
+def test_t26_no_elements_is_never_said_while_fences_exist(knob_on):
+    """The conflation this unit exists to kill, pinned as a property."""
+    giant = _block_of_size(21000, "giant")
+    samples = [
+        (MAIN_BODY, RENDER, "main"),                                # cited
+        (MAIN_BODY, giant + "\n\n```bash\ngit restore\n```", "main"),  # cap
+        (MAIN_BODY, RENDER, "lane"),                                # lane_source
+        (MAIN_BODY, giant, "main"),                                 # cap_block
+    ]
+    rows = []
+    for body, render, source in samples:
+        row = _row(rows, body, render, source)
+        assert row["fences"] > 0
+        assert row["reason"] != "no_elements", row
+
+    assert [r[1]["reason"] for r in rows] == ["cited", "cap", "lane_source",
+                                              "cap_block"]
