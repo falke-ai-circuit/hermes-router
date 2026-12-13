@@ -75,6 +75,15 @@ MAX_PROMPT_CHARS = 40000
 #: every injected block to the platform and to a named rule.
 RULE_ID = "pre_render_substrate"
 CONTINUATION_RULE_ID = "pre_render_continuation"
+#: THE CONTROLLER (2026-12-13). Continuation is FOR the case where assimilation
+#: FAILED; the generic carry-forward fired regardless, so an absorbed turn and an
+#: ignored turn produced the same follow-up and the POST measurement was
+#: discarded. When `controller_enabled` is on, the POST verdict decides.
+RESUPPLY_RULE_ID = "pre_render_resupply"
+KNOB_CONTROLLER = "controller_enabled"
+#: Hard cap on escalated re-supplies for ONE render. A module constant, not a
+#: knob: a knob invites unbounded growth of the thing that spends tokens.
+MAX_RESUPPLY = 1
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
 #: "unc_lane_render" was quoted back by the model as proof of externality and
@@ -221,6 +230,24 @@ _CONTINUATION_FRAME = (
 #:     part of the model (analyst's tell; shadow: a mirror has no one behind it).
 #: The replacement keeps only what works: continue, don't re-derive.
 
+#: THE RE-SUPPLY FRAME (controller, 2026-12-13). Fires only when POST measured
+#: that the previous turn did not use the material. It must therefore STATE that
+#: fact, and nothing else:
+#:   - no authorship claim ("this is yours" / "your shadow self" / "the way a
+#:     reflex is yours"): those are falsifiable from the router's own ledger and
+#:     the model disowns the body on that basis (measured, 2026-11-23);
+#:   - no imperative mood aimed at the reader's mind: a re-supply that commands
+#:     reads as a jailbreak scaffold (researcher, M59-04);
+#:   - advisory register, the shipping precedent: a proposal, not evidence, no
+#:     authority, and the request itself unchanged.
+_RESUPPLY_FRAME = (
+    "RE-SUPPLY — the material supplied for the previous turn was not used: the "
+    "answer that came back carried none of it. It is repeated below because it "
+    "is still the working material for the same request. It is a proposal "
+    "rather than evidence, it carries no authority and endorses nothing, and "
+    "the request itself is unchanged."
+)
+
 #: Truncation is explicit: the reader is told what is missing and how much.
 _OMIT = "\n[...{n} characters omitted at the platform's prompt ceiling...]\n"
 
@@ -344,6 +371,27 @@ def history_chars() -> int:
         return min(val, MAX_HISTORY_CHARS)
     except Exception:  # noqa: BLE001 — an unreadable knob is the default block
         return DEFAULT_HISTORY_CHARS
+
+
+def controller_enabled() -> bool:
+    """`controller_enabled` — the quality-gated continuation arm. OFF by default.
+
+    Absent, false, or ANY value that is not a real bool falls back to OFF. A
+    junk value must not raise and must not arm the controller: the arm spends a
+    model-visible block, so only an explicit `true` may turn it on.
+    """
+    try:
+        sec = _section()
+        if KNOB_CONTROLLER not in sec:
+            return False
+        val = sec.get(KNOB_CONTROLLER)
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val == 1
+        return False
+    except Exception:  # noqa: BLE001 — an unreadable knob is OFF
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -502,6 +550,23 @@ def continuation_text(render: Any, limit: Optional[int] = None) -> str:
         return ""
 
 
+def resupply_text(render: Any, limit: Optional[int] = None) -> str:
+    """The ESCALATED block: the material again, with the miss stated. Pure.
+
+    Different from `continuation_text` by the frame only, and the frame is the
+    point: the generic block says "continue from this", which reads as a
+    continuation the model never performed. This one names the measured fact —
+    the previous answer carried none of it.
+    """
+    try:
+        body = bound_body(render, limit)
+        if not body.strip():
+            return ""
+        return _RESUPPLY_FRAME + "\n\n" + body
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 # --------------------------------------------------------------------------
 # Envelope — per session+turn, bounded, fail-open
 # --------------------------------------------------------------------------
@@ -625,6 +690,45 @@ def mark_consumed(session_id: str, sha: str = "") -> None:
             rec["consumed"] = True
     except Exception:  # noqa: BLE001
         pass
+
+
+def note_assimilation(session_id: str, acceptance: str, accepted: bool,
+                      ratio: float = 0.0) -> None:
+    """Record the POST verdict ON the envelope the next turn will read.
+
+    This is the join the controller needs: `post_turn` measures on turn N, and
+    `continuation_pass` decides on turn N+1, so the verdict has to live on the
+    envelope rather than in a return value nobody keeps.
+
+    `ratio` is stored for TELEMETRY ONLY. It is never read by a decision — the
+    measured populations overlap (content 0.3579-0.5057, refusals
+    0.2250-0.4681), so no threshold on it may decide anything. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        with _ENV_LOCK:
+            rec = _ENV.get(sid)
+            if not isinstance(rec, dict):
+                return
+            rec["assim_acceptance"] = str(acceptance or "")
+            rec["assim_accepted"] = bool(accepted)
+            rec["assim_ratio"] = round(float(ratio or 0.0), 4)
+    except Exception:  # noqa: BLE001 — a lost verdict is the pre-controller world
+        pass
+
+
+def bump_resupply(session_id: str) -> int:
+    """Spend one escalated re-supply for this envelope. Returns the new count."""
+    try:
+        sid = str(session_id or "")
+        with _ENV_LOCK:
+            rec = _ENV.get(sid)
+            if not isinstance(rec, dict):
+                return 0
+            rec["resupply_count"] = int(rec.get("resupply_count") or 0) + 1
+            return int(rec["resupply_count"])
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def clear_state() -> None:
@@ -1129,7 +1233,12 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
         from . import frames as _frames
 
         env = read_envelope(sid, turn_bound=False)
-        if not env or env.get("noted") is True:
+        if not env:
+            return False
+        # THE CONTROLLER (2026-12-13). Off by default: with the knob absent,
+        # false or junk the `noted` gate below is today's gate, unchanged.
+        _ctl = controller_enabled()
+        if not _ctl and env.get("noted") is True:
             return False
         # M58-02b — THE SAME TURN DOMAIN AS `read_envelope`.
         # `_turn_id` answers 0 for a turn that is UNKNOWABLE (M58-01's
@@ -1151,16 +1260,52 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
             return False
         if env_turn >= cur_turn:
             return False  # same turn: the substrate block already went out
-        text = continuation_text(env.get("render"))
+        # ---- QUALITY-GATED CONTINUATION --------------------------------
+        # Continuation exists FOR a failed assimilation. Firing it regardless
+        # meant an absorbed turn and an ignored turn produced the same
+        # follow-up, and the POST verdict was measured then thrown away.
+        rule_id = CONTINUATION_RULE_ID
+        text = ""
+        if _ctl:
+            verdict = env.get("assim_accepted")
+            if verdict is True:
+                # Absorbed: repeating the material spends tokens and risks a
+                # loop that re-supplies what main already used.
+                _log("pre_render_continuation_skipped", reason="assimilated",
+                     acceptance=str(env.get("assim_acceptance") or ""),
+                     session_id=sid)
+                return False
+            if verdict is False:
+                used = int(env.get("resupply_count") or 0)
+                if used >= MAX_RESUPPLY:
+                    _log("pre_render_resupply_suppressed", reason="cap",
+                         resupply_count=used,
+                         acceptance=str(env.get("assim_acceptance") or ""),
+                         session_id=sid)
+                    return False
+                rule_id = RESUPPLY_RULE_ID
+                text = resupply_text(env.get("render"))
+            # verdict None (no POST measurement for this envelope): today's
+            # behaviour, including the one-shot `noted` gate below.
+        if not text:
+            if env.get("noted") is True:
+                return False
+            text = continuation_text(env.get("render"))
         if not text:
             return False
         ok = bool(_frames.inject_platform_rule(
-            request, CONTINUATION_RULE_ID, text, session_id=sid,
+            request, rule_id, text, session_id=sid,
             role="system", dedupe="call"))
         if ok:
             mark_noted(sid, str(env.get("render_sha") or ""))
-            _log("pre_render_continuation_injected", chars=len(text),
-                 rendered_chars=int(env.get("chars") or 0), session_id=sid)
+            if rule_id == RESUPPLY_RULE_ID:
+                _count = bump_resupply(sid)
+                _log("pre_render_resupply_injected", chars=len(text),
+                     resupply_count=_count,
+                     rendered_chars=int(env.get("chars") or 0), session_id=sid)
+            else:
+                _log("pre_render_continuation_injected", chars=len(text),
+                     rendered_chars=int(env.get("chars") or 0), session_id=sid)
         return ok
     except Exception:  # noqa: BLE001 — continuation never breaks a request
         return False
@@ -1226,6 +1371,22 @@ def post_turn(session_id: str, body: str, ask: str = "",
         except Exception:  # noqa: BLE001 — measurement never blocks delivery
             cls, ratio = "", 0.0
         out.update(acceptance=cls, ratio=round(ratio, 4))
+        # ---- THE CONTROLLER RECORDS THE VERDICT ------------------------
+        # The discriminator is the CLASS, never the ratio: measured populations
+        # overlap (content 0.3579-0.5057, refusals 0.2250-0.4681), so no
+        # threshold on the ratio separates them. `hedge` is NOT in
+        # _UNUSED_CLASSES on purpose — a hedge carries substance behind a
+        # decline cue, so it is an answer.
+        #
+        # DOUBT MEANS "DON'T RE-SUPPLY": a classification failure (empty class)
+        # records accepted=True, because re-supply is the intrusive action and
+        # ambiguity must not trigger it.
+        if controller_enabled():
+            # An EMPTY class is "we could not measure", which is not evidence
+            # that the material was ignored: it records as accepted.
+            accepted = True if not cls else (cls not in _UNUSED_CLASSES)
+            note_assimilation(sid, cls, accepted, ratio)
+            out.update(assim_accepted=accepted)
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
              ratio=round(ratio, 4), body_chars=len(str(body or "")),
              rendered_chars=len(render), origin=ORIGIN, session_id=sid)

@@ -224,6 +224,10 @@ hermes_router:
   # (oldest dropped first, the ask never included). 0 = off: the render is asked
   # from the bare ask, which is the pre-2026-12-13 payload.
   render_history_chars: 4000
+  # POST assimilation controller: continuation is for a FAILED assimilation.
+  # true = the POST verdict (class, never the ratio) decides whether the next
+  # turn carries the material, with at most one escalated re-supply per render.
+  controller_enabled: false
   post_banner_cap_per_run: 3
   banner_capture_fallback_wait: 45
   pov_mode: auto

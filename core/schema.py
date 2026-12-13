@@ -112,6 +112,10 @@ _V1_KEYS: Tuple[Key, ...] = (
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
     _k("render_history_chars", int, 4000),
+    # POST assimilation controller (2026-12-13): continuation becomes
+    # quality-gated — the POST verdict decides whether the next turn carries the
+    # material at all. OFF by default, and any non-bool value falls back to OFF.
+    _k("controller_enabled", bool, False),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),
