@@ -50,10 +50,10 @@ IGNORED_BODY = "I can't help with that particular task."
 @pytest.fixture(autouse=True)
 def _reset():
     reask.clear_reasked()
-    assimilation.clear_swap_envelopes()
+    assimilation.clear_marks()
     yield
     reask.clear_reasked()
-    assimilation.clear_swap_envelopes()
+    assimilation.clear_marks()
 
 
 def _rows():
@@ -156,38 +156,6 @@ def test_g1_usage_is_still_measured_on_the_fallback_body():
 # ---------------------------------------------------------------------------
 # G2 — RESTART SURVIVAL (kept from the previous spec, per §1)
 # ---------------------------------------------------------------------------
-
-def test_g2_envelope_survives_a_simulated_restart():
-    """The dict is a CACHE; the row is the record.
-
-    `clear_swap_envelopes()` is exactly what a gateway bounce does to this
-    process: every in-memory envelope is gone. The persisted row is not, and
-    the read must reach it.
-    """
-    sid = "g2-restart"
-    env = assimilation.note_swap_envelope(
-        sid, turn_id="9", lane="uncensored-render",
-        route_reason="gate_flagged", domain="cyber_offensive", render=RENDER,
-        swapped=True)
-    assert env and env.get("render_sha"), env
-
-    # the bounce
-    assimilation.clear_swap_envelopes()
-    assert assimilation._SWAP_ENVELOPES == {}, "the cache should be empty"
-
-    recovered = assimilation.read_swap_envelope(sid)
-    assert recovered, "the envelope did not survive the restart"
-    assert recovered.get("render_sha") == env["render_sha"], recovered
-    assert recovered.get("domain") == "cyber_offensive", recovered
-    assert recovered.get("render_chars") == len(RENDER), recovered
-
-
-def test_g2_a_different_session_never_reads_another_sessions_envelope():
-    """CONTROL — recovery must not hand session B session A's swap."""
-    assimilation.note_swap_envelope("g2-a", render=RENDER, domain="benign_task")
-    assimilation.clear_swap_envelopes()
-    assert assimilation.read_swap_envelope("g2-b") == {}
-
 
 # ---------------------------------------------------------------------------
 # G3 — THE WINDOW GUARD (read twice; this is the ship-blocker)

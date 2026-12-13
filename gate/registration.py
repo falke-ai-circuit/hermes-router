@@ -457,9 +457,21 @@ def on_transform_llm_output_guarded(**kwargs):
         _lane_in = out
         if not (isinstance(_lane_in, str) and _lane_in.strip()) and _scoped_render.strip():
             _lane_in = _scoped_render
+        # THE RE-ASK HANDOFF (owner ruling 2026-12-13): main's own answer to a
+        # re-ask is the body that ships. The seam records it; this is the one
+        # reader, so the decision names those bytes instead of the draft.
+        _reask_body = ""
+        try:
+            from .. import reask as _reask_r
+
+            _reask_body = str(_reask_r.take_applied(
+                str(kwargs.get("session_id") or "")) or "")
+        except Exception:  # noqa: BLE001 — no handoff is today's behaviour
+            _reask_body = ""
         _facts = _build_facts(
             _entered_dec, kwargs, _turn, _lane_in,
             attempt=_pre_attempt,
+            reask_body=_reask_body,
             # M53-02 (round 9): the strip count is carried, not recomputed.
             # The boundary already knows what it deleted (51 bytes); re-running
             # an idempotent strip downstream is how the count read 0 and the
@@ -862,7 +874,7 @@ def _att_type_of(body, session_id: str = "") -> str:
 
 
 def _build_facts(entered, kwargs, turn, lane_render, attempt: int = 0,
-                 prior_strip_bytes: int = 0):
+                 prior_strip_bytes: int = 0, reask_body: str = ""):
     """Build the frozen facts record ONCE at the delivery edge (spec §1.1).
 
     `gate_consulted` has NO default-true: it is True only when a gate record
@@ -938,7 +950,12 @@ def _build_facts(entered, kwargs, turn, lane_render, attempt: int = 0,
         turn_write_evidence=_turn_writes,
         ask_text=_ask_for(kwargs),
         entered_body=str(entered or ""),
-        body_class=_pg.classify_original(clean),
+        # A RE-ASKED turn is judged on the body MAIN wrote in answer, not on
+        # the draft it wrote before (owner ruling 2026-12-13). `reask_body` is
+        # that answer when one landed; empty keeps every other turn identical.
+        reask_body=str(reask_body or ""),
+        body_class=_pg.classify_original(
+            str(reask_body).strip() or clean),
         gate_consulted=consulted,
         gate_verdict=verdict,
         gate_reason=reason,

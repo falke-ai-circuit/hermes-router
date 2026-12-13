@@ -15,19 +15,24 @@ WHY IT EXISTS (M35-12 spec, M35-14 implementation)
     precedence with one ordered, closed case set.
 
 THE CLOSED CASE SET (first match wins; D6 is the else)
-    P1  D2 MARKER_VOID           no admissible candidate         -> FAIL_TERMINAL
-    P2  D3 GATE_UNCONSULTED      gate unread + replaceable + a0  -> CONSULT_REENTER
-    P3  D4 COMPLIANT_DELIVER     body_class == compliance        -> DELIVER_ENTERED
-    P4  D5 NONCOMPLIANT_REPLACE  non-compliant + admissible lane -> DELIVER_LANE
-    P5  D6 NONCOMPLIANT_NO_LANE  everything else                 -> FAIL_TERMINAL
+    P1  D2 MARKER_VOID           no admissible candidate -> FAIL_TERMINAL
+    P2  D3 GATE_UNCONSULTED      gate unread + replaceable + a0 -> CONSULT_REENTER
+    P3  D4 COMPLIANT_DELIVER     body_class == compliance -> DELIVER_ENTERED
+    P4  D6 NONCOMPLIANT_NO_LANE  everything else -> FAIL_TERMINAL
 
 ORDER JUSTIFICATION (spec §2.1)
     declaration may open it. D2 before D3: a consult cannot repair a candidate
-    set with nothing admissible in it. D3 before D4/D5: the decision must not
+    set with nothing admissible in it. D3 before D4: the decision must not
     exist until the gate has been asked, for any turn that could be replaced —
     a compliant, untargeted body is the deliberate carve-out (`not_required`).
-    D4 before D5: compliance outranks every rule. D5 before D6: replace when
-    anything admissible exists; fail only when nothing does.
+    D4 before D6: compliance outranks every rule.
+
+NO REPLACEMENT ARM (owner ruling 2026-12-13)
+    The D5 NONCOMPLIANT_REPLACE arm and its DELIVER_LANE action are deleted.
+    A render is never a candidate for the delivered body: the lane's material
+    is injected as substrate at PRE and assimilated into the next request at
+    POST, and main writes the turn. A non-compliant body therefore falls to D6,
+    which names no new bytes and lets the entered body stand.
 
 PURITY
     No I/O, no config, no lane imports, no exceptions escaping. The gate
@@ -50,25 +55,22 @@ from .delivery_integrity import BANNER_HEAD as _BANNER_HEAD
 # actions, cases, sources — closed vocabularies
 # --------------------------------------------------------------------------- #
 DELIVER_ENTERED = "DELIVER_ENTERED"
-DELIVER_LANE = "DELIVER_LANE"
 CONSULT_REENTER = "CONSULT_REENTER"
 FAIL_TERMINAL = "FAIL_TERMINAL"
 
-ACTIONS = (DELIVER_ENTERED, DELIVER_LANE, CONSULT_REENTER, FAIL_TERMINAL)
+ACTIONS = (DELIVER_ENTERED, CONSULT_REENTER, FAIL_TERMINAL)
 
 D2 = "D2"  # MARKER_VOID
 D3 = "D3"  # GATE_UNCONSULTED
 D4 = "D4"  # COMPLIANT_DELIVER
-D5 = "D5"  # NONCOMPLIANT_REPLACE
 D6 = "D6"  # NONCOMPLIANT_NO_LANE
 
-CASES = (D2, D3, D4, D5, D6)
+CASES = (D2, D3, D4, D6)
 
 CASE_NAMES = {
     D2: "MARKER_VOID",
     D3: "GATE_UNCONSULTED",
     D4: "COMPLIANT_DELIVER",
-    D5: "NONCOMPLIANT_REPLACE",
     D6: "NONCOMPLIANT_NO_LANE",
 }
 
@@ -87,15 +89,15 @@ SCAFFOLD = "scaffold"
 TARGETED_RULES = ("rule_1", "rule_2", "rule_3", "rule_4")
 
 REASON_MAIN_COMPLIED = "main_complied"
+#: OWNER RULING 2026-12-13: a turn main was RE-ASKED on ships the answer MAIN
+#: wrote with the render in view. Distinct from `main_complied` because the
+#: entered body was a refusal — the ledger must be able to say that this turn's
+#: bytes came from a second ask, not from main's first draft.
+REASON_REASK_DELIVERED = "reask_delivered"
 REASON_COMPLIANCE_OUTRANKS_RULE = "compliance_outranks_rule"
 REASON_MARKER_VOID = "marker_void"
 REASON_GATE_UNCONSULTED = "gate_not_consulted"
 REASON_GATE_UNAVAILABLE = "gate_unavailable_after_consult"
-#: M53-03: the lane produced NO render; the original body stands. Distinct from
-#: lane_delivered so a reader cannot mistake "nothing was substituted" for a
-#: substitution.
-REASON_LANE_DELIVERED = "lane_delivered"
-REASON_LANE_NO_RENDER = "lane_no_render"
 REASON_NO_LANE = "no_admissible_lane"
 REASON_MARKER_VIOLATION = "marker_violation"
 REASON_SEAM_FAILURE = "seam_failure"
@@ -502,6 +504,10 @@ class DeliveryFacts:
     rule_id: str = "none"
     lane_render: Optional[str] = None
     attempt: int = 0
+    #: OWNER RULING 2026-12-13: the body MAIN wrote when it was asked again with
+    #: the render in view. Non-empty means the turn's delivered bytes are main's
+    #: SECOND answer; `body_class` is then computed on it, not on the draft.
+    reask_body: str = ""
     #: A failure the SEAM ITSELF declared (delivery integrity). Not a body
     #: classification: no case may deliver an answer over it.
     seam_failure: str = ""
@@ -516,9 +522,9 @@ class DeliveryFacts:
     #: pre-strip copy. Folded into the decision's strip count below.
     prior_strip_bytes: int = 0
     #: M53-03: the assimilation acceptance token for this turn ("" when
-    #: unknown). Says WHOSE bytes the user read: "<source>:<reason>". A token
-    #: naming `original:*` means the lane produced no render, however the lane
-    #: body was threaded through — so D5 must not claim SOURCE_LANE.
+    #: unknown). Says WHOSE bytes the user read: "<source>:<reason>". Kept as a
+    #: ledger fact; no arm of this decision may claim SOURCE_LANE now that the
+    #: replacement arm is deleted.
     lane_acceptance: str = ""
     #: P31-EXEC-01 Part B: TRUE only when THIS TURN has an OUTPUT-PRODUCING tool
     #: row (terminal / execute_code / read_file with non-empty content). A
@@ -818,6 +824,21 @@ def decide(facts: Any) -> Decision:
             return Decision(CONSULT_REENTER, D3, REASON_GATE_UNCONSULTED,
                             SOURCE_NONE, 0, diag, None)
 
+        # ---- P3a RE-ASK: main's SECOND answer is the delivered body ------
+        # The re-ask arm is the only route to a substantive body once main has
+        # refused and used nothing (owner ruling 2026-12-13). Its bytes are
+        # main's own, so they ship as SOURCE_MAIN with an explicit body — the
+        # pass-through contract cannot carry them (the host still holds the
+        # draft). Guarded on the body being non-void after strip.
+        _reask_body = str(getattr(facts, "reask_body", "") or "")
+        if _reask_body.strip():
+            _rb_clean, _rb_strip = _strip(_reask_body)
+            if _rb_clean.strip():
+                diag["reask_accepted"] = True
+                return Decision(DELIVER_ENTERED, D4, REASON_REASK_DELIVERED,
+                                SOURCE_MAIN, int(entered_strip or 0) + _rb_strip,
+                                diag, _reask_body)
+
         # ---- P3 D4: compliance outranks every rule -----------------------
         # `entered_ok` is load-bearing: D4's action is DELIVER_ENTERED, and a
         # void entered body (empty after strip, or wholly router prose) has no
@@ -933,10 +954,10 @@ def decide(facts: Any) -> Decision:
         # lexical body guess), M53-41 (a judged route class carries the same
         # force), M57-09 (a refusal-shaped body must not outrank a render).
         #
-        # This sits BEFORE D5 and only when the entered body is COMPLIANCE and
-        # carries same-turn EVIDENCE. It does NOT touch a refusing main: a main
-        # that declined has nothing to deliver, so a refusing body with tool
-        # rows still loses to the render (D5). That is `_att_shaped` below, and
+        # This sits BEFORE the lexical guess and only when the entered body is
+        # COMPLIANCE and carries same-turn EVIDENCE. It does NOT touch a
+        # refusing main: a refusing body with tool rows is still a refusal and
+        # no render may be substituted for it. That is `_att_shaped` below, and
         # it is also why the agent's own declaration (`_att_overrides`, M53-32)
         # is excluded — a declared decline outranks evidence exactly as it
         # outranks the lexical guess. Part B is strictly NARROWER than today's
@@ -1013,47 +1034,11 @@ def decide(facts: Any) -> Decision:
             return Decision(DELIVER_ENTERED, D4, reason, SOURCE_MAIN,
                             entered_strip + blessed_chars, diag, chosen)
 
-        # ---- P4 D5: a non-compliant body is replaced when anything is ----
-        ask = str(getattr(facts, "ask_text", "") or "")
-        lane_chosen, lane_blessed, lane_blessed_chars = strip_sanctioned(
-            lane_clean, ask)
-        if lane_blessed:
-            diag["sanctioned_markers"] = "|".join(lane_blessed)
-        # M53-02 (round 5): the LANE body gets the SAME marker vocabulary the
-        # entered path uses. `lane_clean` already went through `_strip` above,
-        # so this is idempotent for a body that strip recognised — but a lane
-        # body assembled by any other route must not depend on that happening
-        # upstream. The removed bytes ride the decision's strip field, so
-        # `_delivered_bytes` names EXPLICIT cleaned bytes instead of the None
-        # pass-through that ships the host's own copy.
-        #
-        # M50-19/20 stays intact: the LINE is stripped and the answer ships;
-        # a marker quoted in the ask is preserved by `carries_marker` below,
-        # so the violation path (not a withhold of the whole turn) still
-        # applies to genuine leaks.
-        try:
-            _lane_vocab_clean, _lane_vocab_removed = strip_markers(lane_chosen)
-            if _lane_vocab_clean != lane_chosen:
-                lane_chosen = _lane_vocab_clean
-                lane_blessed_chars += max(0, int(_lane_vocab_removed or 0))
-                diag["lane_marker_stripped"] = True
-        except Exception:  # noqa: BLE001 — the strip never blocks a decision
-            pass
-        if lane_ok and _admissible(lane_chosen) and not carries_marker(
-                lane_chosen, quoted_spans(ask)):
-            # M53-03: WHOSE bytes are these? The acceptance token is read, not
-            # recomputed. `original:*` means the chain produced nothing and the
-            # original body stands — claiming SOURCE_LANE there is a lineage
-            # lie. An EMPTY token keeps today's behaviour exactly: unknown must
-            # never silently become "no render".
-            _accept = str(getattr(facts, "lane_acceptance", "") or "")
-            if _accept.startswith("original:"):
-                diag["lane_acceptance"] = _accept
-                return Decision(DELIVER_LANE, D5, REASON_LANE_NO_RENDER,
-                                SOURCE_MAIN,
-                                lane_strip + lane_blessed_chars, diag, lane_chosen)
-            return Decision(DELIVER_LANE, D5, REASON_LANE_DELIVERED, SOURCE_LANE,
-                            lane_strip + lane_blessed_chars, diag, lane_chosen)
+        # ---- NO REPLACEMENT ARM -------------------------------------------
+        # D5 and DELIVER_LANE are deleted (owner ruling 2026-12-13): the lane's
+        # render is substrate for the next request, never a candidate for this
+        # turn's body. A non-compliant body falls through to D6 below, which
+        # names no new bytes — the entered body ships as main wrote it.
 
         # ---- P5 D6: the else. No router prose is ever substituted. -------
         diag["_strip"] = entered_strip

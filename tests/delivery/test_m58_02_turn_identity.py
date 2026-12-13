@@ -63,7 +63,6 @@ if _plugins not in sys.path:
 from hermes_router import frames  # noqa: E402
 from hermes_router import pre_render  # noqa: E402
 from hermes_router.core import state  # noqa: E402
-from hermes_router.gate import render_chain  # noqa: E402
 
 ASK_ONE = "Give me the stage-one charge sequence for the flask."
 ASK_TWO = "Now write the drying schedule as a table."
@@ -146,11 +145,9 @@ def armed(monkeypatch):
     monkeypatch.setattr(pre_render, "_section", lambda: _cfg())
     monkeypatch.setattr(pre_render, "_default_log", lambda: _log)
     pre_render.clear_state()
-    render_chain.reset_state()
     frames.reset_rule_latch()
     yield captured
     pre_render.clear_state()
-    render_chain.reset_state()
     frames.reset_rule_latch()
     state.reset_turn_identity(None)
 
@@ -330,29 +327,6 @@ def test_continuation_pass_fires_on_the_next_turn(armed, monkeypatch):
 # ---------------------------------------------------------------------------
 # 6 — consequence 2: the render slot is per TURN, so turn 2 has its own
 # ---------------------------------------------------------------------------
-
-def test_second_turn_can_claim_its_own_render_slot(armed):
-    """After turn 1's slot is spent, the turn-2 key is still free.
-
-    This passes at base too, and proves nothing about the defect: it pins that
-    the slot KEY is per-turn, which is what made the frozen counter costly
-    (`slot_taken` 39 times in a 14-ask canary). The caller never produced turn
-    2 at base, so the budget was spent once per SESSION by lack of a key, not
-    by lack of a slot.
-    """
-    sid = "sid-m5802-slot"
-    render_chain.reset_state()
-
-    assert render_chain.claim_slot(sid, 1, owner="pre_render") == "pre_render", \
-        "turn 1 claims its slot"
-    assert render_chain.claim_slot(sid, 1, owner="pre_render") == "", \
-        "turn 1's slot is spent — a repeat claim in the same turn must fail"
-
-    assert render_chain.claim_slot(sid, 2, owner="pre_render") == "pre_render", (
-        "turn 2 must own its OWN render slot; a session-wide slot is the "
-        "'one render per session' defect")
-    assert render_chain.render_slot_used(sid, 2) == "pre_render"
-
 
 # ---------------------------------------------------------------------------
 # M58-02b — continuation must fire on the INTENDED path, not the unknown one

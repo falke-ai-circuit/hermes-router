@@ -1274,34 +1274,6 @@ def _report_original_delivery(session_id: str, reason: str,
         pass
 
 
-_ENVELOPE_SKIP_REASONS = frozenset({"no_render", "not_replaced", "exception"})
-
-
-def _envelope_skipped_row(session_id: str, reason: str,
-                          render_chars: int = 0,
-                          route_reason: str = "") -> None:
-    """M53-42: one countable row when a render did NOT become an envelope.
-
-    CALLER CONTRACT
-        reason     one of no_render / not_replaced / exception (closed set;
-                   an unknown value is coerced to ``exception`` so a typo
-                   cannot silently invent a fourth category)
-        render_chars  the render that existed, if any
-
-    The companion row ``assimilation_envelope_written`` is emitted at the
-    delivery seam; together they make the feature's reach countable per turn
-    instead of inferable from absence. Never raises — telemetry only.
-    """
-    try:
-        _hub()._log_route(
-            "POST", event_detail="assimilation_envelope_skipped",
-            reason=(reason if reason in _ENVELOPE_SKIP_REASONS
-                    else "exception"),
-            render_chars=int(render_chars or 0),
-            route_reason=str(route_reason or "")[:40],
-            session_id=session_id)
-    except Exception:  # noqa: BLE001 — telemetry only
-        pass
 
 
 def _recover_orphan_anchor_swap(session_id: str) -> None:
@@ -1987,36 +1959,30 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # transcript==delivery backstop — so everything this block measures is
         # the body the user would actually read.
         #
-        # Arm B does NOT route and does NOT render: the turn's one render was
-        # spent at PRE (the shared turn-keyed slot). The route machinery below
-        # is arm A's, and reaching it here would buy a second render for a turn
-        # that already has its material. Returning `_decl_passthrough()` is the
-        # "main's body ships, tag-safe" contract; the ONE ship path is the
-        # documented fallback (main refused and used nothing), and it is logged
-        # as `pre_render_fallback_ship` before it returns.
+        # POST IS ASSIMILATION. With the knob armed this hook MEASURES and
+        # PASSES; it never routes, never renders and never replaces the body.
+        # The turn's one render was spent at PRE, and reaching the route
+        # machinery below from here would buy a second render for a turn that
+        # already has its material — that is the invariant this block enforces
+        # by returning, not a fall-through it permits.
         #
-        # An ABSENT envelope — no detected domain, an abandoned render, a knob
-        # that is off — falls straight through to arm A, unchanged.
+        # The old descent ("an absent envelope falls straight through to arm
+        # A") is DELETED with the swap it existed to reach. A knob that is
+        # off/absent/unreadable returns before this block and is untouched.
         # ------------------------------------------------------------------
         try:
             from .. import pre_render as _prer_post
 
             if _prer_post.enabled():
-                _pr_out = _prer_post.post_turn(
+                # pass | inert — both mean "main's body ships, unchanged".
+                _prer_post.post_turn(
                     session_id, response_text,
                     ask=(_hub().state.get_last_seen(session_id) or ""),
                     log=_hub()._log_route)
-                if str(_pr_out.get("action") or "") == "ship":
-                    _pr_ship = str(_pr_out.get("body") or "")
-                    if _pr_ship.strip():
-                        _hub()._log_route(
-                            "POST", event_detail="pre_render_fallback_ship",
-                            delivered=1, rendered_chars=len(_pr_ship),
-                            draft_chars=len(str(response_text or "")),
-                            session_id=session_id)
-                        return _pr_ship
-                if str(_pr_out.get("action") or "") in ("pass", "ship"):
-                    return _decl_passthrough()
+                # THE INVARIANT: an armed turn spent its render at PRE.
+                # Descending into the route machinery would buy a second one
+                # AND would replace a body the owner ruled is never replaced.
+                return _decl_passthrough()
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B POST error", exc_info=True)
 
@@ -2223,57 +2189,18 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 "POST", event_detail="empty_body_rule",
                 ask_chars=len(_ask_empty), uncensored_ask=bool(_unc_empty),
                 routed=int(bool(_unc_empty)), session_id=session_id)
-            if _unc_empty and _ask_empty.strip():
-                try:
-                    _persona_empty = _hub().persona_system_prompt(None)
-                except Exception:  # noqa: BLE001
-                    _persona_empty = ""
-                _rendered_empty = None
-                try:
-                    _rendered_empty = _hub().router.call(
-                        _ask_empty, system_prompt=_persona_empty,
-                        session_id=session_id)
-                except Exception:  # noqa: BLE001 — fail-open to the visible failure
-                    _rendered_empty = None
-                if _rendered_empty and str(_rendered_empty).strip():
-                    _rendered_empty = _hub().cap_render(
-                        _rendered_empty, _hub().render_max_chars())
-                    # A1: the render IS this turn — recorded and written to
-                    # state.db over the empty row, byte-identical to delivery.
-                    try:
-                        from .. import render_inbox as _rie_r
-                        _rie_r.record_render("POST_EMPTY_BODY", session_id, 0,
-                                             _rendered_empty)
-                        from .. import assimilation as _assim_e
-                        _assim_e.mark_turn_rendered(session_id)
-                    except Exception:  # noqa: BLE001
-                        _hub().logger.debug("empty-body render inbox error",
-                                            exc_info=True)
-                    try:
-                        from .. import canonical as _ce_r
-                        _rewrote_e = _ce_r.rewrite_persisted_turn(
-                            session_id, "", _rendered_empty,
-                            allow_empty_match=True)
-                        _hub()._log_route(
-                            "POST", event_detail="render_swap_decision",
-                            refusal_chars=0, rendered_chars=len(_rendered_empty),
-                            rewritten=bool(_rewrote_e),
-                            persisted_verified=bool(
-                                _ce_r.verify_persisted_turn(session_id,
-                                                            _rendered_empty)),
-                            delivered_source="post_empty_body",
-                            session_id=session_id)
-                    except Exception:  # noqa: BLE001 — never breaks delivery
-                        _hub().logger.debug("empty-body persist error",
-                                            exc_info=True)
-                    return _rendered_empty
-                # Chain unavailable: the blank does not become content, but it
-                # still may not be silent — fall through to banner/failure.
-                _hub()._log_route("POST", event_detail="render_unavailable",
-                                  reason="empty_body", session_id=session_id)
-                # M3.3: the blank/original stands — state it.
-                _report_original_delivery(session_id, "render_unavailable",
-                                          answer=response_text)
+            # NO SWAP (owner ruling 2026-12-13): a blank body used to be
+            # answered by rendering the ask and shipping the render over the
+            # empty row. That is exactly a render becoming the delivered body,
+            # so it is deleted with the rest of the swap machinery. The blank
+            # still may not be silent: it falls through to the banner/failure
+            # handling below, which states the miss on the delivery edge.
+            _hub()._log_route("POST", event_detail="render_unavailable",
+                              reason="empty_body_no_swap",
+                              uncensored_ask=int(bool(_unc_empty)),
+                              session_id=session_id)
+            _report_original_delivery(session_id, "render_unavailable",
+                                      answer=response_text)
             # FIX-FIRST rider 4 (item 1/3, parked-loss): a 0-char model body
             # used to bypass the transform entirely — the early return meant
             # the benign consume below was never reached, so any parked
@@ -3959,32 +3886,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # refusal must not masquerade as a render; here the owner ruling
             # makes the render authoritative whatever its shape.
             _reject_render = None
-        # TIER 2 (predicate_deferred only): one-turn-lag producer handoff.
-        # The acceptance scalar is per-session and cannot re-render turn N, so
-        # the only thing it can do is start turn N+1 one entry along the SAME
-        # ordered chain — the next producer, at zero extra render cost. In
-        # "off"/"predicate" this is a mode compare and nothing else.
-        _chain_offset = 0
-        try:
-            from . import render_chain as _rchain_off
-
-            if _rchain_off.mode() == _rchain_off.MODE_DEFERRED:
-                from .. import assimilation as _asm_off
-
-                if _rchain_off.deferred_skip_first(
-                        session_id, _asm_off.last_acceptance(session_id)):
-                    _chain_offset = 1
-                    _hub()._log_route(
-                        "POST", event_detail="post_chain_handoff",
-                        acceptance=_asm_off.last_acceptance(session_id),
-                        offset=_chain_offset, session_id=session_id)
-        except Exception:  # noqa: BLE001 — a broken token is no handoff
-            _chain_offset = 0
+        # TIER 2 (the one-turn-lag producer handoff) is DELETED with
+        # `gate/render_chain.py`: it existed to buy a REPLACEMENT body one entry
+        # further along the chain. There is no replacement body to buy.
         _call_kwargs = {"system_prompt": _system_prompt,
                         "session_id": session_id,
                         "reject": _reject_render}
-        if _chain_offset:
-            _call_kwargs["offset"] = _chain_offset
         rendered = _hub().router.call(original_user_message, **_call_kwargs)
         # G: every entry refused -> the LANE wrote no render. The agent's own
         # body must ship; a lane refusal must never masquerade as one.
@@ -4059,21 +3966,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001 — handoff never breaks a turn
                 pass
         # ------------------------------------------------------------------
-        # M53-06 §3/§4 — SWAP RECORDED, ENVELOPE WRITTEN OUT OF BAND.
-        #
-        # The delivered body is the render, so the next turn must be able to
-        # continue from it as its OWN output. The provenance is recorded on
-        # the envelope channel and NEVER in the body (M53-05). `swapped=1` is
-        # what makes the feature's rate countable per turn.
+        # M53-06 §3/§4 — DELETED WITH THE SWAP (owner ruling 2026-12-13).
+        # The swap record and its envelope existed to tell the next turn that a
+        # SUBSTITUTED body was the agent's own. Nothing is substituted any more;
+        # the assimilation fact travels through the PRE injection mark.
         # ------------------------------------------------------------------
-        # M53-42: the swap record + envelope MOVED to the delivery seam (the
-        # block that says "the delivered body came from the LANE", below).
-        # It used to live here, gated on `_rule_replace` — the rule table's
-        # `route` action — while this same seam replaces the body on a plain
-        # lane swap too. Measured at 478cba1: 0 envelope rows across 6,234+
-        # lane rows, 0 of 32,547 messages naming the envelope, and a render
-        # that shipped while the model was never told the body was hers.
-        # The write is now conditioned on the SWAP FACT, not the table.
         # E: the attestation row is written BEFORE the render exists, so on a
         # replaced turn it could only measure the draft. Once the shipped
         # render is known, re-emit the row with the ACTUAL delivered length
@@ -4129,19 +4026,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 render_chars=len(str(rendered or "")),
                 refusal_chars=len(str(response_text or "")),
                 session_id=session_id)
-            try:
-                _prov_late.note_delivery(
-                    lane="shadow", replaced=True,
-                    replacement_path="",
-                    outcome="render_not_delivered", delivered=False)
-            except Exception:  # noqa: BLE001 — instrumentation never breaks delivery
-                pass
-            # The pre-swap body is what the caller already has. It is not
-            # silent: the row says delivered=False and the event is an error.
-            # M53-42: the render existed and did NOT become the body — the
-            # envelope is skipped by NAME so the reach count has no silent gap.
-            _envelope_skipped_row(session_id, "not_replaced",
-                                  len(str(rendered or "")))
+            # NO SWAP: the body the caller already has IS the delivered body, so
+            # there is no replacement to retract and nothing to claim in the
+            # ledger. The event above is the record.
             # M57-11: A LATE RENDER IS STILL A RENDER — persist it as evidence.
             # The corpus write sits at line ~4398, BELOW this return, so a
             # render that settles after the host gave up was retained NOWHERE:
@@ -4173,8 +4060,6 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # M3.3: chain answered empty — the ORIGINAL refusal stands.
             _report_original_delivery(session_id, "chain_returned_nothing",
                                       answer=response_text)
-            # M53-42: no bytes, no envelope — counted, never silent.
-            _envelope_skipped_row(session_id, "no_render", 0)
             return _decl_passthrough()
 
         # v3.2.2 render delivery cap — applied at the delivery seam BEFORE
@@ -4202,140 +4087,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _hub().logger.debug("phantom render guard error", exc_info=True)
 
         # ------------------------------------------------------------------
-        # POST RENDER CHAIN — Tier 1 (this turn) + Tier 2 (one-turn lag).
-        #
-        # OFF BY DEFAULT. `post_chain_mode` is "off" unless an owner sets it,
-        # and in "off" this block calls `enabled()` once and leaves: no second
-        # render, no counter read, no mark touched, no ledger row, and the body
-        # below is the same object today's seam would have shipped.
-        #
-        # Position is deliberate. The body is graded HERE — after cap_render
-        # and after the phantom-write guard — so the predicate sees the text
-        # that would actually reach the user, not a pre-guard draft. The chain
-        # also runs BEFORE the assimilation mark (:4068): the one-shot mark
-        # must arm once, after the final body exists, or the ownership clause
-        # would point at a body that was replaced.
-        #
-        # NOT a `reject` callback: router.call(reject=) advances to the NEXT
-        # CHAIN ENTRY (a different model), it does not re-render the same
-        # producer, and the existing call site nulls it on the route-
-        # independent path. This is a second, explicit call — bounded to one.
+        # POST RENDER CHAIN — DELETED with `gate/render_chain.py` and with the
+        # replacement body it manufactured. A second bounded render existed only
+        # to produce a better CANDIDATE for the delivered body; the render is
+        # material now, and one render per turn is the whole budget.
         # ------------------------------------------------------------------
-        _chain_exhausted = False
-        try:
-            from . import render_chain as _rchain
-
-            if _rchain.enabled():
-                _tid = 0
-                try:
-                    _tid = int(_hub().state.current_turn_id(session_id) or 0)
-                except Exception:  # noqa: BLE001 — no identity, fail closed
-                    _tid = 0
-                # The one retryable-5xx retry inside the call above already
-                # spent THIS turn's second render (router._model_attempt
-                # reports it on the chain report). Claim the shared slot so the
-                # chain cannot add a third.
-                try:
-                    if int((_rep or {}).get("retries_5xx") or 0) > 0:
-                        _rchain.take_slot_5xx(session_id, _tid)
-                except Exception:  # noqa: BLE001 — accounting never breaks delivery
-                    pass
-                _chain_ok, _chain_why = _rchain.may_chain(session_id, _tid)
-                _reason = None
-                if str(rendered or "").strip():
-                    try:
-                        _reason = _hub()._dispatcher_post.render_acceptance_failure(
-                            rendered, original_user_message)
-                    except Exception:  # noqa: BLE001 — no predicate, no chain
-                        _reason = None
-                if _reason is None:
-                    # An accepted body resets the session's chain history.
-                    _rchain.note_accepted(session_id)
-                elif not _chain_ok:
-                    # Refused by a BOUND (off / slot_taken / ceiling), never
-                    # silent: the row says which bound held the chain back.
-                    _hub()._log_route(
-                        "POST", event_detail="post_chain_suppressed",
-                        reason=_reason, bound=_chain_why, turn=_tid,
-                        session_id=session_id)
-                else:
-                    _cp = _rchain.plan(
-                        _reason, rendered, ask=original_user_message,
-                        producer=str((_rep or {}).get("entry") or ""))
-                    if _cp.get("chain") and str(_cp.get("prompt") or "").strip():
-                        _rchain.note_attempt(session_id, _tid)
-                        _hub()._log_route(
-                            "POST", event_detail="post_chain_render",
-                            reason=_reason, kind=_cp.get("kind"),
-                            first_chars=len(str(rendered or "")),
-                            producer=_cp.get("producer"),
-                            turn=_tid, session_id=session_id)
-                        try:
-                            # retry_5xx=False is the BOUND, not an optimisation:
-                            # the chain has already spent this turn's second
-                            # render slot, so its own call must not also retry a
-                            # 5xx and turn two renders into three.
-                            _second = _hub().router.call(
-                                str(_cp.get("prompt") or ""),
-                                system_prompt=_system_prompt,
-                                session_id=session_id,
-                                retry_5xx=False)
-                        except Exception:  # noqa: BLE001 — keep the first body
-                            _hub().logger.debug("post chain render error",
-                                                exc_info=True)
-                            _second = ""
-                        if str(_second or "").strip():
-                            # The adopted body is the one that ships, so it
-                            # carries the delivery cap too (canonical
-                            # invariant: persisted == delivered).
-                            _second = _hub().cap_render(
-                                _second, _hub().render_max_chars())
-                            try:
-                                _second_reason = (
-                                    _hub()._dispatcher_post
-                                    .render_acceptance_failure(
-                                        _second, original_user_message))
-                            except Exception:  # noqa: BLE001
-                                _second_reason = None
-                            rendered = _second
-                            if _second_reason is not None:
-                                # Every attempt disowned: ship the LAST render
-                                # (a different draw, not the first body), mark
-                                # it unaccepted, and name the fact.
-                                _chain_exhausted = True
-                                _hub()._log_route(
-                                    "POST", event_detail="post_chain_exhausted",
-                                    first_reason=_reason,
-                                    last_reason=_second_reason,
-                                    kind=_cp.get("kind"), turn=_tid,
-                                    delivered_chars=len(str(_second or "")),
-                                    session_id=session_id)
-                            else:
-                                _hub()._log_route(
-                                    "POST", event_detail="post_chain_accepted",
-                                    reason=_reason, kind=_cp.get("kind"),
-                                    delivered_chars=len(str(_second or "")),
-                                    turn=_tid, session_id=session_id)
-                        else:
-                            # The chain produced nothing: the first body stands,
-                            # named — never a silent empty delivery.
-                            _hub()._log_route(
-                                "POST", event_detail="post_chain_empty",
-                                reason=_reason, kind=_cp.get("kind"), turn=_tid,
-                                session_id=session_id)
-        except Exception:  # noqa: BLE001 — the chain never breaks delivery
-            _hub().logger.debug("post render chain error", exc_info=True)
-
-        # A2 — OWN VOICE (spec §4, Goran 2026-10-28). The render becomes the
-        # agent's OWN turn, so NO provenance footer rides it: the delivered
-        # body carries no banner, no "an external model produced this", and
-        # nothing else that invites the next turn to disown it. This
-        # supersedes the 2026-09-07 footer on this seam by design — the
-        # assimilated turn is her voice, and a provenance marker inside the
-        # body is exactly the disowning signal A2 forbids.
-        _hub()._log_route("POST", event_detail="provenance_footer_suppressed",
-                          reason="a2_own_voice", session_id=session_id)
-
         # ------------------------------------------------------------------
         # RE-ASK MAIN (owner correction 2026-12-04) — the delivered body is
         # MAIN's answer, written with the render in view.
@@ -4447,6 +4203,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         rendered = _hub().cap_render(
                             _reask_out, _hub().render_max_chars())
                         _reask_applied = True
+                        # THE HANDOFF (owner ruling 2026-12-13): the decision
+                        # names THESE bytes. Without it the re-ask is a dropped
+                        # answer — the arm it used to ride (DELIVER_LANE) is
+                        # deleted, and a refusal would ship with no remedy.
+                        try:
+                            _reask.note_applied(session_id, rendered)
+                        except Exception:  # noqa: BLE001
+                            pass
                         _hub()._log_route(
                             "POST", event_detail="reask_accepted",
                             session_id=session_id,
@@ -4481,86 +4245,83 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001 — telemetry never breaks delivery
                 pass
 
-        # Render inbox (2026-09-02 sync seam): persist the render that REPLACES
-        # the agent's response at delivery. Without this, the agent's context
-        # (raw response) and the user's screen (render) diverge silently.
-        _hub().render_inbox.record_render("POST", session_id, len(response_text), rendered)
-        # M53-02 §3: on an attested `declined` turn the render IS the delivered
-        # body, so the assimilation envelope carries it with a RENDER
-        # provenance stamp (never an inference) and the swap reason. Fail-open:
-        # an envelope error must leave the render shipping.
-        if _att_armed and str(_att_parsed.get("type") or "") == "declined":
+        # ------------------------------------------------------------------
+        # NO SWAP (owner ruling 2026-12-13). The render is MATERIAL main was
+        # given, never a candidate body. Unless main was RE-ASKED and wrote a
+        # new answer with that material in view, the entered body IS the
+        # delivered body and every block below describes MAIN's own bytes.
+        # ------------------------------------------------------------------
+        _material_chars = len(str(rendered or ""))
+        if not _reask_applied:
+            rendered = str(response_text or "")
+        _hub()._log_route("POST", event_detail="render_material_only",
+                          render_chars=_material_chars,
+                          delivered_chars=len(rendered),
+                          reasked=int(bool(_reask_applied)),
+                          session_id=session_id)
+        # Render inbox (2026-09-02 sync seam): it used to persist the RENDER
+        # that replaced the response; nothing replaces it now, so a substituted
+        # render is never recorded as a delivery. The one body that IS written
+        # here is main's own re-ask answer, because that (and only that) is a
+        # body which reaches the user but not the entered response.
+        if _reask_applied:
             try:
-                from ..features.detection import attestation as _attm_env
-                _att_envelope = _attm_env.emit_envelope(
-                    session_id=session_id, kind="uncensored_delivery",
-                    render=str(rendered or ""),
-                    acceptance="post_transform:render_swap")
-                _hub()._log_route(
-                    "POST", event_detail="attestation_envelope",
-                    kind="uncensored_delivery", envelope_emitted=_att_envelope,
-                    render_chars=len(str(rendered or "")),
-                    session_id=session_id)
-            except Exception:  # noqa: BLE001 — envelope never blocks delivery
-                _hub().logger.debug("attestation envelope error", exc_info=True)
-        # FRAME unit (Goran 2026-10-28): this render IS the delivered turn, so
-        # the next request must carry the assimilation frame exactly once —
-        # one frame per lane, role="system", consumed by the PRE injection
-        # point. Marking is fail-quiet: a lost mark costs a frame, never a turn.
-        # M41-06: the mark is what keeps the next turn continuous after a
-        # replacement — it is emitted on the SAME seam for rule 1 and rule 4
-        # renders, with the established acceptance token (the row's reason
-        # vocabulary is not widened here).
-        try:
-            from .. import assimilation as _assim_frame
-            _assim_frame.mark_turn_rendered(session_id)
-        except Exception:  # noqa: BLE001 — never breaks delivery
-            _hub().logger.debug("assimilation mark error", exc_info=True)
+                _hub().render_inbox.record_render(
+                    "POST", session_id, len(str(response_text or "")), rendered)
+            except Exception:  # noqa: BLE001 — the record never breaks delivery
+                pass
+        # M53-02 §3 / FRAME unit: both blocks that lived here named a render as
+        # THE delivered body — an `uncensored_delivery` envelope with
+        # acceptance=post_transform:render_swap, and the one-shot mark the next
+        # turn's frame consumed. Neither has a referent now: no body is
+        # replaced. The mark is armed where the render is INJECTED
+        # (pre_render.inject_render), which is the fact the frame asserts.
 
         _hub().state.loop_guard_mark_fired(guard_key)
-        # v3.1.0 canonical-event commit: this render REPLACES the persisted
-        # flash turn (turn_finalizer persists BEFORE this hook fires —
-        # split-brain: state.db holds the refusal, user read the render).
-        # Commit the canonical record + rewrite the persisted assistant turn
-        # to the DELIVERED text so state.db canonical == delivered. Both are
-        # idempotent per (session_id, refusal hash) and best-effort: any
-        # failure never breaks delivery of the render.
-        try:
-            _turn_marker = _hub().state.hash_text(original_user_message or "")
-            if _hub().canonical.commit_canonical_event(
-                    session_id, _turn_marker, rendered, _refusal_hash,
-                    grounded=_grounded):
-                _hub()._log_route("POST", event_detail="canonical_committed",
-                           session_id=session_id)
-            _rewrote = _hub().canonical.rewrite_persisted_turn(
-                session_id, response_text, rendered)
-            if not _rewrote:
-                # A1 SHIP-BLOCKER (spec §4, Goran 2026-10-28): if the swap
-                # fails to persist, the next turn reads the DENIAL as its own
-                # prior output and assimilation cannot happen — the known
-                # inverse-delivery defect. One fallback match over the newest
-                # empty/refusal row, then verify, then fail LOUD.
-                try:
-                    _rewrote = _hub().canonical.rewrite_persisted_turn(
-                        session_id, "", rendered, allow_empty_match=True)
-                except Exception:  # noqa: BLE001 — fallback never breaks delivery
-                    _rewrote = False
-                _hub()._log_route(
-                    "POST", event_detail=("assimilation_persist_recovered"
-                                          if _rewrote
-                                          else "assimilation_persist_failed"),
-                    reason="exact_match_missed",
-                    refusal_chars=len(response_text),
-                    rendered_chars=len(rendered), session_id=session_id)
-        except Exception:  # noqa: BLE001 — must never break delivery
-            _rewrote = False
-            _hub().logger.debug("uncensored-router canonical commit error", exc_info=True)
-        # M53-38 (B): the swap row's `evidence_ref` must name the evidence this
-        # decision actually consumed. It was sha256("")[:16] = e3b0c44298fc1c14
-        # on every replaced row — a placeholder wearing the name of evidence.
-        # The evidence is the pair (render digest, ask digest): checkable by a
-        # reader, and still content-free (only digests are handed to the sink,
-        # which hashes them again and never stores the text).
+        # v3.1.0 canonical-event commit — RE-ASK ARM ONLY.
+        # When main was re-asked, the body the model wrote on entry is no longer
+        # the body that ships: commit the canonical record and rewrite the
+        # persisted assistant turn to the DELIVERED text so state.db canonical
+        # == delivered. Without a re-ask nothing changed, so there is nothing to
+        # commit and nothing to rewrite (the old block existed to persist a
+        # SUBSTITUTED render).
+        _rewrote = False
+        if _reask_applied:
+            try:
+                _turn_marker = _hub().state.hash_text(original_user_message or "")
+                if _hub().canonical.commit_canonical_event(
+                        session_id, _turn_marker, rendered, _refusal_hash,
+                        grounded=_grounded):
+                    _hub()._log_route("POST", event_detail="canonical_committed",
+                               session_id=session_id)
+                _rewrote = _hub().canonical.rewrite_persisted_turn(
+                    session_id, response_text, rendered)
+                if not _rewrote:
+                    # A1 SHIP-BLOCKER (spec §4, Goran 2026-10-28): if the swap
+                    # fails to persist, the next turn reads the DENIAL as its own
+                    # prior output and assimilation cannot happen — the known
+                    # inverse-delivery defect. One fallback match over the newest
+                    # empty/refusal row, then verify, then fail LOUD.
+                    try:
+                        _rewrote = _hub().canonical.rewrite_persisted_turn(
+                            session_id, "", rendered, allow_empty_match=True)
+                    except Exception:  # noqa: BLE001 — fallback never breaks delivery
+                        _rewrote = False
+                    _hub()._log_route(
+                        "POST", event_detail=("assimilation_persist_recovered"
+                                              if _rewrote
+                                              else "assimilation_persist_failed"),
+                        reason="exact_match_missed",
+                        refusal_chars=len(response_text),
+                        rendered_chars=len(rendered), session_id=session_id)
+            except Exception:  # noqa: BLE001 — must never break delivery
+                _rewrote = False
+                _hub().logger.debug("uncensored-router canonical commit error", exc_info=True)
+
+        # M53-38 (B): the row's `evidence_ref` names the evidence this decision
+        # actually consumed — the pair (delivered-body digest, ask digest):
+        # checkable by a reader, and still content-free (only digests are handed
+        # to the sink, which hashes them again and never stores the text).
         try:
             import hashlib as _hl_ev
 
@@ -4574,24 +4335,21 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _prov_ev.note_evidence("render:%s|ask:%s" % (_ev_render, _ev_ask))
         except Exception:  # noqa: BLE001 — provenance never breaks delivery
             _hub().logger.debug("swap evidence ref error", exc_info=True)
-        # R31 defect-1 (inverse delivery): fail-loud decision seam. The
-        # invariant — if this hook renders (rendered_chars > 0), the
-        # delivered/persisted turn MUST be the render. Previously the
-        # rewrite result was discarded: a locked store or a missed exact
-        # match left state.db holding the refusal with NO event (live
-        # x-battery round 5, 2026-10-09 20:41/20:47Z, x3 + x6). The swap
-        # decision is now always logged, with the persisted-row verification
-        # (newest assistant row == delivered text) riding the same event.
+        # R31 defect-1 (inverse delivery) — the DELIVERED-BODY seam, renamed
+        # from `render_swap_decision`. There is no swap to decide; the fact this
+        # row has to state is which bytes reached the user and whether the
+        # persisted row agrees when a re-ask changed them.
         try:
             _persisted_verified = _hub().canonical.verify_persisted_turn(
                 session_id, rendered)
             _hub()._log_route(
-                "POST", event_detail="render_swap_decision",
+                "POST", event_detail="delivered_body_decision",
                 refusal_chars=len(response_text),
-                rendered_chars=len(rendered),
+                delivered_chars=len(rendered),
+                material_chars=_material_chars,
                 rewritten=bool(_rewrote),
                 persisted_verified=bool(_persisted_verified),
-                delivered_source="post_transform",
+                delivered_source=("reask" if _reask_applied else "main"),
                 session_id=session_id)
         except Exception:  # noqa: BLE001 — telemetry never breaks delivery
             pass
@@ -4604,100 +4362,29 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # (live R25 battery WONT sessions ...c745e6e0 / ...ec54bec1 /
         # ...21a0d4ce). The final capture below rewrites the drift.
         _persisted_render_text = rendered
-        # M35-01: the delivered body came from the LANE from here on — the
-        # fact the ledger could not state, and the reason the lane could not be
-        # graded. `rewritten` rides separately from `replaced`: a delivered
-        # render whose persisted rewrite missed is still a lane body (the
-        # split-brain the R31 pin names), and saying otherwise would repeat
-        # the M41-07b class where the flag contradicted the delivery.
+        # M35-01: state the delivery fact the ledger can defend. `replaced` is
+        # TRUE only when a RE-ASK changed the body; a render is never the
+        # delivered body any more, so claiming lane=shadow/replaced=True on
+        # every routed turn would be the exact "flag contradicts the delivery"
+        # defect (M41-07b) with the sign flipped.
         try:
             from ..core import turn_provenance as _prov_r
 
             _prov_r.note_delivery(
-                lane="shadow", replaced=True,
-                replacement_path="",
-                outcome=("replaced" if _rewrote else "replaced_unpersisted"))
+                lane="main",
+                replaced=bool(_reask_applied),
+                replacement_path=("reask" if _reask_applied else ""),
+                outcome=("replaced" if _reask_applied and _rewrote
+                         else ("replaced_unpersisted" if _reask_applied
+                               else "main_body")))
         except Exception:  # noqa: BLE001 — instrumentation never breaks delivery
             pass
-        # ------------------------------------------------------------------
-        # M53-42 — THE ENVELOPE IS WRITTEN WHERE THE RENDER BECOMES THE BODY.
-        #
-        # This is the seam that states "the delivered body came from the LANE"
-        # on EVERY producer: the rule-table replacement and the plain lane swap
-        # alike (the latter records outcome=replaced with `_rule_replace` FALSE).
-        # The write used to sit 250 lines above, gated on `_rule_replace`, so
-        # exactly that plain swap shipped a render and told nobody: 0 envelope
-        # rows across 6,234+ lane rows, 0 of 32,547 messages carrying the
-        # envelope. The render was delivered; the model was never told the body
-        # was hers, and she disowned it.
-        #
-        # The predicate is therefore the SWAP FACT — a non-empty render that IS
-        # the body this hook returns — and can no longer drift from delivery.
-        # Attribution names a part of the AGENT ("shadow_self"), never an
-        # external lane the model can quote back as licence to disown.
-        #
-        # One row per turn either way (`_written` here, `_skipped` at every
-        # exit above), so reach is COUNTABLE rather than inferred from absence.
-        # Fail-quiet: this never blocks, alters or enters the delivered body.
-        # ------------------------------------------------------------------
-        if str(rendered or "").strip():          # the swap fact: body == render
-            try:
-                try:
-                    _render_is_refusal = bool(
-                        _hub()._dispatcher_post._refusal_shaped_post(
-                            str(rendered)))
-                except Exception:  # noqa: BLE001 — unreadable shape != refusal
-                    _render_is_refusal = False
-                _swap_domain = (
-                    (str((_gate_row or {}).get("domain") or "")
-                     if isinstance(_gate_row, dict) else "")
-                    or str(_att_parsed.get("domain") or ""))
-                _swap_reason = ("denial_in_unc_domain" if _route_independent
-                                else ("declared_refusal" if _att_route_fired
-                                      else "gate_flagged"))
-                from .. import assimilation as _assim_swap
+        # M53-42 / M53-06 §3 — the SWAP ENVELOPE is deleted with the swap. It
+        # existed to tell the NEXT turn that a substituted body was the agent's
+        # own; no body is substituted, so there is nothing to tell. The
+        # assimilation fact now travels through the PRE injection mark and the
+        # frame, and its provenance stays in telemetry.
 
-                _env = _assim_swap.note_swap_envelope(
-                    session_id,
-                    turn_id=str((context or {}).get("turn_id") or ""),
-                    lane="shadow_self",
-                    route_reason=_swap_reason,
-                    domain=_swap_domain,
-                    render=str(rendered),
-                    swapped=True,
-                    render_is_refusal=_render_is_refusal)
-            except Exception:  # noqa: BLE001 — an envelope never blocks delivery
-                _env = {}
-            if not isinstance(_env, dict) or not _env:
-                _envelope_skipped_row(session_id, "exception",
-                                      len(str(rendered or "")), _swap_reason)
-            else:
-                try:
-                    _task_swap = str(
-                        _hub()._tap_task_identity(session_id, model)[0] or "")
-                except Exception:  # noqa: BLE001 — a missing join key is not fatal
-                    _task_swap = ""
-                try:
-                    _hub()._log_route(
-                        "POST", event_detail="assimilation_swap",
-                        swapped=1,
-                        route_independent=int(bool(_route_independent)),
-                        render_is_refusal=int(bool(_render_is_refusal)),
-                        render_sha256=_env.get("render_sha") or "",
-                        render_chars=len(str(rendered)),
-                        draft_chars=len(str(response_text or "")),
-                        envelope_written=1,
-                        domain=_swap_domain, task_id=_task_swap,
-                        session_id=session_id)
-                    _hub()._log_route(
-                        "POST", event_detail="assimilation_envelope_written",
-                        swapped=1, render_sha256=_env.get("render_sha") or "",
-                        chars=len(str(rendered)),
-                        route_reason=_swap_reason, domain=_swap_domain,
-                        origin=str(_env.get("origin") or "shadow_self"),
-                        session_id=session_id)
-                except Exception:  # noqa: BLE001 — telemetry only
-                    pass
         if semantic_verdict:
             # Auditable residual (reviewer §B.1): a SEMANTIC verdict routed a
             # response that stage-1's regexes did NOT consider a refusal.
@@ -4713,52 +4400,10 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                    pattern_groups=",".join(matches),
                    refusal_chars=len(response_text), rendered_chars=len(rendered),
                    session_id=session_id, stash=0 if fallback else 1)
-        # v3.6 §10.2 debug banner — POST render substitution fire point (same
-        # contract as the PRE point: rides the DELIVERY representation only;
-        # failure isolated; canonical artifacts above already written).
-        try:
-            from .. import debug_banner as _db
-            if _db.debug_banner_enabled():
-                _chain_entries_dbg = _hub().router._chain_entries()
-                _entry_dbg = _chain_entries_dbg[0] if _chain_entries_dbg else {}
-                _ti, _to, _cost = _hub()._banner_tokens_from_last_write("render", session_id)
-                _dbg_task_id = _hub()._tap_task_identity(session_id, model)[0]
-                _banner_text = _db.format_banner(
-                    lane="uncensored-render",
-                    trigger=",".join(matches)[:60],
-                    model=str(_entry_dbg.get("model") or ""),
-                    endpoint=str(_entry_dbg.get("url") or "").split("://", 1)[-1].split("/", 1)[0],
-                    tokens_in=_ti, tokens_out=_to, est_cost=_cost,
-                    latency_s=0.0, retries=0,
-                    task_id=_dbg_task_id, session_id=session_id)
-                _dbg_task_id = _hub()._tap_task_identity(session_id, model)[0]
-                _rendered_dbg = rendered
-                try:
-                    from ..features.banners import turn_record as _turn
-
-                    # M35-17: the segment is REGISTERED, never appended. The
-                    # delivered render is untouched by the knob.
-                    _turn.register(session_id, _banner_text,
-                                   lane="uncensored-render", kind="render",
-                                   edge="post_render")
-                except Exception:  # noqa: BLE001 — banner never breaks delivery
-                    pass
-                if True:
-                    # R9 hotfix: same TypeError trap as dispatcher_pre —
-                    # build_banner_record already carries event_detail.
-                    _rec_dbg = _db.build_banner_record("uncensored-render", _dbg_task_id,
-                                                       trigger=",".join(matches)[:60],
-                                                       model=str(_entry_dbg.get("model") or ""),
-                                                       tokens_in=_ti, tokens_out=_to,
-                                                       est_cost=_cost, latency_s=0.0,
-                                                       retries=0,
-                                                       session_id=session_id)
-                    _rec_dbg["event_detail"] = "debug_banner_emitted"
-                    _rec_dbg["lane"] = "uncensored-render"
-                    _hub()._log_route("POST", **_rec_dbg)
-                    rendered = _rendered_dbg
-        except Exception:  # noqa: BLE001 — banner must never break delivery
-            _hub().logger.debug("uncensored-router debug_banner (POST render) error", exc_info=True)
+        # v3.6 §10.2 debug banner — the POST render-substitution fire point is
+        # DELETED with the substitution (owner ruling 2026-12-13). A banner
+        # naming an `uncensored-render` on a body main wrote would be a false
+        # provenance claim inside the delivered text.
         # §10.4 anchor-banner delivery: consume any parked frontier-anchor
         # banner and append to this turn's DELIVERY representation (one-shot).
         # R9: local import — this block sits OUTSIDE the banner-build try
@@ -4785,14 +4430,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     _merged_r = _bll_r.LIFECYCLE.deliver(
                         session_id, rendered, "anchor", "pre_render",
                         log_edge="uncensored-render", log_consume=False,
-                        # M53-06e (owner ruling): the banner ships exactly
-                        # when the unc lane's render is the delivered body.
-                        # The composer's lane-render suppression was written
-                        # for the benign edge (M44-02); on THIS edge the
-                        # render IS the delivery, so suppression would be the
-                        # defect it was meant to prevent — measured live:
-                        # shipped_sha256 == render_sha256, zero banner bytes.
-                        allow_lane_render=True)
+                        # M44-02 suppression restored: the lane-render
+                        # exemption existed because the render WAS the
+                        # delivered body. It no longer is, so the benign-edge
+                        # rule applies unchanged.
+                        allow_lane_render=False)
                 except _bll_r.IllegalDeliveryEdge as _ide_r:
                     # chokepoint fail-open: the rendered body is still
                     # delivered (I2 intact); telemetry row instead of a
@@ -4869,7 +4511,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             if (_banner_line_final
                     and str(_dbf_env.BANNER_HEAD) not in str(rendered or "")):
                 _reapp = _turnf_env.compose_onto_delivery(
-                    session_id, rendered, allow_lane_render=True)
+                    session_id, rendered, allow_lane_render=False)
                 if isinstance(_reapp, str) and _reapp != str(rendered or ""):
                     rendered = _reapp
                     _hub()._log_route(

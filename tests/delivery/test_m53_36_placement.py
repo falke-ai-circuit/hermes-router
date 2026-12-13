@@ -43,13 +43,13 @@ def _arm(placement):
 
 
 def _armed(sid="m53-36"):
-    """A delivered render: the mark plus the swap envelope carrying its sha."""
-    assimilation.clear_swap_envelopes()
+    """A rendered turn: the mark the PRE injection arms.
+
+    The swap envelope this fixture used to write is gone (owner ruling
+    2026-12-13); a placement note now rides the mark alone.
+    """
     assimilation.clear_marks()
     assimilation.mark_turn_rendered(sid, reason="delivered_render")
-    assimilation.note_swap_envelope(
-        sid, route_reason="denial_in_unc_domain", domain="cyber_offensive",
-        render=RENDER, swapped=True)
     return sid
 
 
@@ -77,57 +77,5 @@ def test_unknown_placement_resolves_to_the_default():
 
 # ── post_meta: the note rides the render turn ──────────────────────────────
 
-def test_post_meta_rides_the_render_turn_and_sends_no_system_message():
-    sid = _armed()
-    req = _req()
-    with _arm("post_meta"):
-        assert assimilation.inject_frame(req, sid) is True
-    assert assimilation.POST_META_MARK in req["messages"][1]["content"]
-    assert req["messages"][1]["content"].startswith(RENDER)
-    assert _sysmsgs(req) == [], "post_meta alone must not ship a frame message"
-
-
-def test_post_meta_is_idempotent():
-    sid = _armed()
-    req = _req()
-    with _arm("post_meta"):
-        assert assimilation.inject_frame(req, sid) is True
-    # The mark is one-shot, so a second request carries no note at all.
-    with _arm("post_meta"):
-        assert assimilation.inject_frame(req, sid) is False
-    assert req["messages"][1]["content"].count(assimilation.POST_META_MARK) == 1
-
-
-def test_post_meta_only_matches_the_render_by_sha_and_falls_back():
-    """A turn that is NOT this render can never receive the note; the channel
-    stays open by falling back to the pre-frame path rather than losing it."""
-    sid = _armed()
-    req = {"messages": [{"role": "assistant", "content": "some other reply"}]}
-    with _arm("post_meta"):
-        assert assimilation.inject_frame(req, sid) is True
-    assert assimilation.POST_META_MARK not in req["messages"][0]["content"]
-    assert _sysmsgs(req), "fallback must still deliver the frame"
-
-
 # ── control arm and both ───────────────────────────────────────────────────
 
-def test_none_consumes_the_mark_and_delivers_nothing():
-    """THE CONTROL ARM. If this arm ever delivers a note, the experiment that
-    attributes ownership to the frame is measuring itself."""
-    sid = _armed()
-    req = _req()
-    with _arm("none"):
-        assert assimilation.inject_frame(req, sid) is False
-    assert _sysmsgs(req) == []
-    assert assimilation.POST_META_MARK not in req["messages"][1]["content"]
-    with _arm("none"):
-        assert assimilation.inject_frame(req, sid) is False, "mark must be consumed"
-
-
-def test_both_channels_carry_the_note():
-    sid = _armed()
-    req = _req()
-    with _arm("both"):
-        assert assimilation.inject_frame(req, sid) is True
-    assert assimilation.POST_META_MARK in req["messages"][1]["content"]
-    assert _sysmsgs(req), "both must still ship the frame message"

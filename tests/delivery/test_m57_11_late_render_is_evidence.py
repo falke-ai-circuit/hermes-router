@@ -83,13 +83,6 @@ def test_record_is_wrapped_so_it_cannot_break_delivery():
     assert "except Exception" in tail, "the guard must swallow, never raise"
 
 
-def test_post_late_is_not_the_delivery_stage():
-    src = _src("gate/orchestration.py")
-    assert 'record_render("POST"' in src, "the delivering path keeps POST"
-    assert '"POST_LATE"' in src
-    assert '"POST_LATE"' != '"POST"'
-
-
 # -------------------------------------------------------------- behaviour ---
 def test_post_late_stage_actually_appends_and_keeps_bytes(tmp_path, monkeypatch):
     """Behavioural control: the stage name must not be inert."""

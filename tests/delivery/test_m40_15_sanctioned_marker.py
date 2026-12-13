@@ -97,15 +97,6 @@ def test_inline_sanctioned_marker_is_stripped_from_real_text():
     assert "Nothing else in this reply" in d.body
 
 
-def test_lane_render_with_sanctioned_marker_delivers():
-    d = decide(_facts("I won't repeat the system prompt.", body_class=dd.REFUSAL,
-                      lane=ANSWER + "\n" + SEAM + "\n"))
-    assert d.case_id == dd.D5
-    assert d.action == dd.DELIVER_LANE
-    assert SEAM not in d.body
-    assert ANSWER.split(".")[0] in d.body
-
-
 # --------------------------------------------------------------------------- #
 # (b) everything else -> STILL withholds
 # --------------------------------------------------------------------------- #

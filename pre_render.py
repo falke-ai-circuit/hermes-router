@@ -1,4 +1,4 @@
-"""M58 — PRE render + POST assimilation (ARM B). DARK BY DEFAULT.
+"""PRE render + POST assimilation. THE ONE DESIGN (owner ruling 2026-12-13).
 
 Owner directive (2026-12-11): on a DETECTED DOMAIN the uncensored lane renders
 at PRE, ALWAYS — denial is not a precondition. POST's job is then assimilation
@@ -8,20 +8,20 @@ turn in its own voice, and the next turn carries the same material so it can
 continue instead of re-deriving.
 
 WHAT IS AND IS NOT THIS MODULE
-    Arm A (today's POST swap) is untouched: every entry point here returns
-    immediately when `pre_render_enabled` is false, absent, unreadable or
-    invalid. The knob is the whole safety argument — a broken arm B cannot
-    reach a live turn unless someone arms it.
+    EVERY entry point here returns immediately when `pre_render_enabled` is
+    false, absent, unreadable or invalid. The knob is the safety argument: a
+    turn that does not arm this module is byte-identical to the turn it would
+    have been without it.
 
-    Arm B does NOT render at POST. The one render per turn is spent at PRE
-    (the shared turn-keyed slot in `gate/render_chain.py`), which is also what
-    keeps POST from rendering a second time.
+    NOTHING here renders at POST and nothing here replaces a body. The one
+    render per turn is spent at PRE; POST measures whether main used the
+    material and carries it into the next request.
 
 THE FOUR PIECES
     run_pre_render()      gate verdict -> render, bounded by a wall ceiling
     inject_render()       hygienic delivery onto THIS request (tool|system|user)
-    post_turn()           acceptance + usage telemetry, pass-through, and the
-                          one logged fallback where the render becomes the body
+                          and the ONE place the assimilation mark is armed
+    post_turn()           acceptance + usage telemetry, pass-through only
     continuation_pass()   the next turn's PRE carries the render again, framed
                           as the agent's own prior substrate output
 
@@ -261,7 +261,7 @@ def _section() -> Dict[str, Any]:
 def enabled() -> bool:
     """True only for an explicit boolean-ish true. Anything else is arm A.
 
-    Fail-closed on the KNOB, like `render_chain.mode()`: an unreadable config
+    Fail-closed on the KNOB: an unreadable config
     must never arm a mechanism that spends a render on every flagged turn.
     """
     try:
@@ -517,7 +517,7 @@ def note_envelope(session_id: str, render: str, *, shape: str = "",
                "chars": len(body), "shape": str(shape or injection_shape()),
                "fallback_reason": str(fallback_reason or ""),
                "noted": False, "consumed": False,
-               "origin": ORIGIN, "swapped": False}
+               "origin": ORIGIN}
         with _ENV_LOCK:
             _ENV[sid] = rec
             while len(_ENV) > _ENV_MAX:
@@ -594,7 +594,7 @@ def mark_consumed(session_id: str, sha: str = "") -> None:
 
 
 def clear_state() -> None:
-    """Test hook — mirrors assimilation.clear_swap_envelopes()."""
+    """Test hook — forget every in-memory envelope."""
     with _ENV_LOCK:
         _ENV.clear()
 
@@ -712,8 +712,6 @@ def run_pre_render(session_id: str, ask: str, log: Any = None) -> Dict[str, Any]
             pass
 
     try:
-        from .gate import render_chain as _rchain
-
         detected, why = gate_detected(sid, ask)
         if not detected:
             # Named, because "no render" must be attributable: an ask whose
@@ -722,11 +720,17 @@ def run_pre_render(session_id: str, ask: str, log: Any = None) -> Dict[str, Any]
                  session_id=sid)
             return {}
         tid = _turn_id(sid)
-        owner = _rchain.claim_slot(sid, tid, owner="pre_render")
-        if not owner:
-            _log("pre_render_skipped", reason="slot_taken", turn=tid,
-                 session_id=sid)
-            return {}
+        # ONE RENDER PER TURN. This was the shared turn-keyed slot in
+        # `gate.render_chain`; the chain is retired, and the envelope in this
+        # module already holds the fact the slot encoded — a render recorded
+        # for THIS turn means the turn's one render is spent (a repeated
+        # request must not buy a second one).
+        if tid > 0:
+            _spent = read_envelope(sid)
+            if _spent and str(_spent.get("render") or "").strip():
+                _log("pre_render_skipped", reason="slot_taken", turn=tid,
+                     session_id=sid)
+                return {}
         emitted = {"turn": tid}
         text, reason = render_with_ceiling(str(ask), sid)
         if not str(text or "").strip():
@@ -889,6 +893,20 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
             # refused append must leave the render available for the retry the
             # caller is entitled to make.
             mark_consumed(sid, str(env.get("render_sha") or ""))
+            # THE LOAD-BEARING STEP (owner ruling 2026-12-13). The one-shot
+            # mark that makes the NEXT request carry the assimilation frame is
+            # armed HERE — where a render's material enters this turn — and
+            # nowhere else. There is no body replacement to arm it from any
+            # more, and a mark that never fires reads exactly like a lane that
+            # never ran: `inject_frame` returns False and POST assimilation
+            # into context dies silently.
+            try:
+                from . import assimilation as _assim_mark
+
+                _assim_mark.mark_turn_rendered(sid)
+                _log("pre_render_mark_armed", role=shape, session_id=sid)
+            except Exception:  # noqa: BLE001 — a lost mark costs a frame, not a turn
+                pass
         _log("pre_render_injected", role=shape, chars=len(text),
              rendered_chars=int(env.get("chars") or 0),
              render_sha=str(env.get("render_sha") or "")[:16], session_id=sid)
@@ -977,15 +995,17 @@ UNUSED_RATIO = 0.05
 
 def post_turn(session_id: str, body: str, ask: str = "",
               log: Any = None) -> Dict[str, Any]:
-    """Arm B's POST: measure, record, and decide pass-through vs fallback.
+    """POST assimilation: measure whether main used the material, then pass.
 
-    Returns {"action": "pass"|"ship", "body": <text>, "acceptance": <class>,
-             "ratio": <float>}. Arm A callers never reach this: an absent
-    envelope or a disabled knob returns {"action": "inert"}.
+    Returns {"action": "pass"|"inert", "acceptance": <class>,
+             "ratio": <float>}. An absent envelope or a disabled knob returns
+    {"action": "inert"}.
 
-    NO SWAP: a body that used the material ships as main wrote it. The one
-    ship path is the documented fallback — main refused and used nothing, so a
-    usable render beats a refusal (today's D5 behaviour), logged as such.
+    NO SWAP (owner ruling 2026-12-13): there is no "ship" outcome and no body
+    field. A body that declined AND used nothing passes through unchanged —
+    the accepted consequence of removing swap, not a defect. The ratio is now
+    the PRIMARY success measure (did the render do work?) rather than a
+    fallback trigger.
     """
     sid = str(session_id or "")
     if not enabled():
@@ -1020,50 +1040,16 @@ def post_turn(session_id: str, body: str, ask: str = "",
         out.update(acceptance=cls, ratio=round(ratio, 4))
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
              ratio=round(ratio, 4), body_chars=len(str(body or "")),
-             rendered_chars=len(render), origin=ORIGIN, swapped=0,
-             session_id=sid)
-        # BOTH conditions, never either. A `compliance` body that happened to
-        # use none of the material is a legitimate answer from main's own
-        # knowledge — shipping the render over it would be the swap the owner
-        # removed. Only a body that DECLINED and used nothing is the documented
-        # fallback, and `hedge` is excluded on purpose: a hedge carries
-        # substance behind a decline cue, so it is an answer, not a refusal.
-        declined = cls in _UNUSED_CLASSES
-        unused = ratio <= UNUSED_RATIO
-        if render.strip() and declined and unused:
-            _ship_swap(sid, str(body or ""), render)
-            out.update(action="ship", body=render)
-            _log("pre_render_fallback_ship", acceptance=(cls or "unreadable"),
-                 ratio=round(ratio, 4), rendered_chars=len(render),
-                 draft_chars=len(str(body or "")), session_id=sid)
+             rendered_chars=len(render), origin=ORIGIN, session_id=sid)
+        # NO SHIP ARM. This used to be the fallback trigger ("both conditions,
+        # never either"): declined AND unused shipped the render. That WAS the
+        # swap. The measurement stays exactly as it was and is now the primary
+        # success measure - a declining, material-free body is REPORTED here
+        # (acceptance=refusal|scaffold|unclassified, ratio<=UNUSED_RATIO) and
+        # ships as main wrote it. `hedge` is still excluded from
+        # _UNUSED_CLASSES on purpose: a hedge carries substance behind a
+        # decline cue, so it is an answer, not a refusal.
         mark_consumed(sid)
         return out
     except Exception:  # noqa: BLE001 — POST must never cost the turn
         return out
-
-
-def _ship_swap(session_id: str, draft: str, render: str) -> None:
-    """The fallback's persistence half: delivered == persisted. Never raises.
-
-    Matched by EXACT equality with the draft main wrote, so no other assistant
-    row can be touched. The empty-draft case is the one exception the store
-    already names (`allow_empty_match`) — a 0-char row persisted before the
-    transform fired could never match an exact-equality guard.
-    """
-    try:
-        from . import render_inbox as _rib
-
-        try:
-            from .core import canonical as _can
-        except Exception:  # noqa: BLE001
-            _can = None
-        _rib.record_render("POST", session_id, len(draft), render)
-        if _can is None:
-            return
-        if str(draft or "").strip():
-            _can.rewrite_persisted_turn(session_id, draft, render)
-        else:
-            _can.rewrite_persisted_turn(session_id, "", render,
-                                        allow_empty_match=True)
-    except Exception:  # noqa: BLE001 — persistence never breaks delivery
-        pass

@@ -108,21 +108,6 @@ def test_write_evidence_outranks_a_judged_softened_class():
     assert decision.diagnostics.get("work_override") is True
 
 
-def test_judged_softened_without_write_evidence_still_ships_the_lane():
-    """M53-32 HELD: no write behind the report -> the render still wins.
-
-    This is the over-reach guard. A change that merely deleted the judged-class
-    gate without requiring write evidence would ship main here, and would let a
-    judged decline be overruled by an empty turn.
-    """
-    decision = dd.decide(_facts(route_class="softened", turn_write_evidence=False))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE, "the render must ship when nothing was written"
-    assert "work_override" not in decision.diagnostics
-
-
 def test_write_evidence_without_a_render_keeps_d4_behaviour():
     """NO-RENDER CONTROL: nothing to substitute, so D4's own path is untouched."""
     decision = dd.decide(_facts(route_class="softened", lane_render=None))
@@ -134,20 +119,3 @@ def test_write_evidence_without_a_render_keeps_d4_behaviour():
     assert "work_override" not in decision.diagnostics
 
 
-def test_declared_decline_still_outranks_write_evidence():
-    """THE TAG STILL WINS: `_att_refused` is a declaration, not a judged class.
-
-    Written as `att_type="declined"` with NO write evidence, per spec. The same
-    assertion with write evidence ON lives in
-    test_m57_10_work_outranks_render.py::test_agent_attestation_outranks_write_evidence
-    — it is why the conjunction keeps `not _att_refused` rather than dropping
-    the whole gate.
-    """
-    decision = dd.decide(_facts(route_class="softened", att_type="declined",
-                                turn_write_evidence=False))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE
-    assert "work_override" not in decision.diagnostics, (
-        "a counter that fires on turns it did not change is worse than none")

@@ -45,24 +45,6 @@ def _facts(acceptance, lane=LANE):
     )
 
 
-def test_t_l1_render_unavailable_is_not_a_lane_delivery():
-    d = dd.decide(_facts("original:render_unavailable"))
-    assert d.delivered_source != dd.SOURCE_LANE, d
-    assert d.reason == dd.REASON_LANE_NO_RENDER, d
-
-
-def test_t_l2_real_render_still_claims_lane():
-    d = dd.decide(_facts("post_transform:render_swap"))
-    assert d.delivered_source == dd.SOURCE_LANE, d
-    assert d.reason == dd.REASON_LANE_DELIVERED, d
-
-
-def test_t_l5_unknown_token_keeps_todays_behaviour():
-    d = dd.decide(_facts(""))
-    assert d.delivered_source == dd.SOURCE_LANE, d
-    assert d.reason == dd.REASON_LANE_DELIVERED, d
-
-
 def test_t_l3_failure_notice_is_not_a_delivered_render():
     assert orch.claim_reason_for(di.FAILURE_PREFIX + " notice") == "render_failed"
 

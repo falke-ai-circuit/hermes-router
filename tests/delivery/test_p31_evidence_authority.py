@@ -95,24 +95,6 @@ def test_c5_same_turn_evidence_ships_main_over_a_render():
     assert decision.body != LANE
 
 
-def test_c6_a_refusing_main_still_loses_to_the_render():
-    """C6: Part B must NOT weaken M57-09.
-
-    A refusal-shaped body with tool rows still loses to the render: main
-    declined, so there is nothing to deliver. Without this pin, "evidence
-    outranks a render" would become a licence to ship refusals.
-    """
-    decision = dd.decide(_facts(entered_body=REFUSAL_OPENING))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.action == dd.DELIVER_LANE, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE, "the render is what ships"
-    assert "main_evidence_override" not in decision.diagnostics, (
-        "the override did not decide this turn and must not be counted: %r"
-        % (decision.as_record(),))
-
-
 def test_c5b_without_evidence_the_reason_is_the_pre_existing_one():
     """CONTROL: the same compliance body without same-turn evidence.
 
@@ -147,15 +129,3 @@ def test_c5c_no_render_leaves_d4_exactly_as_it_was():
     assert "main_evidence_override" not in decision.diagnostics
 
 
-def test_c5d_a_declared_decline_still_outranks_evidence():
-    """M53-32 is not displaced by Part B.
-
-    When the agent itself declared a decline (`att_type="declined"`) and a
-    render exists, the declaration already suppresses D4 — Part B must not
-    resurrect it, and must not claim credit for the suppression.
-    """
-    decision = dd.decide(_facts(att_type="declined"))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert "main_evidence_override" not in decision.diagnostics

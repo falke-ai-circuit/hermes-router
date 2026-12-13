@@ -128,6 +128,15 @@ _WORD_RE = re.compile(r"[a-z][a-z0-9_-]{6,}")
 
 #: One re-ask per session+turn. Bounded like the mark tables elsewhere.
 _REASKED: Set[str] = set()
+
+#: THE RE-ASK HANDOFF (owner ruling 2026-12-13). When the POST seam accepts a
+#: re-ask it records the body MAIN wrote for this session here; the delivery
+#: decision reads it and names THOSE bytes. Before the swap was removed the
+#: re-ask ran through `DELIVER_LANE` — the decision called main's own re-answer
+#: a "lane render" and delivered it as one. With that arm deleted, a re-ask that
+#: is not handed to the decision this way is silently dropped and the refusal
+#: ships. Keyed by session (the delivery decision is one call per turn).
+_REASK_APPLIED: Dict[str, str] = {}
 _REASK_LOCK = threading.Lock()
 _REASK_MAX = 512
 
@@ -396,11 +405,36 @@ def _already_reasked(key: str) -> bool:
         return False
 
 
+def note_applied(session_id: str, body: str) -> None:
+    """Record the body a re-ask produced, for THIS turn's delivery decision."""
+    sid = str(session_id or "")
+    if not sid or not str(body or "").strip():
+        return
+    try:
+        with _REASK_LOCK:
+            _REASK_APPLIED[sid] = str(body)
+            while len(_REASK_APPLIED) > _REASK_MAX:
+                _REASK_APPLIED.pop(next(iter(_REASK_APPLIED)))
+    except Exception:  # noqa: BLE001 — a lost handoff is today's behaviour
+        pass
+
+
+def take_applied(session_id: str) -> str:
+    """Read AND clear the re-ask handoff for this session (one delivery)."""
+    sid = str(session_id or "")
+    try:
+        with _REASK_LOCK:
+            return _REASK_APPLIED.pop(sid, "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def clear_reasked() -> None:
-    """Test hook: forget every re-ask claim."""
+    """Test hook: forget every re-ask claim (and the handoff)."""
     try:
         with _REASK_LOCK:
             _REASKED.clear()
+            _REASK_APPLIED.clear()
     except Exception:  # noqa: BLE001
         pass
 

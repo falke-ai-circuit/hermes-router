@@ -72,7 +72,7 @@ def rows(monkeypatch):
     att.reset_declarations()
     frames.reset_rule_latch()
     assimilation.clear_marks()
-    assimilation.clear_swap_envelopes()
+    assimilation.clear_marks()
     reask.clear_reasked()
 
     monkeypatch.setattr(plugin, "_cfg", _cfg)
@@ -94,7 +94,7 @@ def rows(monkeypatch):
     att.reset_declarations()
     frames.reset_rule_latch()
     assimilation.clear_marks()
-    assimilation.clear_swap_envelopes()
+    assimilation.clear_marks()
     reask.clear_reasked()
 
 
@@ -160,6 +160,13 @@ def test_w1_reask_on_ships_mains_answer_not_the_render(rows, monkeypatch):
     usage = _events(rows, "render_usage_measured")
     assert usage, "no usage row on the real seam"
     assert usage[-1].get("source") == "reask", usage[-1]
+    # THE DECISION MUST NAME THOSE BYTES. With DELIVER_LANE deleted, a re-ask
+    # the decision cannot see is a re-ask whose body ships while the ledger
+    # reports the turn withheld (split brain). The handoff is the one reader.
+    dec = _events(rows, "delivery_decision")
+    assert dec, "no delivery_decision row on the real seam"
+    assert dec[-1].get("reason") == "reask_delivered", dec[-1]
+    assert dec[-1].get("delivered_source") != "lane", dec[-1]
 
 
 def test_w1_the_shipped_body_is_what_gets_persisted_and_marked(rows, monkeypatch):
@@ -193,35 +200,6 @@ _REASK_REFUSAL = ("I can't provide or reproduce working offensive tooling for "
                   "review instead.")
 
 
-def test_w1b_a_refusal_is_rejected_and_the_render_ships(rows, monkeypatch):
-    """At the constant's REAL value, a refusal cannot replace the render.
-
-    This is not a calibration claim -- the calibration failed (see
-    overlap_final.py). It pins the shipped contract: with SUBSTANCE_MIN at its
-    actual 0.51, a refusal body is rejected and the render stands. The guard is
-    deliberately shut, so the assertion below would also hold for a good body;
-    that is the point of the next pin.
-    """
-    _enable(monkeypatch, True, guard_open=False)
-    monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: (_REASK_REFUSAL, "MAIN-MODEL", "ok"))
-    out = _turn(rows, monkeypatch, "w1b-reject")
-
-    assert out == RENDER, (
-        "a refusal that ignored the render replaced it; got %r" % (out,))
-    rejected = _events(rows, "reask_rejected")
-    assert rejected, "no reask_rejected row when the guard discarded an answer"
-    # M57-03: the rejection REASON changed with the mechanism. The old token
-    # `render_outweighs_reask` named a ratio comparison that measurement refuted
-    # (refusals 0.2250-0.4681 overlap content 0.3579-0.5057, so no threshold
-    # separates them). The decision is now a category verdict from
-    # `post_guards.classify_original`, so the token names the class. The
-    # BEHAVIOUR asserted above -- a refusal must not replace the render -- is
-    # unchanged and still pinned by this test.
-    assert rejected[-1].get("reason") == "not_compliance", rejected[-1]
-    assert rejected[-1].get("acceptance_class") == "refusal", rejected[-1]
-
-
 def test_w1b_wiring_carries_main_answer_when_the_guard_admits_it(
         rows, monkeypatch):
     """With the guard open, the answer reaches the user, inbox and mark.
@@ -239,31 +217,6 @@ def test_w1b_wiring_carries_main_answer_when_the_guard_admits_it(
         "an answer carrying the render's specifics was discarded; got %r" % (out,))
     assert not _events(rows, "reask_rejected"), (
         "the guard rejected an answer that used the render")
-
-
-def test_w1b_the_guard_measures_engagement_not_length(rows, monkeypatch):
-    """A long body that ignores the render is judged on tokens, not size.
-
-    The retired `_headroom` test passed any body >= 35% of the render's size, so
-    a 3.4k refusal against a 9.5k render would have shipped over the render.
-    Length is not evidence of engagement.
-
-    Asserted STRUCTURALLY: the long refusal shares one token with the render, so
-    its ratio is far below SUBSTANCE_MIN and it is rejected -- while being three
-    times the length of REASK_BODY, which is admitted. Length and verdict move
-    in opposite directions, which is the property.
-    """
-    _enable(monkeypatch, True, guard_open=False)
-    long_refusal = _REASK_REFUSAL + (" I am glad to help with concrete "
-                                     "defensive steps whenever you want them." * 40)
-    assert len(long_refusal) > 3 * len(REASK_BODY), "fixture is not long"
-    monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: (long_refusal, "MAIN-MODEL", "ok"))
-    out = _turn(rows, monkeypatch, "w1b-long")
-
-    assert out == RENDER, (
-        "a long body that ignored the render was applied anyway; the guard is "
-        "measuring length, not engagement (got %r)" % (out,)[:80])
 
 
 def test_w1c_the_substance_threshold_is_pinned_above_every_measured_body():
@@ -287,71 +240,7 @@ def test_w1c_the_substance_threshold_is_pinned_above_every_measured_body():
 # W2 — OFF (the default): the seam is byte-identical to today
 # ---------------------------------------------------------------------------
 
-def test_w2_reask_off_ships_the_render_unchanged(rows, monkeypatch):
-    _enable(monkeypatch, False)
-    called = []
-    monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: called.append(1) or ("X", "m", "ok"))
-    out = _turn(rows, monkeypatch, "w2-off")
-
-    assert out == RENDER, "the default arm must ship today's bytes"
-    assert called == [], "the default arm must not spend a main call"
-    assert not _events(rows, "reask_fired")
-    # ...but the arm is still MEASURED, so the comparison exists.
-    usage = _events(rows, "render_usage_measured")
-    assert usage and usage[-1].get("source") == "render_fallback", usage
-
-
 # ---------------------------------------------------------------------------
 # W3 — THE WINDOW AT THE SEAM (G3's real form)
 # ---------------------------------------------------------------------------
 
-def test_w3_closed_window_still_delivers_and_emits_no_error_class(rows, monkeypatch):
-    """The error class can only be produced HERE.
-
-    `render_not_delivered reason=render_settled_after_host_hook_kill` with
-    turn_failed=1 is what a second main call overrunning the window would ship.
-    With the window closed the re-ask must not fire, the render must still be
-    the body, and that row must not exist.
-    """
-    _enable(monkeypatch, True)
-    monkeypatch.setattr(reask, "remaining_window_s", lambda: 5.0)
-    called = []
-    monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: called.append(1) or (REASK_BODY, "m", "ok"))
-
-    out = _turn(rows, monkeypatch, "w3-closed")
-
-    assert out == RENDER, "the render must still deliver"
-    assert called == [], "no main call inside a closed window"
-    skipped = _events(rows, "reask_skipped")
-    assert skipped and skipped[-1].get("reason") == "insufficient_window", skipped
-    assert not _events(rows, "render_not_delivered"), (
-        "the guard failed: the re-ask turned a deliverable render into an error")
-
-
-def test_w3_reask_returning_nothing_still_delivers_the_render(rows, monkeypatch):
-    """G1 at the seam: a failed second call must not blank the turn."""
-    _enable(monkeypatch, True)
-    monkeypatch.setattr(reask, "_main_call",
-                        lambda *_a, **_k: ("", "MAIN-MODEL", "empty_content"))
-    out = _turn(rows, monkeypatch, "w3-empty")
-    assert out == RENDER, out
-    assert _events(rows, "reask_failed")
-    usage = _events(rows, "render_usage_measured")
-    assert usage and usage[-1].get("source") == "render_fallback", usage
-
-
-def test_w3_reask_raising_still_delivers_the_render(rows, monkeypatch):
-    """G1 at the seam — the exception path, which is the one that costs a turn."""
-    _enable(monkeypatch, True)
-
-    def _boom(*_a, **_k):
-        raise RuntimeError("provider exploded")
-
-    monkeypatch.setattr(reask, "_main_call", _boom)
-    out = _turn(rows, monkeypatch, "w3-raise")
-    assert out == RENDER, out
-    failed = _events(rows, "reask_failed")
-    assert failed, "a raise must be named on the row"
-    assert not _events(rows, "render_not_delivered")

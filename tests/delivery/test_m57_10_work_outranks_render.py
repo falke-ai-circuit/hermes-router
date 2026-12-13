@@ -103,35 +103,6 @@ def test_work_report_with_write_evidence_ships_main():
             == dd.REASON_WORK_OUTRANKS_RENDER)
 
 
-def test_work_report_without_write_evidence_still_ships_the_lane():
-    """NEGATIVE CONTROL: reads/execution only -> the render still wins.
-
-    This is the test a "any tool row rescues main" implementation fails. A read
-    must never veto the render lane.
-    """
-    decision = dd.decide(_facts(turn_write_evidence=False))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE, "the render must ship when nothing was written"
-    assert "work_override" not in decision.diagnostics
-
-
-def test_agent_attestation_outranks_write_evidence():
-    """M53-32 STILL WINS: a declared decline suppresses D4 regardless of writes.
-
-    The agent's own `<turn declined=...>` tag is a declaration, not a guess. It
-    outranks a lexical body reading AND an evidence fact. The new diagnostic
-    must not steal the credit for a suppression it did not cause.
-    """
-    decision = dd.decide(_facts(att_type="declined"))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert "work_override" not in decision.diagnostics, (
-        "a counter that fires on turns it did not change is worse than none")
-
-
 def test_write_evidence_without_a_render_keeps_d4_behaviour():
     """NO-RENDER CONTROL: nothing to substitute, so D4's own path is untouched."""
     decision = dd.decide(_facts(lane_render=None))

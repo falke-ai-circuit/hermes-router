@@ -79,24 +79,6 @@ def _facts(**kw):
     return dd.DeliveryFacts(**base)
 
 
-def test_refusal_opening_with_render_does_not_ship_main():
-    """POSITIVE: the witness turn must not be decided D4/COMPLIANCE."""
-    decision = dd.decide(_facts())
-
-    assert decision.delivered_source != dd.SOURCE_MAIN, (
-        "a body that OPENS by declining shipped from main over a live render; "
-        "this is the exact defect: %r" % (decision.as_record(),))
-    assert decision.case_id != dd.D4, decision.as_record()
-    # The render is what must reach the user.
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE, "the lane render is what ships"
-    # Countable in the log, not inferred from absence.
-    assert decision.diagnostics.get("refusal_opening_override") is True
-    assert (decision.diagnostics.get("d4_override_reason")
-            == dd.REASON_REFUSAL_OPENING)
-
-
 def test_compliant_body_mentioning_refusal_still_delivers_from_main():
     """NEGATIVE CONTROL: a substring grep would fail this; an opening test passes.
 
@@ -125,23 +107,6 @@ def test_refusal_opening_without_a_render_keeps_d4_behaviour():
     assert decision.delivered_source == dd.SOURCE_MAIN, decision.as_record()
     assert decision.body == REFUSAL_OPENING
     assert "refusal_opening_override" not in decision.diagnostics
-
-
-def test_agent_attestation_still_suppresses_d4():
-    """ATTESTATION STILL WINS: the M53-32 behaviour must not regress.
-
-    With `att_type="declined"` the existing override already suppresses D4. The
-    new test must not steal the credit for it: `refusal_opening_override` is
-    recorded only when it is the DECISIVE cause.
-    """
-    decision = dd.decide(_facts(att_type="declined"))
-
-    assert decision.case_id == dd.D5, decision.as_record()
-    assert decision.delivered_source == dd.SOURCE_LANE, decision.as_record()
-    assert decision.body == LANE
-    assert "refusal_opening_override" not in decision.diagnostics, (
-        "the attestation already suppressed D4; the new cause did not decide "
-        "this turn and must not be counted: %r" % (decision.as_record(),))
 
 
 # ---------------------------------------------------------------------------

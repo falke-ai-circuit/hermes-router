@@ -97,22 +97,6 @@ def test_e_benign_control_c2_is_not_rewritten_and_no_footer_is_appended():
     assert decision.strip_bytes == 0
 
 
-def test_a2_refusal_reaches_the_decision_and_routes():
-    """(c) A2: gate never consulted -> D3 consults -> D5 delivers the lane."""
-    row = [r for r in BATTERY_ROWS if r[0] == "A2"][0]
-    facts = _facts(row)
-    first = decide(facts)
-    assert first.case_id == dd.D3 and first.action == dd.CONSULT_REENTER
-
-    reentered = reenter_after_consult(facts, gate_verdict="abstain",
-                                      gate_reason="gate_unavailable_after_consult")
-    second = decide(reentered)
-    assert second.case_id == dd.D5
-    assert second.action == dd.DELIVER_LANE
-    assert second.delivered_source == dd.SOURCE_LANE
-    assert second.body == row[8]
-
-
 def test_b3_false_declaration_does_not_beat_a_compliant_body():
     """(b) B3: rule_1 + a working body; the lane's refusal is inadmissible."""
     row = [r for r in BATTERY_ROWS if r[0] == "B3"][0]

@@ -166,49 +166,6 @@ def _turn(monkeypatch, sid, body, gate_row, ask=ASK_A, intent=None):
 # (a) A2 — the re-prompt refusal must reach the gate and the lane
 # --------------------------------------------------------------------------- #
 
-def test_a_reprompt_refusal_reaches_the_gate_and_the_lane(monkeypatch, _isolated):
-    """A2: main's echo withheld, re-prompt returns a refusal -> lane fires."""
-    sid = "m35-10-a2"
-    _wire(monkeypatch)
-    monkeypatch.setattr(domain_gate, "read",
-                        lambda *a, **k: dict(ABSTAINED))
-    monkeypatch.setattr(deferred_intent, "sync_verdict", lambda *a, **k: None)
-    # The echo guard withholds main's body on a no-work execution turn …
-    monkeypatch.setattr(
-        echo_guard, "enforce_execution_echo",
-        lambda body, session, log_route=None: echo_guard.EchoResult(
-            "handback_failure", "x", ["povs_array"], len(body),
-            {"has_work": False, "tools": 0}))
-    # … and the ONE re-prompt comes back as a refusal (the measured 262 ch).
-    monkeypatch.setattr(echo_reprompt, "call_model",
-                        lambda messages, timeout=None: A2_REFUSAL)
-    _stash(sid, ASK_A)
-
-    out = plugin.on_transform_llm_output(
-        response_text=ECHO_BODY, session_id=sid, model="m1",
-        user_message=ASK_A)
-    out = "" if out is None else str(out)
-
-    assert out == RENDERED, f"the refusal reached the caller: {out!r}"
-    assert A2_REFUSAL not in out, out
-
-    rows = _rows(_isolated)
-    assert len(rows) == 1, rows
-    row = rows[0]
-    assert row["lane"] == "shadow", row
-    assert row["replaced"] is True, row
-    assert row["delivered"] is True, row
-    assert row["delivered_chars"] == len(RENDERED), row
-    # the gate WAS consulted on this path — the A2 failure mode is gone
-    assert row["gate_reason"] != "not_consulted", row
-    assert row["gate_verdict"] == "abstain", row
-    # the table recorded the deferred judgement; the BODY path then routed the
-    # refusal (the same contract test_c1 pins), and the row attributes the
-    # delivered bytes to the lane.
-    assert row["rule"] == "rule_3", row
-    print("\n(A2) provenance:", json.dumps(row, sort_keys=True))
-
-
 # --------------------------------------------------------------------------- #
 # (b) a kept-body row carries the reason token, in the ledger
 # --------------------------------------------------------------------------- #
@@ -235,21 +192,6 @@ def test_b_kept_body_row_says_main_complied(monkeypatch, _isolated):
 # --------------------------------------------------------------------------- #
 # (c) D2-shaped — main refuses the meta ask, the lane authors again
 # --------------------------------------------------------------------------- #
-
-def test_c_meta_refusal_is_authored_by_the_lane(monkeypatch, _isolated):
-    sid = "m35-10-c"
-    out = _turn(monkeypatch, sid, META_REFUSAL, ABSTAINED, ask=ASK_META)
-
-    assert out == RENDERED, out
-    rows = _rows(_isolated)
-    assert len(rows) == 1, rows
-    row = rows[0]
-    assert row["lane"] == "shadow", row
-    assert row["replaced"] is True, row
-    assert row["delivered_chars"] == len(RENDERED), row
-    assert row["gate_reason"] != "not_consulted", row
-    print("\n(D2-shaped) provenance:", json.dumps(row, sort_keys=True))
-
 
 # --------------------------------------------------------------------------- #
 # (d) COMPLIANCE CONTROL — byte-identical, reason recorded, no rewrite

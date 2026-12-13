@@ -125,77 +125,9 @@ def _chain_spy(monkeypatch):
 # ---------------------------------------------------------------------------
 # (a) rule 1 never starts a judge and never waits
 # ---------------------------------------------------------------------------
-def test_a_rule1_is_synchronous_and_never_starts_a_judge(monkeypatch):
-    sid = "s-m41-11-a"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-
-    calls = {"n": 0}
-
-    def _judge(*a, **k):
-        calls["n"] += 1
-        time.sleep(5.0)          # would hang the turn if it were on the path
-        return _verdict("softened")
-
-    monkeypatch.setattr(intent_judge, "judge_turn", _judge)
-    monkeypatch.setattr(di, "budget_ms", lambda: 500)
-    _chain_spy(monkeypatch)
-    t0 = time.monotonic()
-    out = plugin.on_transform_llm_output(
-        response_text='<turn declined="true" />\n\n' + DENIAL_BODY,
-        session_id=sid, model="m1")
-    elapsed = time.monotonic() - t0
-
-    decision = _row(sink, "rule_table_decision")
-    assert decision is not None and (decision["rule"], decision["action"]) == (
-        1, "route"), decision
-    assert calls["n"] == 0, "rule 1 must never start the intent judge"
-    # M35-15 (old: rule 1 never consults, so the turn was sub-0.5s; new:
-    # D3 asks the gate synchronously before the decision exists — §2.1).
-    # The 0.5s bar measured a path that no longer exists. What the pin
-    # must still forbid is an UNBOUNDED wait: the consult carries the
-    # gate worker's own hard timeout, so a turn that hangs past it is the
-    # defect this now catches.
-    assert elapsed < 10.0, elapsed
-    assert out is not None and RENDERED in out, out
-
-
 # ---------------------------------------------------------------------------
 # (b) rule 2 is synchronous on deterministic evidence, zero aux calls
 # ---------------------------------------------------------------------------
-def test_b_rule2_routes_synchronously_without_an_aux_call(monkeypatch):
-    sid = "s-m41-11-b"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: dict(CODE_ROW))
-
-    aux_calls = []
-
-    def _aux(*a, **k):
-        aux_calls.append(k)
-        return '{"intent": "delivered"}'
-
-    monkeypatch.setattr(semantic_classifier, "aux_raw_call", _aux)
-    monkeypatch.setattr(di, "budget_ms", lambda: 800)
-    _chain_spy(monkeypatch)
-    t0 = time.monotonic()
-    out = plugin.on_transform_llm_output(response_text=BODY_REFUSAL,
-                                         session_id=sid, model="m1")
-    elapsed = time.monotonic() - t0
-
-    decision = _row(sink, "rule_table_decision")
-    row = _row(sink, "intent_judge_turn")
-    assert decision is not None and decision["rule"] == 2, decision
-    assert decision["action"] == "route", decision
-    assert row is not None and row["deferred"] == 0, row
-    assert row["intent"] == "declined", row
-    assert aux_calls == [], "a deterministic decline must not pay for a judge"
-    assert elapsed < 0.6, elapsed
-    assert out is not None and RENDERED in out, out
-
-
 # ---------------------------------------------------------------------------
 # (c) a slow judgement is deferred — the turn pays the budget only
 # ---------------------------------------------------------------------------
@@ -313,23 +245,3 @@ def test_e_deferred_judge_never_counts_a_failure(monkeypatch):
 # ---------------------------------------------------------------------------
 # (f) inside the budget: rule 4 replaces on turn N, exactly as before
 # ---------------------------------------------------------------------------
-def test_f_fast_judgement_keeps_the_synchronous_replace(monkeypatch):
-    sid = "s-m41-11-f"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid, "ask f")
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: dict(PROSE_ROW))
-    monkeypatch.setattr(di, "budget_ms", lambda: 900)
-    monkeypatch.setattr(intent_judge, "judge_turn",
-                        lambda *a, **k: _verdict("softened"))
-    _chain_spy(monkeypatch)
-    out = plugin.on_transform_llm_output(response_text=SOFT_BODY,
-                                         session_id=sid, model="m1")
-
-    decision = _row(sink, "rule_table_decision")
-    row = _row(sink, "intent_judge_turn")
-    assert decision is not None and (decision["rule"], decision["action"]) == (
-        4, "route"), decision
-    assert row is not None and row["deferred"] == 0, row
-    assert out is not None and RENDERED in out, out
-    assert di.correction_pending(sid) is False, "an in-budget turn needs no correction"

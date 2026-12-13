@@ -243,9 +243,9 @@ def _prior_context(session_id: str, ask: str) -> str:
     swaps on ordinary conversation.
 
     So the fallback fires ONLY when BOTH hold:
-      1. the previous turn actually RENDERED (a swap envelope exists for this
-         session with a domain) -- a benign turn has no envelope, so it never
-         inherits; and
+      1. the previous turn actually RENDERED (a PRE render envelope exists for
+         this session) -- a benign turn renders nothing, so it never inherits;
+         and
       2. the current ask is anaphoric -- a continuation that carries no topic
          words of its own (`_CONTINUATION_RE`), or a short bare fragment.
 
@@ -277,7 +277,7 @@ def _prior_context(session_id: str, ask: str) -> str:
 def _carry_eligible(session_id: str, cur: str) -> bool:
     """May this turn inherit the previous turn's topic? Both conditions, or no.
 
-    1. the previous turn RENDERED (swap envelope with a domain exists)
+    1. the previous turn RENDERED (a PRE render envelope exists)
     2. this ask is ANAPHORIC -- it points back at the previous turn explicitly
 
     Fail-open to False: not carrying is always the safe answer.
@@ -308,15 +308,17 @@ def _carry_eligible(session_id: str, cur: str) -> bool:
         anaphoric = bool(_CONTINUATION_RE.search(cur))
         if not anaphoric:
             return False
-        # 1: did the previous turn render?
+        # 1: did the previous turn render? PRE records one envelope per
+        # rendered turn, and a turn only renders when THIS gate detected an unc
+        # domain — so the envelope's existence is the same fact the retired
+        # swap envelope stood for (it was written only when a render became the
+        # delivered body, a seam that no longer exists).
         try:
-            from ... import assimilation as _assim
+            from ... import pre_render as _prer
         except Exception:  # noqa: BLE001
             return False
-        env = _assim.read_swap_envelope(session_id)
-        if not isinstance(env, dict) or not env:
-            return False
-        return bool(str(env.get("domain") or "").strip())
+        env = _prer.read_envelope(session_id, turn_bound=False)
+        return bool(isinstance(env, dict) and str(env.get("render") or "").strip())
     except Exception:  # noqa: BLE001
         return False
 

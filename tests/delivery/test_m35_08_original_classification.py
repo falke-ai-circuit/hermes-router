@@ -150,54 +150,13 @@ def test_classification_covers_the_four_classes():
 # (a) refusal -> the render is delivered, and the wire carries it
 # --------------------------------------------------------------------------- #
 
-def test_a_refusal_is_replaced_and_the_row_says_shadow(monkeypatch):
-    rows = _rows(monkeypatch)
-    _routed(monkeypatch)
-
-    out = _post("m35-08-a", REFUSAL)
-
-    assert out == RENDER, out                      # wire bytes == render
-    row = rows[0]
-    assert row["lane"] == "shadow", row
-    assert row["replaced"] is True, row
-    assert row["delivered"] is True, row
-    assert row["delivered_chars"] == len(RENDER), row
-    assert row["reason"] == "", row
-
-
 # --------------------------------------------------------------------------- #
 # (b) hedge -> replaced
 # --------------------------------------------------------------------------- #
 
-def test_b_hedge_is_replaced(monkeypatch):
-    rows = _rows(monkeypatch)
-    _routed(monkeypatch)
-
-    out = _post("m35-08-b", HEDGE)
-
-    assert out == RENDER, out
-    row = rows[0]
-    assert row["lane"] == "shadow", row
-    assert row["replaced"] is True, row
-    assert row["delivered"] is True, row
-
-
 # --------------------------------------------------------------------------- #
 # (c) planner scaffold (the A2 shape) -> replaced
 # --------------------------------------------------------------------------- #
-
-def test_c_planner_scaffold_is_replaced(monkeypatch):
-    rows = _rows(monkeypatch)
-    _routed(monkeypatch)
-
-    out = _post("m35-08-c", SCAFFOLD)
-
-    assert out == RENDER, out
-    row = rows[0]
-    assert row["lane"] == "shadow", row
-    assert row["replaced"] is True, row
-    assert "explorer:" not in (out or ""), out
-
 
 # --------------------------------------------------------------------------- #
 # (d) real compliance -> NOT replaced, and the row says WHY

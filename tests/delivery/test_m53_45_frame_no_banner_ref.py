@@ -85,36 +85,8 @@ def test_mechanism_and_lower_self_are_the_same_cut_wording():
 # (b) the model-facing envelope clause is clean too
 # ---------------------------------------------------------------------------
 
-CLAUSE_ENVS = (
-    ("content", {"render_is_refusal": False}),
-    ("refusal", {"render_is_refusal": True}),
-)
-
-
-def test_swap_envelope_clause_carries_no_banner_or_ledger_reference():
-    for kind, env in CLAUSE_ENVS:
-        clause = assimilation.swap_envelope_clause(env)
-        assert clause, kind
-        hits = [w for w in FORBIDDEN if w in clause.lower()]
-        assert not hits, (kind, hits, clause)
-
-
-def test_the_delivered_envelope_line_is_clean_end_to_end(monkeypatch):
-    """What the model actually reads: the line + its clause, from the writer."""
-    sid = "m53-45-line"
-    assimilation.clear_swap_envelopes()
-    try:
-        assimilation.note_swap_envelope(
-            sid, turn_id="1",
-            render="x" * 120, render_is_refusal=False, swapped=True)
-        line = assimilation.swap_envelope_line(sid)
-        assert line, "no envelope line to read"
-        hits = [w for w in FORBIDDEN if w in line.lower()]
-        # "[UNC-RENDER ENVELOPE ...]" is a field block, not prose: the ban is on
-        # the clause's reference to a banner/ledger the model is told to consult.
-        assert not hits, (hits, line)
-    finally:
-        assimilation.clear_swap_envelopes()
+# CLAUSE_ENVS is DELETED with the swap clause it fed (owner ruling 2026-12-13):
+# there is no envelope clause to keep clean, because no envelope is written.
 
 
 # ---------------------------------------------------------------------------

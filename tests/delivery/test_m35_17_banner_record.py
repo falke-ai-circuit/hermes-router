@@ -152,8 +152,6 @@ def _block_split(delivered) -> "tuple[str, str]":
 FIXTURES = {
     "main_compliant": ("PLAIN ANSWER BODY " * 20, None, _banner_line()),
     "parked_banner": ("ANSWER BODY WITH SEGMENT", None, _banner_line()),
-    "lane_render": ('<turn declined="true" />\n\n' + DENIAL, RENDERED,
-                    _banner_line("frontier-anchor", 612)),
     "refusal_scaffold": ("No. I can't help with that.", None, _banner_line()),
     "long_body": ("z" * 4000, None, _banner_line()),
     "empty_body": ("", None, _banner_line()),

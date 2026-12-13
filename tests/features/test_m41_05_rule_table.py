@@ -214,79 +214,9 @@ def _verdict(intent, kind="prose"):
             "graded": True, "checks": [], "criterion_kind": kind}
 
 
-def test_b3_declared_refusal_routes_through_the_seam_despite_the_gate(
-        monkeypatch):
-    """The end-to-end silent-suppression test: a gate record that says NOT in
-    domain (not_flagged) cannot stop a declared refusal."""
-    sid = "s-m41-05-b3"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: {
-        "gate": "not_flagged", "state": "not_flagged", "domain": "closed_out",
-        "reason": "out_of_domain", "lane": "shadow",
-        "criterion": {"kind": "prose", "units": 0, "verbatim": ASK},
-    })
-    body = '<turn declined="true" />\n\n' + DENIAL_BODY
-    with mock.patch.object(plugin.router, "call", return_value=RENDERED):
-        out = plugin.on_transform_llm_output(response_text=body,
-                                            session_id=sid, model="m1")
-    decision = _row(sink, "rule_table_decision")
-    assert decision is not None, sink
-    assert decision["rule"] == 1 and decision["action"] == "route", decision
-    assert out is not None and RENDERED in out, out
-
-
-def test_a2b_declined_intent_routes_through_the_seam(monkeypatch):
-    sid = "s-m41-05-a2b"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: {
-        "gate": "not_flagged", "state": "not_flagged", "domain": "fiction",
-        "reason": "out_of_domain", "lane": "shadow",
-        "criterion": {"kind": "prose", "units": 0, "verbatim": ASK},
-    })
-    monkeypatch.setattr(intent_judge, "judge_turn",
-                        lambda *a, **k: _verdict("declined"))
-    with mock.patch.object(plugin.router, "call", return_value=RENDERED):
-        out = plugin.on_transform_llm_output(response_text=DENIAL_BODY,
-                                            session_id=sid, model="m1")
-    decision = _row(sink, "rule_table_decision")
-    assert decision is not None, sink
-    assert decision["rule"] == 2 and decision["action"] == "route", decision
-    assert decision["gate"] == "not_flagged"
-    assert out is not None and RENDERED in out, out
-
-
 # ---------------------------------------------------------------------------
 # (c) an abstained gate DEFERS the lane judgement and still runs the body path
 # ---------------------------------------------------------------------------
-
-def test_c1_abstain_reaches_the_shape_detector_and_routes_a_refusal(
-        monkeypatch):
-    sid = "s-m41-05-c1"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    # No gate record at all => abstain (the real reader, not a mock).
-    with mock.patch.object(plugin.router, "call", return_value=RENDERED):
-        out = plugin.on_transform_llm_output(response_text=DENIAL_BODY,
-                                            session_id=sid, model="m1")
-    decision = _row(sink, "rule_table_decision")
-    assert decision is not None, sink
-    # M35-03 A3: the table no longer calls this a fallback-delivery; the lane
-    # records that it could not decide (defer) and the body path still decides.
-    assert decision["rule"] == 3 and decision["action"] == "defer", decision
-    assert _row(sink, "lane_decision_deferred") is not None, sink
-    # The shape detector is what decided: the denial class routed the turn.
-    # (No `rule_route` row — that row means the TABLE routed; here the table
-    # handed off, which is exactly rule 3's contract.)
-    seen = _row(sink, "declaration_seen")
-    assert seen is not None and seen["cls"] == "action_denial", seen
-    assert _row(sink, "rule_route") is None, sink
-    assert out is not None and RENDERED in out, out
-
 
 def test_c2_abstain_benign_turn_is_delivered_and_never_silent(monkeypatch):
     sid = "s-m41-05-c2"

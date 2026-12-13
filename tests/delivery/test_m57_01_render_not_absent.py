@@ -204,34 +204,6 @@ def test_the_default_is_no_longer_a_concrete_provenance_claim():
 # 2. PART B — a render + invalid declaration does not stamp unavailability
 # ---------------------------------------------------------------------------
 
-def test_armed_invalid_declaration_with_a_lane_render_never_stamps_absent(
-        rows, monkeypatch):
-    """GATE 4 — the measured shape. ARMED, NO declaration, unc domain, and the
-    lane renders 105 chars. No `original:*` token may be written for a turn whose
-    render exists."""
-    sid = "m57-01-armed-render"
-    out, lane = _turn(rows, monkeypatch, sid, DENIAL, _gate())
-
-    assert lane.called, "the lane must render on an armed unc-domain denial"
-    assert out and RENDER in out, "the render must be the delivered body"
-
-    miss = _events(rows, "declaration_enforced_miss")
-    assert miss, "the compliance defect is still recorded"
-
-    availability = _events(rows, "attestation_enforcement_availability")
-    assert availability, "the enforcement branch must say what it did"
-    assert availability[0].get("reason") == "lane_pending", availability[0]
-
-    tokens = _acceptances(rows)
-    assert tokens, "the turn recorded no acceptance at all"
-    assert not any(tok.startswith("original:") for tok in tokens), \
-        "a produced render was recorded as absent: %r" % (tokens,)
-    assert assimilation.last_acceptance(sid) != UNAVAILABLE
-
-    decided = _events(rows, "delivery_decision")
-    assert decided and decided[-1].get("delivered_source") == "lane", decided[-1]
-
-
 def test_armed_invalid_declaration_with_a_render_already_in_scope(rows, monkeypatch):
     """PART B, `render_exists` arm: bytes are already filed under THIS turn's
     scope, so the enforcement branch hands them to the recorder and the token is

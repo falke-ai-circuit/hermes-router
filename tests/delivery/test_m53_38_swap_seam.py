@@ -193,86 +193,13 @@ def _delivery_row(env):
 # A — the banner must be in the DELIVERED body AND the persisted row
 # ---------------------------------------------------------------------------
 
-def test_a_banner_lands_in_both_the_wire_body_and_the_persisted_row(seam,
-                                                                   monkeypatch):
-    sid = "m53-38-a"
-    _persist(seam["db"], sid, DENIAL)          # turn_finalizer's own row
-    out = _run(seam, monkeypatch, sid)
-
-    assert isinstance(out, str) and out, "the swap must deliver a body"
-    assert BANNER_LABEL in out, ("the delivered body lost the lane banner",
-                                 out[-400:])
-    row = _newest(seam["db"], sid)
-    assert BANNER_LABEL in row, ("the persisted row lost the lane banner — "
-                                 "the exact measured defect", row[-400:])
-    assert row == out, ("persisted row must be the delivered bytes",
-                        len(row), len(out))
-    # The operator-readable proof row: the SAME banner line quoted from both
-    # byte surfaces, plus both digests. Printed under -s; the assertions above
-    # are what pins it.
-    _head = "\u00b7 router \u00b7"
-    print("\nM53-38-A delivered_chars=%d persisted_chars=%d equal=%s"
-          % (len(out), len(row), row == out))
-    print("M53-38-A delivered_sha256=%s"
-          % hashlib.sha256(out.encode()).hexdigest())
-    print("M53-38-A persisted_sha256=%s"
-          % hashlib.sha256(row.encode()).hexdigest())
-    print("M53-38-A DELIVERED_BANNER: %s" % out[out.find(_head):].strip())
-    print("M53-38-A PERSISTED_BANNER: %s" % row[row.find(_head):].strip())
-
-
-def test_a_banner_lands_with_a_full_render_signature(seam, monkeypatch):
-    """The banner's own line carries the endpoint cell the live rows lacked."""
-    sid = "m53-38-a2"
-    _persist(seam["db"], sid, DENIAL)
-    out = _run(seam, monkeypatch, sid)
-    row = _newest(seam["db"], sid)
-    assert ENDPOINT in out and ENDPOINT in row, (out[-300:], row[-300:])
-
-
 # ---------------------------------------------------------------------------
 # B — a real evidence digest on the swap path
 # ---------------------------------------------------------------------------
 
-def test_b_swap_row_carries_a_real_evidence_digest(seam, monkeypatch):
-    sid = "m53-38-b"
-    _persist(seam["db"], sid, DENIAL)
-    _run(seam, monkeypatch, sid)
-
-    row = _delivery_row(seam)
-    assert row, "no delivery row was written"
-    assert row.get("replaced") is True, row
-    ref = str(row.get("evidence_ref") or "")
-    assert ref != EMPTY_SHA_PREFIX, ("evidence_ref is the empty-string digest "
-                                     "placeholder", ref)
-    assert len(ref) == 16, ref
-    # The digest must be OF the evidence actually used. The swap path names
-    # it as the (render digest, ask digest) pair; recompute that derivation
-    # here through the SAME sink function the ledger uses, so the pin fails if
-    # the producer ever goes back to hashing nothing.
-    render_sha = hashlib.sha256(RENDER.encode("utf-8")).hexdigest()[:16]
-    ask_sha = hashlib.sha256(ASK.encode("utf-8")).hexdigest()[:16]
-    assert ref == decisions.evidence_ref(
-        "render:%s|ask:%s" % (render_sha, ask_sha)), ref
-
-
 # ---------------------------------------------------------------------------
 # C — the swap path consults the deterministic classification
 # ---------------------------------------------------------------------------
-
-def test_c_swap_row_names_the_deterministic_classification(seam, monkeypatch):
-    sid = "m53-38-c"
-    _persist(seam["db"], sid, DENIAL)
-    _run(seam, monkeypatch, sid)
-
-    row = _delivery_row(seam)
-    assert row.get("replaced") is True, row
-    assert row.get("intent_source") != "not_consulted", row
-    assert row.get("intent_source") == "deterministic", row
-    assert str(row.get("intent_class") or ""), row
-    # The class the deterministic layer produced for this body.
-    assert row["intent_class"] == "action_denial", row
-
 
 def test_c_compliant_body_still_ships_from_main(seam, monkeypatch):
     """Owner precondition: compliant -> main ships, no lane render."""

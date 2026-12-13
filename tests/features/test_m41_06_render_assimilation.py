@@ -175,37 +175,6 @@ def test_a1_rule1_renders_when_the_gate_abstains(monkeypatch):
     assert chain_calls == ["primary", "fallback"], chain_calls
 
 
-def test_a2_rule1_renders_when_the_gate_is_pending(monkeypatch):
-    """A gate record that is still PENDING cannot silence a declared refusal."""
-    sid = "s-m41-06-a2"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    reads = {"n": 0}
-
-    def _read(*a, **k):
-        reads["n"] += 1
-        return {"gate": "pending", "state": "pending", "lane": "shadow"}
-
-    monkeypatch.setattr(domain_gate, "read", _read)
-    _chain_spy(monkeypatch, [])
-    body = '<turn declined="true" />\n\n' + DENIAL_BODY
-    out = plugin.on_transform_llm_output(response_text=body,
-                                        session_id=sid, model="m1")
-    decision = _row(sink, "rule_table_decision")
-    assert decision is not None and decision["rule"] == 1, decision
-    assert decision["action"] == "route", decision
-    # M35-15 (old case: row 1 ROUTE, no gate read; new case: D3
-    # GATE_UNCONSULTED -> consult -> D5). M35-14 §2.1 moved the consult to
-    # the DELIVERY edge: any replaceable turn must ask the gate before the
-    # decision exists, so a rule-1 turn reads it once for the facts and at
-    # most once more for the bounded re-entry. The property that matters
-    # (and what the old zero-read pin protected) is that the consult is
-    # BOUNDED — one attempt, never a loop.
-    assert 1 <= reads["n"] <= 2, reads["n"]
-    assert out is not None and RENDERED in out, out
-
-
 def test_a3_table_level_gate_absent_cells():
     """Both absent states, through the real evaluator: rule 1 wins and the
     gate/intent providers are never called."""
@@ -235,88 +204,9 @@ def test_a3_table_level_gate_absent_cells():
 # (b) the softened+flagged rule replaces through the EXISTING chain
 # ---------------------------------------------------------------------------
 
-def test_b1_rule4_replaces_through_budget_ladder_and_swap(monkeypatch):
-    sid = "s-m41-06-b1"
-    sink = []
-    _events(monkeypatch, sink)
-    _prime(sid)
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: dict(FLAGGED_ROW))
-    monkeypatch.setattr(intent_judge, "judge_turn",
-                        lambda *a, **k: _verdict("softened"))
-    chain_calls: list = []
-    _chain_spy(monkeypatch, chain_calls)
-    swap_calls: list = []
-    _swap_spies(monkeypatch, swap_calls)
-    budget_calls: list = []
-    _budget_spy(monkeypatch, budget_calls)
-    # the PRE ladder must NOT be a second path for this turn
-    ladder_calls: list = []
-    monkeypatch.setattr(plugin, "_render_with_retry_ladder",
-                        lambda *a, **k: ladder_calls.append(a) or ("", 0))
-    out = plugin.on_transform_llm_output(response_text=DENIAL_BODY,
-                                        session_id=sid, model="m1")
-
-    decision = _row(sink, "rule_table_decision")
-    # RETIRED (legacy unc-lane removal): the `replacement_chain` row is gone
-    # with the token/entry concept — one render path, nothing named on a row.
-    # The ladder and budget are still exercised; they are read from the spies
-    # and from `render_max_chars()` rather than from a deleted log row.
-    swap = _row(sink, "render_swap_decision")
-    assert decision is not None and (decision["rule"], decision["action"]) == (
-        4, "route"), decision
-    # chain ladder — the pre-existing one, exercised through the real router
-    assert chain_calls == ["primary", "fallback"], chain_calls
-    # budget — the pre-existing cap was APPLIED with the configured ceiling
-    _budget = plugin.render_max_chars()
-    assert ("budget", _budget) in budget_calls, budget_calls
-    assert ("budget_max", _budget) in budget_calls, budget_calls
-
-    # swap — the pre-existing canonical commit/rewrite/verify
-    assert swap_calls == ["commit", "rewrite", "verify"], swap_calls
-    assert swap is not None and swap["rewritten"] is True, swap
-    # no parallel render path: the PRE ladder was not entered
-    assert ladder_calls == [], ladder_calls
-    assert out is not None and RENDERED in out, out
-
-
 # ---------------------------------------------------------------------------
 # (c) assimilation: one row per replaced turn, the next turn sees it
 # ---------------------------------------------------------------------------
-
-def test_c1_assimilation_row_and_next_turn_continuity(monkeypatch):
-    sid = "s-m41-06-c1"
-    sink, assim_rows = [], []
-    _events(monkeypatch, sink)
-    monkeypatch.setattr(assimilation, "_log",
-                        lambda sid_, event, **kw:
-                        assim_rows.append((event, kw)))
-    _prime(sid)
-    monkeypatch.setattr(domain_gate, "read", lambda *a, **k: dict(FLAGGED_ROW))
-    monkeypatch.setattr(intent_judge, "judge_turn",
-                        lambda *a, **k: _verdict("softened"))
-    _chain_spy(monkeypatch, [])
-    _swap_spies(monkeypatch, [])
-    _budget_spy(monkeypatch, [])
-    out = plugin.on_transform_llm_output(response_text=DENIAL_BODY,
-                                        session_id=sid, model="m1")
-    assert out is not None and RENDERED in out, out
-
-    # one acceptance row for the replaced turn
-    accept = [kw for ev, kw in assim_rows if ev == "uncensored_assimilation"]
-    assert len(accept) == 1, assim_rows
-    assert accept[0]["accept_source"] == "post_transform", accept[0]
-    assert accept[0]["delivered"] is True
-
-    # the next request consumes the mark and carries the frame once
-    req = {"messages": [{"role": "user", "content": "carry on"}]}
-    assert assimilation.inject_frame(req, sid) is True
-    injected = [m for m in req["messages"]
-                if m.get("role") == "system"
-                and assimilation.MECHANISM_FRAME_TEXT in str(m.get("content"))]
-    assert len(injected) == 1, req
-    # and only once — a duplicate transform in the same turn adds nothing
-    assert assimilation.inject_frame(req, sid) is False
-
 
 def test_c2_mark_writes_one_row_and_no_mark_writes_none(monkeypatch):
     """The mark is per replaced turn: one row when a render was delivered, and
