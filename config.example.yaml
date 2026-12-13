@@ -220,6 +220,10 @@ hermes_router:
   pre_render_injection: system
   pre_render_ceiling_s: 45.0
   pre_render_prompt_chars: 12000
+  # RENDER-INPUT GAP: the conversation block handed to the PRE render, bounded
+  # (oldest dropped first, the ask never included). 0 = off: the render is asked
+  # from the bare ask, which is the pre-2026-12-13 payload.
+  render_history_chars: 4000
   post_banner_cap_per_run: 3
   banner_capture_fallback_wait: 45
   pov_mode: auto
