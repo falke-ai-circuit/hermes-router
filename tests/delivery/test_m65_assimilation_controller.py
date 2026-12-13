@@ -197,8 +197,7 @@ def test_g2_failed_assimilation_re_supplies_at_most_once(armed, monkeypatch):
     body = " ".join(str(m.get("content") or "") for m in first["messages"])
     assert pre_render._RESUPPLY_FRAME in body
     assert frames.platform_rule_marker(pre_render.RESUPPLY_RULE_ID) in body
-    env = pre_render.read_envelope(sid, turn_bound=False)
-    assert int(env.get("resupply_count") or 0) == 1, env
+    assert pre_render.resupply_count(sid) == 1, "the re-supply was not counted"
 
     # Turn 12 — still failing, and the cap holds: no second re-supply.
     monkeypatch.setattr(pre_render, "_turn_id", lambda s: 12)
@@ -206,8 +205,7 @@ def test_g2_failed_assimilation_re_supplies_at_most_once(armed, monkeypatch):
     before = repr(second["messages"])
     assert pre_render.continuation_pass(second, sid) is False
     assert repr(second["messages"]) == before, "the cap did not hold"
-    env = pre_render.read_envelope(sid, turn_bound=False)
-    assert int(env.get("resupply_count") or 0) == 1, "the counter moved past the cap"
+    assert pre_render.resupply_count(sid) == 1, "the counter moved past the cap"
     assert pre_render.MAX_RESUPPLY == 1
     capped = _events(armed, "pre_render_resupply_suppressed")
     assert capped and capped[-1].get("reason") == "cap", capped

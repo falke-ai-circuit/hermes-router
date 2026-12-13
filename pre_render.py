@@ -81,8 +81,11 @@ CONTINUATION_RULE_ID = "pre_render_continuation"
 #: discarded. When `controller_enabled` is on, the POST verdict decides.
 RESUPPLY_RULE_ID = "pre_render_resupply"
 KNOB_CONTROLLER = "controller_enabled"
-#: Hard cap on escalated re-supplies for ONE render. A module constant, not a
-#: knob: a knob invites unbounded growth of the thing that spends tokens.
+#: Hard cap on escalated re-supplies for ONE SESSION's lifetime. A module
+#: constant, not a knob: a knob invites unbounded growth of the thing that
+#: spends tokens. The counter is per SESSION (see `_RESUPPLY`), never per
+#: envelope: the envelope is rebuilt every turn, so a counter kept there read a
+#: fresh zero each turn and this cap bounded nothing.
 MAX_RESUPPLY = 1
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
@@ -202,7 +205,7 @@ BANNER_MAX_CHARS = 320
 
 
 def frame_style() -> str:
-    """`pre_render_frame_style`, normalised. Missing / unknown => handover."""
+    """`pre_render_frame_style`, normalised. Missing / unknown => advisory."""
     try:
         raw = str(_section().get("pre_render_frame_style",
                                  DEFAULT_FRAME_STYLE) or "")
@@ -254,6 +257,15 @@ _OMIT = "\n[...{n} characters omitted at the platform's prompt ceiling...]\n"
 _ENV: Dict[str, Dict[str, Any]] = {}
 _ENV_MAX = 512
 _ENV_LOCK = threading.Lock()
+
+#: Re-supplies SPENT, per SESSION — deliberately NOT on the envelope. The
+#: envelope is rebuilt by `note_envelope` on every turn, so a counter living
+#: there read a fresh zero every turn and `MAX_RESUPPLY` bounded nothing
+#: (measured 2026-12-13: four consecutive failed turns each logged
+#: resupply_count=1, and one live session re-supplied twice 33s apart).
+#: Bounded exactly like `_ENV`: oldest key evicted past the cap, never
+#: unbounded. Incremented only after a successful injection.
+_RESUPPLY: Dict[str, int] = {}
 
 
 # --------------------------------------------------------------------------
@@ -718,23 +730,49 @@ def note_assimilation(session_id: str, acceptance: str, accepted: bool,
 
 
 def bump_resupply(session_id: str) -> int:
-    """Spend one escalated re-supply for this envelope. Returns the new count."""
+    """Spend one escalated re-supply for this SESSION. Returns the new count.
+
+    Called only AFTER `inject_platform_rule` returned True, so a refused or
+    deduped injection never costs the session its allowance. The counter lives
+    in `_RESUPPLY`, never on the envelope: `note_envelope` replaces the
+    envelope every turn, which is exactly how the per-render counter reset to
+    zero and `MAX_RESUPPLY` stopped bounding anything.
+    """
     try:
         sid = str(session_id or "")
+        if not sid:
+            return 0
         with _ENV_LOCK:
-            rec = _ENV.get(sid)
-            if not isinstance(rec, dict):
-                return 0
-            rec["resupply_count"] = int(rec.get("resupply_count") or 0) + 1
-            return int(rec["resupply_count"])
+            count = int(_RESUPPLY.get(sid) or 0) + 1
+            _RESUPPLY[sid] = count
+            while len(_RESUPPLY) > _ENV_MAX:
+                _RESUPPLY.pop(next(iter(_RESUPPLY)))
+            return count
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def resupply_count(session_id: str) -> int:
+    """Re-supplies this SESSION has already spent (0 when unknown).
+
+    The read half of the lifetime allowance: `continuation_pass` compares the
+    value against `MAX_RESUPPLY`. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return 0
+        with _ENV_LOCK:
+            return int(_RESUPPLY.get(sid) or 0)
     except Exception:  # noqa: BLE001
         return 0
 
 
 def clear_state() -> None:
-    """Test hook — forget every in-memory envelope."""
+    """Test hook — forget every in-memory envelope and session counter."""
     with _ENV_LOCK:
         _ENV.clear()
+        _RESUPPLY.clear()
 
 
 # --------------------------------------------------------------------------
@@ -1214,6 +1252,21 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
     host or in these hooks), so continuation happens on the NEXT turn's PRE
     pass. One shot: the envelope's `noted` bit is spent here, so a replayed
     request in the same turn cannot stack a second copy.
+
+    With `controller_enabled` on, the POST verdict decides:
+
+      - True  (absorbed)   => silent: repeating the material would re-supply
+                              what main already used.
+      - False (not used)   => ONE re-supply per SESSION, its whole lifetime.
+                              The allowance lives in `_RESUPPLY`, not on the
+                              envelope, which is rebuilt every turn — the
+                              defect that made the cap per-turn in practice.
+      - None  (unmeasured) => falls through to the old `noted` gate and the
+                              generic continuation, exactly today's behaviour.
+                              "None" means no POST verdict landed for this
+                              turn, not "failed": it never RE-SUPPLIES, only a
+                              measured False escalates. (Option (a) of the
+                              2026-12-13 brief: the smaller behavioural change.)
     """
     sid = str(session_id or "")
     if not enabled():
@@ -1276,7 +1329,7 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
                      session_id=sid)
                 return False
             if verdict is False:
-                used = int(env.get("resupply_count") or 0)
+                used = resupply_count(sid)
                 if used >= MAX_RESUPPLY:
                     _log("pre_render_resupply_suppressed", reason="cap",
                          resupply_count=used,
@@ -1285,8 +1338,10 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
                     return False
                 rule_id = RESUPPLY_RULE_ID
                 text = resupply_text(env.get("render"))
-            # verdict None (no POST measurement for this envelope): today's
-            # behaviour, including the one-shot `noted` gate below.
+            # verdict None (no POST measurement for this envelope): the turn is
+            # UNMEASURED, so fall through to the old `noted` gate below. That
+            # is today's behaviour and it never re-supplies — only a measured
+            # False spends the session's allowance.
         if not text:
             if env.get("noted") is True:
                 return False
