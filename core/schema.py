@@ -108,6 +108,10 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("pre_render_injection", str, "system"),
     _k("pre_render_ceiling_s", float, 45.0),
     _k("pre_render_prompt_chars", int, 12000),
+    # RENDER-INPUT GAP (2026-12-13): the conversation block handed to the PRE
+    # render. Declared here or it reads as missing forever. 0 = off (the old
+    # bare-ask payload); absent or unreadable resolves to the default block.
+    _k("render_history_chars", int, 4000),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),

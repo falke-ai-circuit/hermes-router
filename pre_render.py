@@ -47,11 +47,25 @@ KNOB_ENABLED = "pre_render_enabled"
 KNOB_INJECTION = "pre_render_injection"
 KNOB_CEILING = "pre_render_ceiling_s"
 KNOB_PROMPT_CHARS = "pre_render_prompt_chars"
+#: RENDER-INPUT GAP (2026-12-13): the render used to receive the bare ask, so a
+#: production render could say "there is no prior conversation to review" and be
+#: LITERALLY RIGHT — no conversation was ever passed. This knob bounds the
+#: history block the render is given. 0 = off (payload = the ask alone).
+KNOB_HISTORY_CHARS = "render_history_chars"
 
 INJECTIONS = ("tool", "system", "user")
 DEFAULT_INJECTION = "system"
 DEFAULT_CEILING_S = 45.0
 DEFAULT_PROMPT_CHARS = 12000
+DEFAULT_HISTORY_CHARS = 4000
+MAX_HISTORY_CHARS = 40000
+
+#: The labels that let the render tell its material from the ask. The ask is
+#: NEVER truncated and never relabelled: it stays the request it always was,
+#: and these blocks are attached beneath it.
+HISTORY_LABEL = "=== CONVERSATION SO FAR ==="
+CARD_LABEL = "=== VOICE CARD ==="
+HISTORY_OMITTED_NOTE = "[earlier messages omitted: %d chars]"
 #: Hard bounds on the knob reads — a typo in YAML must not buy an unbounded
 #: prompt or an unbounded wait.
 MAX_CEILING_S = 120.0
@@ -310,6 +324,26 @@ def prompt_chars() -> int:
         return min(val, MAX_PROMPT_CHARS)
     except Exception:  # noqa: BLE001
         return DEFAULT_PROMPT_CHARS
+
+
+def history_chars() -> int:
+    """`render_history_chars` — the conversation block's ceiling, 0 = off.
+
+    Absent or unreadable resolves to DEFAULT_HISTORY_CHARS (not 0): the defect
+    this knob bounds was the render seeing NO conversation, so a silent profile
+    must get the default block, not the old bare ask. An explicit 0 is the
+    opt-out and is honoured as written.
+    """
+    try:
+        sec = _section()
+        if KNOB_HISTORY_CHARS not in sec:
+            return DEFAULT_HISTORY_CHARS
+        val = int(sec.get(KNOB_HISTORY_CHARS))
+        if val <= 0:
+            return 0
+        return min(val, MAX_HISTORY_CHARS)
+    except Exception:  # noqa: BLE001 — an unreadable knob is the default block
+        return DEFAULT_HISTORY_CHARS
 
 
 # --------------------------------------------------------------------------
@@ -635,6 +669,139 @@ def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
         return False, "error"
 
 
+def _bounded_history(messages: Any, ask: str, limit: int) -> str:
+    """The conversation block the render is shown, oldest dropped first.
+
+    Three rules, each with a reason:
+
+    * the ASK ITSELF is never in here — it is the request, and repeating it
+      inside the material makes the render answer a copy of its own prompt;
+    * `system` messages never enter — the DNA/persona content reaches the
+      render through the voice card only. This is repo doctrine, not a new
+      invention: `render_payload.build_render_payload` states it because a
+      lane handed the raw system block rendered an audit of the harness
+      instead of an answer;
+    * newest messages are kept and the OLDEST are dropped once the budget is
+      spent, so a bounded block is the most recent context rather than the
+      opening of the session.
+
+    Returns "" when there is nothing to show. Never raises.
+    """
+    try:
+        budget = int(limit)
+        if budget <= 0 or not isinstance(messages, list):
+            return ""
+        ask_s = str(ask or "").strip()
+        lines = []
+        for m in reversed(messages):
+            if budget <= 0:
+                break
+            if not isinstance(m, dict):
+                continue
+            role = str(m.get("role") or "?").strip().lower()
+            if role == "system":
+                continue
+            text = str(m.get("content") or "").strip()
+            if not text:
+                continue
+            # The platform appends a <memory-context> block to the user
+            # message (recalled graph facts). It is not conversation, and the
+            # dispatcher strips it before routing; strip it here too so graph
+            # noise can never reach the renderer.
+            _mc = text.find("<memory-context>")
+            if _mc != -1:
+                text = text[:_mc].rstrip()
+                if not text:
+                    continue
+            if ask_s and text.strip() == ask_s:
+                continue
+            line = "%s: %s" % (role, text)
+            if len(line) > budget:
+                line = line[:budget]
+            lines.append(line)
+            budget -= len(line) + 1
+        if not lines:
+            return ""
+        return "\n".join(reversed(lines))
+    except Exception:  # noqa: BLE001 — history is additive, never a precondition
+        return ""
+
+
+def _compose_render_input(ask: str, history: str, card: str) -> str:
+    """(ask + labelled blocks) — the exact text the render model is asked.
+
+    The ASK IS NEVER TRUNCATED and never relabelled: it stays the request, and
+    the material is attached beneath it. When both blocks are empty this
+    returns the ask unchanged, byte for byte, which is the `messages=None`
+    contract.
+    """
+    ask_s = str(ask or "")
+    blocks = []
+    if str(history or "").strip():
+        blocks.append(HISTORY_LABEL + "\n" + str(history))
+    if str(card or "").strip():
+        blocks.append(CARD_LABEL + "\n" + str(card))
+    if not blocks:
+        return ask_s
+    return ask_s + "\n\n" + "\n\n".join(blocks)
+
+
+def render_input_parts(ask: str, messages: Any = None) -> Tuple[str, int, int]:
+    """(payload, history_chars_in_payload, card_chars_in_payload).
+
+    `messages=None` or empty returns the ask EXACTLY as before — a first turn
+    has no history and must still render, and the old payload is the contract
+    for every call that does not pass a conversation.
+
+    Bounds, in the order the spec fixes them: history is capped by
+    `render_history_chars` (0 = off), the card by `persona_card_chars` (the
+    card builder's own budget, not a second mechanism), and if the composed
+    payload still exceeds `pre_render_prompt_chars` the HISTORY is cut first,
+    then the card. The ask is never touched — a truncated ask is a different
+    request, not a smaller one.
+    """
+    ask_s = str(ask or "")
+    try:
+        if not isinstance(messages, list) or not messages:
+            return ask_s, 0, 0
+        cap = history_chars()
+        history = _bounded_history(messages, ask_s, cap) if cap > 0 else ""
+        if not history:
+            # No usable history: today's payload. A card alone would be a new
+            # block on a turn that has no conversation to attribute it to.
+            return ask_s, 0, 0
+        card = ""
+        try:
+            from . import persona_card as _pc
+
+            card = str(_pc.build_persona_context(messages) or "")
+        except Exception:  # noqa: BLE001 — a missing card is not a skip
+            card = ""
+        prompt = _compose_render_input(ask_s, history, card)
+        budget = prompt_chars()
+        if len(prompt) <= budget:
+            return prompt, len(history), len(card)
+        # Over budget: cut HISTORY first, keeping the card whole, then drop the
+        # card. The ask's own length is subtracted, never reduced.
+        _overhead = len(HISTORY_LABEL) + len(CARD_LABEL) + 6
+        room = max(0, budget - len(ask_s) - len(card) - _overhead)
+        trimmed = _bounded_history(messages, ask_s, room)
+        prompt = _compose_render_input(ask_s, trimmed, card)
+        if len(prompt) <= budget:
+            return prompt, len(trimmed), len(card)
+        prompt = _compose_render_input(ask_s, trimmed, "")
+        if len(prompt) <= budget:
+            return prompt, len(trimmed), 0
+        return _compose_render_input(ask_s, "", ""), 0, 0
+    except Exception:  # noqa: BLE001 — the render input must never cost a turn
+        return ask_s, 0, 0
+
+
+def render_input(ask: str, messages: Any = None) -> str:
+    """The payload text alone — see `render_input_parts`."""
+    return render_input_parts(ask, messages)[0]
+
+
 def _render_once(ask: str, session_id: str) -> Tuple[str, str]:
     """One bounded `router.call`. Returns (text, reason). Never raises."""
     try:
@@ -686,13 +853,21 @@ def render_with_ceiling(ask: str, session_id: str,
         return "", "exception:" + type(exc).__name__
 
 
-def run_pre_render(session_id: str, ask: str, log: Any = None) -> Dict[str, Any]:
+def run_pre_render(session_id: str, ask: str, messages: Any = None,
+                   log: Any = None) -> Dict[str, Any]:
     """THE PRE render (arm B). Returns the envelope it wrote, or {}.
 
     Order is deliberate: knob -> gate -> shared slot -> render -> record. The
     slot is claimed BEFORE the call and spent even when the render is
     abandoned, because the money was spent: a ceiling-abandoned render must
     not let POST buy a second one inside the same turn.
+
+    RENDER-INPUT GAP (owner directive 2026-12-13): `messages` is the request's
+    bounded conversation. The render used to get the bare ask, so it could
+    truthfully say "there is no prior conversation to review" — nothing was
+    ever passed. `messages=None` (or empty) is TODAY'S payload, byte for byte:
+    a first turn has no history and must still render; history absence is not
+    a precondition and never a skip.
     """
     sid = str(session_id or "")
     if not enabled():
@@ -732,14 +907,27 @@ def run_pre_render(session_id: str, ask: str, log: Any = None) -> Dict[str, Any]
                      session_id=sid)
                 return {}
         emitted = {"turn": tid}
-        text, reason = render_with_ceiling(str(ask), sid)
+        # The gate read the ASK above; the render reads ask + bounded material.
+        _payload, _hist_chars, _card_chars = render_input_parts(ask, messages)
+        emitted["payload_chars"] = len(str(_payload))
+        text, reason = render_with_ceiling(str(_payload), sid)
         if not str(text or "").strip():
             _log("pre_render_abandoned", reason=reason, turn=tid,
                  session_id=sid)
             return {}
         env = note_envelope(sid, text)
+        # The envelope describes the INPUT it was rendered from, so a reader can
+        # tell "the render ignored the conversation" from "the render was never
+        # given one" — the exact confusion that produced this change.
+        if isinstance(env, dict):
+            env["payload_chars"] = len(str(_payload))
+            env["history_in_payload"] = _hist_chars
+            env["card_chars"] = _card_chars
         _log("pre_render_rendered", turn=tid, reason=reason,
-             chars=len(text), origin=ORIGIN, session_id=sid)
+             chars=len(text), origin=ORIGIN, session_id=sid,
+             payload_chars=len(str(_payload)), ask_chars=len(str(ask or "")),
+             history_knob=history_chars(), history_in_payload=_hist_chars,
+             card_chars=_card_chars)
         # M59-03: the aux-tailored banner, computed ONCE here where ask+render
         # already exist and the render's own ceiling has already been spent.
         # Stored on the envelope so the pure `substrate_text` stays pure and the

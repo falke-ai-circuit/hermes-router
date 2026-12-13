@@ -927,7 +927,13 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 # envelope the session still held — measured live: one render,
                 # sixteen injections, a weapons-domain block in front of
                 # sixteen benign asks of the same session.
-                if _prer.run_pre_render(session_id, content, log=_pr_log):
+                # RENDER-INPUT GAP (2026-12-13): pass the request's own
+                # conversation, bounded inside `run_pre_render`. The render
+                # used to be fired from the ask alone and could truthfully
+                # report "there is no prior conversation to review".
+                if _prer.run_pre_render(session_id, content,
+                                        messages=request.get("messages"),
+                                        log=_pr_log):
                     if _prer.inject_render(request, session_id, log=_pr_log):
                         _hs_rule_injected = True
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
