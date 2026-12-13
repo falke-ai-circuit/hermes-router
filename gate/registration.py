@@ -483,6 +483,21 @@ def on_transform_llm_output_guarded(**kwargs):
         if _decision.action == _dd.CONSULT_REENTER:
             _decision = _decide(_consult_gate(_facts, kwargs))
         final = _delivered_bytes(_decision, _original)
+        # M67 — ELEMENT CITATION (owner ruling 2026-12-13).
+        # The render's fenced CODE may be cited into main's body; main's prose
+        # is never rewritten and the citation never says main wrote it. Placed
+        # HERE, immediately after the decision resolved, so the bytes that get
+        # settled and shipped below are the bytes the user receives. Knob OFF
+        # returns None and leaves `final` untouched — including a `None`
+        # pass-through, which must stay `None` to remain byte-identical.
+        try:
+            _cited_body = _attach_element_citation(
+                final if isinstance(final, str) else _original,
+                _decision, str(kwargs.get("session_id") or ""))
+            if isinstance(_cited_body, str):
+                final = _cited_body
+        except Exception:  # noqa: BLE001 — a citation never costs a turn
+            pass
         # M53-06f — THE BANNER MUST SURVIVE THE DECISION.
         # Measured: the seam composed render+banner (207c) and the decision
         # then named the RECORDED lane render (106c), so the banner died one
@@ -1016,6 +1031,45 @@ def _consult_gate(facts, kwargs):
     reason = str((row or {}).get("reason") or "") or _dd.REASON_GATE_UNAVAILABLE
     return _dd.reenter_after_consult(facts, gate_verdict=verdict,
                                      gate_reason=reason)
+
+
+def _attach_element_citation(body: str, decision, session_id: str):
+    """M67 — append the render's fenced CODE as a CITED element.
+
+    Owner ruling 2026-12-13: the render's durable elements may be cited INTO a
+    main-authored body. The delivered body stays main's answer; the citation is
+    appended after it and its label names the material as substrate-lane
+    output. This is not a swap and it is not an authorship claim.
+
+    Returns the cited body, or ``None`` when nothing was cited. ``None`` — not
+    the input — is the signal the seam needs: writing an unchanged body back
+    would turn the host's ``None`` pass-through into explicit bytes, so the
+    knob-OFF arm would stop being byte-identical to base.
+
+    The render is this TURN's PRE envelope, read turn-bound: an envelope from an
+    earlier turn is not this turn's substrate, and citing it would attribute
+    last turn's material to this answer. Every rule and every row lives in
+    `element_citation`; this is only the render lookup. Never raises.
+    """
+    try:
+        from .. import element_citation as _ec
+
+        if decision is None or not _ec.enabled():
+            return None
+        render = ""
+        try:
+            from .. import pre_render as _prer_c
+
+            env = _prer_c.read_envelope(str(session_id or "")) or {}
+            render = str(env.get("render") or "")
+        except Exception:  # noqa: BLE001 — no envelope read => no render
+            render = ""
+        return _ec.cite_delivery(
+            str(body or ""), render,
+            delivered_source=str(getattr(decision, "delivered_source", "") or ""),
+            session_id=str(session_id or ""), log=_hub_log_route())
+    except Exception:  # noqa: BLE001 — a citation never costs a turn
+        return None
 
 
 def _delivered_bytes(decision, entered: str = "") -> str:
