@@ -327,8 +327,12 @@ def test_undelivered_is_only_sayable_with_zero_body(logged):
     # Same shape but NOTHING landed: now (and only now) "undelivered" is true.
     ac.note_turn_open(SID, "third ask")            # turn 3
     debug_banner.park_anchor_banner(SID, banner, task_id="t2")
-    # simulate the drift with the SAME ask, then deliver an empty body
-    ac.note_turn_open(SID, "third ask")
+    # R71-01: a same-ask re-entry no longer drifts the counter (one ask = one
+    # turn), so the drift this row needs is INJECTED — the way the rest of this
+    # file constructs it — instead of being produced by a call whose old
+    # increment the pin was accidentally also asserting. Every assertion below
+    # is unchanged: the drop reason still requires body_chars=0.
+    ac._TURN_NO[SID] = ac.turn_no(SID) + 1
     out2 = bll.LIFECYCLE.deliver(SID, "", "anchor", "benign", log_edge="benign")
     dropped2 = _events(logged, "banner_park_dropped")[-1]
     assert dropped2["reason"] == "turn_closed_undelivered"

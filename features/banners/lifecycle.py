@@ -229,7 +229,8 @@ class BannerLifecycle:
                 # live specimen (session 20261021_074100_e9a8eb) parked at
                 # 07:41:17 and delivered 2208 chars at 07:41:48 in the SAME
                 # turn; the counter said park_turn < current_turn (a duplicate
-                # transform pass increments it) and this guard declared
+                # transform pass incremented it — R71-01 makes that re-entry
+                # hold the number) and this guard declared
                 # `turn_closed_undelivered`, dropping a banner the user's body
                 # should have carried. A drop now needs BOTH:
                 #   * no body landed (`body_chars == 0`, the same evidence
@@ -494,6 +495,40 @@ class BannerLifecycle:
         except Exception:  # noqa: BLE001 — read-only probe, never raises
             return ""
 
+    def _park_row_predates_park(self, session_id: str) -> tuple:
+        """R71-02: `(parked_at, row_ts)` when the repair below is IMPOSSIBLE.
+
+        The capture fallback repairs by appending the banner to a persisted
+        assistant row NEWER than the park. On an API turn the host persists the
+        turn's assistant row BEFORE the POST seam runs, so a park registered by
+        that closing seam can never see a row newer than itself: the
+        precondition cannot hold, and waiting the budget only defers the park
+        into the dark (measured on shadow: the newest row was ~8.8s OLDER than
+        the park). "The turn was already closed when the watcher started" is
+        the evidence that the park arrived on that closing edge — the seam that
+        writes the row first.
+
+        `()` when the precondition can still hold (an OPEN turn has persisted
+        nothing yet and may still do so) or when the evidence is missing.
+        Read-only; never raises.
+        """
+        try:
+            sid = str(session_id or "")
+            rec = _db().park_record(sid) or {}
+            parked_at = float(rec.get("parked_at") or 0.0)
+            if parked_at <= 0:
+                return ()
+            row_ts = self._newest_persisted_assistant_row_ts(sid)
+            if not row_ts or row_ts >= parked_at:
+                return ()
+            from ... import advisory_consumption as _ac
+
+            if not _ac.turn_closed(sid):
+                return ()
+            return (parked_at, row_ts)
+        except Exception:  # noqa: BLE001 — evidence probe, never raises
+            return ()
+
     def _capture_fallback_watch(self, session_id: str, captured: str) -> None:
         """R20-D3 worker body (verbatim from debug_banner): after park,
         poll (1s interval) for consumption by any delivery edge; if still
@@ -508,6 +543,29 @@ class BannerLifecycle:
         try:
             budget = self.banner_capture_fallback_wait()
             if budget <= 0 or not str(captured or "").strip():
+                return
+            # R71-02: name the precondition that cannot hold instead of
+            # spinning the budget on it. On an API turn the row is persisted
+            # BEFORE the POST seam, so "a row NEWER than the park" is
+            # unsatisfiable for a park that seam registered — the watcher used
+            # to wait the full budget and then defer as `no_row_after_park`,
+            # which does not say which of the two shapes it hit (no row at all
+            # vs a row that is older BY CONSTRUCTION).
+            _predates = self._park_row_predates_park(sid)
+            if _predates:
+                try:
+                    _log_route(
+                        "POST",
+                        event_detail="banner_capture_fallback_deferred",
+                        outcome="row_predates_park_api_turn",
+                        edge="capture_fallback", surface="api_turn",
+                        precondition="row_newer_than_park",
+                        turn_closed_at_park=True,
+                        parked_at=round(_predates[0], 3),
+                        row_ts=round(_predates[1], 3), session_id=sid)
+                except Exception:  # noqa: BLE001
+                    logger.exception(
+                        "banner_capture_fallback event log failed")
                 return
             deadline = _time_monotonic() + budget
             while _time_monotonic() < deadline:

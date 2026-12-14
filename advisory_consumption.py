@@ -152,16 +152,31 @@ def _sig(user_text: Any) -> str:
 def note_turn_open(session_id: str, user_text: Any = "") -> int:
     """Mark a turn OPEN (a new user message began). Returns the turn number.
 
-    Same ask text as the newest closed turn = the SAME turn (a retry or a
-    duplicate transform pass), so the close marker STAYS: a consult that
-    resolves now is still post-close and must be discarded. Never raises.
+    Same ask text as the CURRENT turn = the SAME turn — a duplicate transform
+    pass, a tool-loop continuation, or a retry re-presents the same ask — so
+    the number HOLDS. When the turn was already marked closed, the close
+    marker STAYS: a consult that resolves now is still post-close and must be
+    discarded.
+
+    R71-01: the hold is unconditional across the open/closed state, not only
+    across closed turns. This counter is the parked-banner slot's turn key
+    (`_banner_turn_snapshot`, the R34-15 park-turn ownership guard and the
+    R34-19f4 capture-fallback guard all read it), so a re-entry that
+    incremented here parked a banner at turn N and then looked for it at turn
+    N+k: the delivery edge read `park_turn < current_turn` and dropped a banner
+    that belonged to the turn still being written. `turn_closed` is the
+    discriminator for "this turn closed" — never this counter.
+
+    Ambiguity kept, not widened: a user re-sending the IDENTICAL ask is
+    indistinguishable from a re-fire, which is already how the closed-turn rule
+    treated it. Never raises.
     """
     try:
         sid = _key(session_id)
         if not sid:
             return 0
         sig = _sig(user_text)
-        if sig and sig == _OPEN_SIG.get(sid) and sid in _CLOSED:
+        if sig and sig == _OPEN_SIG.get(sid):
             return int(_TURN_NO.get(sid) or 0)
         _OPEN_SIG[sid] = sig
         _CLOSED.pop(sid, None)

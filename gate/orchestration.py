@@ -1325,6 +1325,12 @@ def _banner_turn_snapshot(session_id: str):
     PRE seam opens once per user ask. It is NOT keyed on close_turn(): that
     fires on every transform PASS (line ~781), so a transform-close signal
     cannot distinguish "this turn is still writing" from "the user moved on".
+
+    R71-01: the ledger HOLDS the number for every pass of one ask
+    (`note_turn_open` keys a re-entry to the ask, not to the open/closed state),
+    so a park and every later look for it read the same number for the whole
+    turn. Before that, each tool-loop continuation moved the live number and
+    every consumer here compared two turns that were one.
     """
     try:
         from .. import advisory_consumption as _ac
