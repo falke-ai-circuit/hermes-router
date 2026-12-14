@@ -242,9 +242,11 @@ as such.
   from the relay session, not the mirror's `UpstreamLive`. Hidden today: no live
   path creates a mirror record for a relay-session child (`markMirrored` at
   `forward_policy.go:685`, `forward_toggle.go:176`, both forward-own-agent).
-- N3: cosmetics — A1/A4 still cite 49dcd0e offsets (`:364-367`, `:396`, `:426`,
-  `:433`) while describing the head guard; at 0327ea0 those anchors are
-  `:372-380`, `:409`, `:439`, `:446`. Claims right, offsets not re-based.
+- N3: cosmetics — A1/A2/A4 still cite 49dcd0e offsets while describing the head
+  guard, and the revision shifted them: `:376` → `:389` (direct-agent skip),
+  `:364-367` → `:372-380` (the map build), `:396` → `:409`
+  (`knownNode[agentInfo.AgentID] = true`), `:426/:433` → `:439/:446` (mirror
+  skip, mirror `from`). Claims right, offsets not re-based.
 
 ## Evidence index
 
