@@ -7,7 +7,7 @@ key: ovh **ABSENT pre-change** -> `aac03656fc6e3cd498735e6a50b78fa0beccbef46d2e9
 suite: C1..C6 -> C1 PASS, C2 PASS, C3 PASS, C4 PASS, C5 PASS, C6 PASS (radxa VERIFIED live, not operator-reported)
 reviewed_by: reviewer
 verdict: NEEDS-REVIEW
-verdict_sha_of_head: _pending stamp commit_
+verdict_sha_of_head: 149722b8c6f3b4e51054ddf708676d3cbb337a3b
 open: OVH had no seal key at all before this unit (key created inside the mount at 19:40:12Z), so on OVH persistence is proven for keys created after the change, not for a pre-existing one; balrog-win mirror reports FORWARD_MIRROR_HAS_NO_LIVE_UPSTREAM (pre-existing relay-link condition, 0 unseal errors).
 
 ## Change (host config, no image/port/data-dir change)
