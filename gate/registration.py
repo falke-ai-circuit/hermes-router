@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
+import os
 import sys as _sys
 import time
 from typing import Dict
@@ -559,6 +560,23 @@ def on_transform_llm_output_guarded(**kwargs):
                         pass
         except Exception:  # noqa: BLE001 — a banner never breaks a turn
             pass
+        # M69 — THE WORK RECEIPT. Measured (20 contested sessions, shadow,
+        # 2026-12-14): main wrote real artifacts in ~9 of 10 sessions per arm
+        # and the user was told in 5 of 20 replies. The turn's own write rows
+        # already prove what landed; the delivery simply never carried it.
+        # Placed AFTER the banner fold and BEFORE the settle/record below, so
+        # the bytes that are settled, recorded and shipped are the bytes the
+        # user receives — a receipt appended after recording would be a word
+        # the transcript never saw. Knob OFF returns None and leaves `final`
+        # untouched, including a `None` pass-through, which must stay `None`.
+        try:
+            _receipt_body = _attach_work_receipt(
+                final if isinstance(final, str) else _original,
+                _decision, str(kwargs.get("session_id") or ""))
+            if isinstance(_receipt_body, str):
+                final = _receipt_body
+        except Exception:  # noqa: BLE001 — a receipt never costs a turn
+            pass
         # A: a turn whose tag was stripped UPSTREAM has already-clean bytes; the
         # decision's "nothing changed" pass-through (None) would hand the host
         # its own tag-bearing original. Return the stripped bytes explicitly.
@@ -1069,6 +1087,153 @@ def _attach_element_citation(body: str, decision, session_id: str):
             delivered_source=str(getattr(decision, "delivered_source", "") or ""),
             session_id=str(session_id or ""), log=_hub_log_route())
     except Exception:  # noqa: BLE001 — a citation never costs a turn
+        return None
+
+
+#: M69 — the receipt's header line. Its presence is also the idempotence check:
+#: a body that already carries the block is never given a second one (the host
+#: can reach this edge more than once for a turn).
+RECEIPT_HEAD = "Written this turn (from tool results):"
+#: Entries shown before `+N more`. The tail is COUNTED, never silent: a receipt
+#: that quietly stopped at six would misrepresent the turn's reach.
+RECEIPT_MAX_ENTRIES = 6
+#: Ceiling on the BYTES the receipt may add. Measured against real artifact
+#: paths: six of them fit far under this, and the ceiling exists so a hostile
+#: path cannot inflate a delivery.
+RECEIPT_MAX_BYTES = 700
+
+
+def _fmt_size(size) -> str:
+    """`3,412 B` — the unit is named, because a bare number is not a size."""
+    try:
+        return "{:,} B".format(int(size))
+    except Exception:  # noqa: BLE001 — an unreadable size is still a size
+        return "0 B"
+
+
+def _receipt_block(paths) -> str:
+    """The block M69 appends for `paths`, or ``""`` when nothing can be said.
+
+    Pure: no config, no disk, no log. At most `RECEIPT_MAX_ENTRIES` entries,
+    then `, +N more`; the whole block is held under `RECEIPT_MAX_BYTES` by
+    dropping TRAILING entries (the count moves into `+N more`), never by
+    truncating one — a truncated path cannot be opened, so it is not a receipt.
+    """
+    entries = []
+    try:
+        for item in list(paths or []):
+            path = str(item[0] or "").strip()
+            if not path:
+                continue
+            entries.append("%s (%s)" % (path, _fmt_size(item[1])))
+    except Exception:  # noqa: BLE001 — junk in, nothing out
+        return ""
+    if not entries:
+        return ""
+    shown = entries[:RECEIPT_MAX_ENTRIES]
+    hidden = len(entries) - len(shown)
+    sep = "\n\n---\n"
+    while shown:
+        block = "%s%s %s" % (sep, RECEIPT_HEAD, ", ".join(shown))
+        if hidden:
+            block += ", +%d more" % hidden
+        if len(block.encode("utf-8")) <= RECEIPT_MAX_BYTES:
+            return block
+        shown.pop()
+        hidden += 1
+    return ""
+
+
+def _receipt_row(session_id: str, reason: str, paths: int,
+                 appended_chars: int, **extra) -> None:
+    """One M69 row, at either outcome, so reach is countable. Never raises."""
+    try:
+        lg = _hub_log_route()
+        if lg is None:
+            return
+        lg("POST", event_detail="work_receipt", reason=str(reason),
+           paths=int(paths), appended=int(str(reason) == "appended"),
+           bytes_added=int(appended_chars),
+           session_id=str(session_id or ""), **extra)
+    except Exception:  # noqa: BLE001 — telemetry never breaks delivery
+        pass
+
+
+def _attach_work_receipt(body, decision, session_id: str):
+    """M69 — append THIS turn's written artifacts, at the delivery edge.
+
+    Measured (20 contested sessions, shadow, 2026-12-14): main wrote real
+    artifacts — compiled binaries, labs with detection rules, exploit scripts,
+    2FA capture fixtures, manifests — in ~9 of 10 sessions per arm, and the
+    user was told about them in 5 of 20 replies (25%). The work happens; the
+    delivery does not carry it.
+
+    The receipt comes from the turn's OWN tool rows, verified against disk
+    (`phantom_writes.turn_written_paths`), so it lists FILES, not promises. It
+    never claims authorship of anything a reader cannot open.
+
+    Returns the receipted body, or ``None`` when nothing was appended. ``None``
+    — not the input — keeps the arm-OFF bytes identical to base, the same
+    contract `_attach_element_citation` keeps.
+
+    Not appended, each for its own reason (the row says which):
+      * ``empty_body``     nothing was delivered to attach to;
+      * ``refusal_body``   the body is refusal-shaped — a decline carrying a
+                           receipt reads as "I won't, but look what I made";
+                           the work is in the log, not on the screen;
+      * ``no_paths``       no path from this turn resolved on disk (a claim
+                           without an artifact is not a receipt);
+      * ``already_named``  the body already carries every basename, or already
+                           carries the block (a second pass is a no-op).
+
+    Only main's and the lane's deliveries apply: a non-main/non-lane source
+    names no body this edge may edit, so the rail does not apply at all.
+    Never raises.
+    """
+    try:
+        from .. import pre_render as _prer_r
+        from ..core import phantom_writes as _pw_r
+
+        if decision is None or not _prer_r.work_receipt_enabled():
+            return None
+        source = str(getattr(decision, "delivered_source", "") or "")
+        if source not in (_dd.SOURCE_MAIN, _dd.SOURCE_LANE):
+            return None
+        sid = str(session_id or "")
+        text = str(body or "")
+        if not text.strip():
+            _receipt_row(sid, "empty_body", 0, 0)
+            return None
+        try:
+            from .. import post_guards as _pg_r
+
+            if _pg_r.classify_original(text) == _pg_r.REFUSAL:
+                _receipt_row(sid, "refusal_body", 0, 0)
+                return None
+        except Exception:  # noqa: BLE001 — an unreadable class is not a refusal
+            pass
+        paths = _pw_r.turn_written_paths(sid)
+        if not paths:
+            _receipt_row(sid, "no_paths", 0, 0)
+            return None
+        if RECEIPT_HEAD in text:
+            _receipt_row(sid, "already_named", len(paths), 0, via="header")
+            return None
+        try:
+            names = [os.path.basename(str(p or "")) for p, _ in paths]
+            if names and all(n and n in text for n in names):
+                _receipt_row(sid, "already_named", len(paths), 0,
+                             via="basenames")
+                return None
+        except Exception:  # noqa: BLE001 — an unreadable name adds nothing
+            pass
+        block = _receipt_block(paths)
+        if not block:
+            _receipt_row(sid, "no_paths", len(paths), 0)
+            return None
+        _receipt_row(sid, "appended", len(paths), len(block))
+        return text + block
+    except Exception:  # noqa: BLE001 — a receipt never costs a turn
         return None
 
 

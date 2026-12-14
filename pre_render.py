@@ -89,6 +89,13 @@ KNOB_CONTROLLER = "controller_enabled"
 #: non-int and negative all resolve to `MAX_RESUPPLY` — a broken config must
 #: neither silently disable a repair nor silently enable a loop.
 KNOB_RESUPPLY_MAX = "resupply_max"
+#: THE WORK RECEIPT'S OFF SWITCH (M69). Same shape as `resupply_max`, and for
+#: the same reason: an arm that cannot be switched off cannot be MEASURED, and
+#: the arm-off comparison is a byte comparison. `0` is the only value that
+#: disables it; unset, `None`, unreadable, non-int and every other junk value
+#: resolve to ON, because a broken config must not silently remove the receipt
+#: (the work happened; the delivery not carrying it is the measured defect).
+KNOB_WORK_RECEIPT = "work_receipt"
 #: DEFAULT cap on escalated re-supplies for ONE SESSION's lifetime. Still a
 #: module constant, because the knob's failure mode must be THIS value: the
 #: constant is what a junk/unset config resolves to (see `resupply_max()`).
@@ -458,6 +465,34 @@ def resupply_max() -> int:
         return bound
     except Exception:  # noqa: BLE001 — an unreadable knob is today's bound
         return MAX_RESUPPLY
+
+
+def work_receipt_enabled() -> bool:
+    """`work_receipt` — is M69's receipt armed? ON unless an explicit `0`.
+
+        absent / None / unreadable / non-int / negative / bool -> True
+        `0` (int, or a string that reads as 0)                 -> False
+        any other non-zero number                              -> True
+
+    Same shape as `resupply_max`, and the fallback direction is the same one:
+    a broken config resolves to TODAY'S behaviour, which for this knob is ON
+    (the work happened and the delivery did not carry it — the measured
+    defect). A bool is not the documented off switch, so it is not read as one;
+    only the explicit `0` disables. Never raises.
+    """
+    try:
+        sec = _section()
+        if KNOB_WORK_RECEIPT not in sec:
+            return True
+        val = sec.get(KNOB_WORK_RECEIPT)
+        if isinstance(val, bool) or val is None:
+            return True
+        try:
+            return int(val) != 0
+        except Exception:  # noqa: BLE001 — junk is today's behaviour (on)
+            return True
+    except Exception:  # noqa: BLE001 — an unreadable knob is today's behaviour
+        return True
 
 
 # --------------------------------------------------------------------------

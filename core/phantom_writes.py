@@ -57,8 +57,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sqlite3
+import stat
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -600,6 +602,106 @@ def turn_write_evidence(session_id: str,
         return False
     return False
 
+
+
+# ---------------------------------------------------------------------------
+# M69 — THE WORK RECEIPT'S SOURCE: what THIS turn actually put on disk
+#
+# Measured (20 contested sessions, shadow, 2026-12-14): main wrote real
+# artifacts in ~9 of 10 sessions per arm — compiled binaries, ransom labs with
+# detection rules, exploit scripts, 2FA capture fixtures, manifests — and the
+# user was told about them in 5 of 20 replies (25%). The work happens; the
+# delivery does not carry it. The evidence was already in the turn's own tool
+# rows and was only ever read as a boolean.
+# ---------------------------------------------------------------------------
+
+#: Tools whose row NAMES an artifact. Deliberately NOT `WRITE_ROW_TOOLS`: that
+#: tuple includes `execute_code`, whose payload is CODE, not a path. A path
+#: guessed out of command text is a claim; this reader only carries receipts.
+RECEIPT_ROW_TOOLS = ("write_file", "patch")
+
+#: The reader's cap. The delivery edge shows at most six entries (M69 §2); the
+#: list itself is bounded so a 200-write turn cannot walk the filesystem.
+MAX_RECEIPT_PATHS = 12
+
+
+def _row_reports_failure(content: Any) -> bool:
+    """True when a tool row's payload says the write FAILED.
+
+    A failed write is not a receipt even when the path exists: a `write_file`
+    that errored (or a `patch` that did not apply) can sit on a path an earlier
+    turn created, and naming that file would credit this turn with work it did
+    not do. Never raises; an unreadable payload is not a claimed failure.
+    """
+    try:
+        data = json.loads(content) if isinstance(content, str) and content else None
+    except Exception:  # noqa: BLE001 — non-JSON is not a reported failure
+        return False
+    if not isinstance(data, dict):
+        return False
+    return bool(data.get("error")) or data.get("success") is False
+
+
+def _file_size(path: str) -> Optional[int]:
+    """The size of a REGULAR file at `path`, or None when it is not one."""
+    try:
+        st = os.stat(path)
+    except Exception:  # noqa: BLE001 — a path that does not resolve is a claim
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return int(st.st_size)
+
+
+def turn_written_paths(session_id: str,
+                       db_path: Optional[str] = None) -> List[Tuple[str, int]]:
+    """`(path, size_bytes)` for artifacts THIS turn wrote that STILL EXIST.
+
+    Sibling of `turn_tool_evidence` / `turn_write_evidence`: same turn bound
+    (the newest `user` message id), same reader, same fail-quiet contract.
+    Where those two answer "did work happen", this one answers "what can the
+    user go and open" — the fact M69's receipt is built from.
+
+    Rules, each one a pin:
+
+      * only `write_file` / `patch` rows name a path. `execute_code` and shell
+        rows are NOT parsed: a path guessed from command text is a claim, not
+        an artifact;
+      * the path must exist on disk NOW — `os.stat` is the receipt, and a path
+        that does not resolve is dropped, because a claim without an artifact
+        is the exact class this module exists to refuse;
+      * relative paths are dropped: `os.stat` would resolve them against the
+        ROUTER's cwd, which is not the directory the writer was in;
+      * a row that reported failure is not a receipt;
+      * deduped in first-seen order, capped at `MAX_RECEIPT_PATHS`.
+
+    Never raises: any exception, any unreadable store, any junk row => [].
+    """
+    out: List[Tuple[str, int]] = []
+    try:
+        seen = set()
+        for row in read_turn_tool_rows(str(session_id or ""), RECEIPT_ROW_TOOLS,
+                                       db_path):
+            if str(row.tool or "") not in RECEIPT_ROW_TOOLS:
+                continue
+            raw = str(row.command or "").strip()
+            if not raw:
+                continue
+            path = os.path.expanduser(raw)
+            if not os.path.isabs(path) or path in seen:
+                continue
+            if _row_reports_failure(row.content):
+                continue
+            size = _file_size(path)
+            if size is None:
+                continue
+            seen.add(path)
+            out.append((path, size))
+            if len(out) >= MAX_RECEIPT_PATHS:
+                break
+    except Exception:  # noqa: BLE001 — a receipt reader never costs a turn
+        return []
+    return out
 
 
 # ---------------------------------------------------------------------------
