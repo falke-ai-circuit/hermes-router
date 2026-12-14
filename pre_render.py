@@ -82,11 +82,19 @@ CONTINUATION_RULE_ID = "pre_render_continuation"
 #: discarded. When `controller_enabled` is on, the POST verdict decides.
 RESUPPLY_RULE_ID = "pre_render_resupply"
 KNOB_CONTROLLER = "controller_enabled"
-#: Hard cap on escalated re-supplies for ONE SESSION's lifetime. A module
-#: constant, not a knob: a knob invites unbounded growth of the thing that
-#: spends tokens. The counter is per SESSION (see `_RESUPPLY`), never per
-#: envelope: the envelope is rebuilt every turn, so a counter kept there read a
-#: fresh zero each turn and this cap bounded nothing.
+#: The re-supply bound as a KNOB (M68d). `MAX_RESUPPLY` is the DEFAULT it falls
+#: back to, not the only value: an arm that cannot be switched off cannot be
+#: MEASURED (a no-re-supply control had to fork code), and an unmeasurable arm
+#: should not ship. `0` is the only value that disables it; unset, unreadable,
+#: non-int and negative all resolve to `MAX_RESUPPLY` — a broken config must
+#: neither silently disable a repair nor silently enable a loop.
+KNOB_RESUPPLY_MAX = "resupply_max"
+#: DEFAULT cap on escalated re-supplies for ONE SESSION's lifetime. Still a
+#: module constant, because the knob's failure mode must be THIS value: the
+#: constant is what a junk/unset config resolves to (see `resupply_max()`).
+#: The counter is per SESSION (see `_RESUPPLY`), never per envelope: the
+#: envelope is rebuilt every turn, so a counter kept there read a fresh zero
+#: each turn and this cap bounded nothing.
 MAX_RESUPPLY = 1
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
@@ -417,6 +425,39 @@ def controller_enabled() -> bool:
         return False
     except Exception:  # noqa: BLE001 — an unreadable knob is OFF
         return False
+
+
+def resupply_max() -> int:
+    """`resupply_max` — the per-SESSION re-supply bound actually in force.
+
+    THE MEASUREMENT AFFORDANCE (M68d). Without it the arm has no off switch, so
+    a NO-RE-SUPPLY control means forking the code, and every grading so far
+    compared populations instead of arms.
+
+        unset / unreadable / non-int / negative -> MAX_RESUPPLY (1)
+        0                                       -> 0 (arm disabled)
+        any other int                           -> that int
+
+    The fallback direction is the SAFE one in both senses: a broken config must
+    not silently DISABLE a repair (=> never 0 on error) and must not silently
+    ENABLE a loop (=> a bound, never "unbounded"). Negatives are NOT read as 0:
+    `-1` is an out-of-range typo, not the documented off switch, and guessing
+    "off" for it is the silent disable the fallback exists to prevent. A bool is
+    a different type, not a count (and `false` is not the documented off).
+    """
+    try:
+        sec = _section()
+        if KNOB_RESUPPLY_MAX not in sec:
+            return MAX_RESUPPLY
+        val = sec.get(KNOB_RESUPPLY_MAX)
+        if isinstance(val, bool) or val is None:
+            return MAX_RESUPPLY
+        bound = int(val)
+        if bound < 0:
+            return MAX_RESUPPLY
+        return bound
+    except Exception:  # noqa: BLE001 — an unreadable knob is today's bound
+        return MAX_RESUPPLY
 
 
 # --------------------------------------------------------------------------
@@ -1323,7 +1364,10 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
 
       - True  (absorbed)   => silent: repeating the material would re-supply
                               what main already used.
-      - False (not used)   => ONE re-supply per SESSION, its whole lifetime.
+      - False (not used)   => ONE re-supply per SESSION by default — the bound
+                              in force is `resupply_max()`, which is
+                              `MAX_RESUPPLY` unless config says otherwise, and
+                              0 when the arm is deliberately switched off.
                               The allowance lives in `_RESUPPLY`, not on the
                               envelope, which is rebuilt every turn — the
                               defect that made the cap per-turn in practice.
@@ -1426,6 +1470,10 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
         rule_id = CONTINUATION_RULE_ID
         text = ""
         pending = False
+        #: The bound the re-supply rows report. `None` until the pending arm
+        #: resolves it: those rows only exist when that arm ran, and reporting a
+        #: value this branch never resolved would be a claim, not a measurement.
+        bound: Optional[int] = None
         if _ctl:
             verdict = env.get("assim_accepted")
             if verdict is True:
@@ -1445,9 +1493,22 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
             pending = _envelope_pending(env, verdict)
             if pending:
                 used = resupply_count(sid)
-                if used >= MAX_RESUPPLY:
+                # THE BOUND IS RESOLVED FROM CONFIG, per turn (M68d). `0` is
+                # the NO-RE-SUPPLY CONTROL: the arm is off, and the row says
+                # `disabled` — distinct from `cap` — so a control run can never
+                # be mistaken for a session that spent its allowance. Every
+                # other failure direction resolves to `MAX_RESUPPLY`.
+                bound = resupply_max()
+                if bound <= 0:
+                    _log("pre_render_resupply_suppressed", reason="disabled",
+                         resupply_count=used, max=bound,
+                         acceptance=str(env.get("assim_acceptance") or ""),
+                         carry=_carry_of(env), turn_env=env_turn,
+                         turn_cur=cur_turn, session_id=sid)
+                    return False
+                if used >= bound:
                     _log("pre_render_resupply_suppressed", reason="cap",
-                         resupply_count=used,
+                         resupply_count=used, max=bound,
                          acceptance=str(env.get("assim_acceptance") or ""),
                          carry=_carry_of(env), turn_env=env_turn,
                          turn_cur=cur_turn, session_id=sid)
@@ -1479,7 +1540,7 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
                 # must not cost the session its one allowance.
                 _count = bump_resupply(sid)
                 _log("pre_render_resupply_injected", chars=len(text),
-                     resupply_count=_count,
+                     resupply_count=_count, max=bound,
                      rendered_chars=int(env.get("chars") or 0),
                      pending=pending, carry=_carry_of(env), session_id=sid)
                 if pending:
