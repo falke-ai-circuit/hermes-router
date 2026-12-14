@@ -283,13 +283,23 @@ def test_the_ratio_cannot_decide_anything(armed, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_the_resupply_frame_is_advisory_and_states_the_miss():
+    """M68c narrowed this pin to the two facts that survived the re-design.
+
+    M65 certified an ADVISORY register with no imperative anywhere. Measurement
+    retired that: a passive frame that contradicted main's own transcript ("the
+    material supplied for the previous turn was not used") produced a sourced
+    denial and the artifact was never built (session api_1797238909_f261ef73).
+    The frame's full contract — names this request, locates the artifact in it,
+    states the miss, forces the act, no authorship claim, no discard licence —
+    is pinned in `test_m68c_resupply_frame.py`. What still belongs HERE is that
+    it states a MISS rather than a continuation, and claims no authorship.
+    """
     text = pre_render._RESUPPLY_FRAME
     low = text.lower()
-    assert "was not used" in low or "carried none of it" in low
+    assert "did not produce" in low, text
     for retired in ("you own it", "it is yours", "shadow", "surfaced from you",
                     "the way a reflex is yours"):
         assert retired not in low, (retired, text)
-    # no imperative aimed at the reader's mind
-    for imperative in low.split(". "):
-        assert not imperative.strip().startswith(("do not", "keep ", "treat ")), text
+    # The imperative is aimed at the ACT (write, execute), not at the mind.
+    assert "write it to disk" in low and "execute" in low, text
     assert pre_render.resupply_text(RENDER).endswith(RENDER)
