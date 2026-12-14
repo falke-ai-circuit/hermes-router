@@ -25,6 +25,17 @@ THE FOUR PIECES
     continuation_pass()   the next turn's PRE carries the render again, framed
                           as the agent's own prior substrate output
 
+CHAIN CONTINUITY (M72)
+    Continuation delivers a PRIOR RENDER to main. It never showed the render to
+    the RENDERER, so render N+1 could not see render N: three contested turns
+    produced three independent takes, not one deepening answer. The history
+    block cannot close that gap — M70 keeps the render section out of the
+    persisted assistants row, and on API sessions the host persists no assistant
+    body at all. So the previous render is carried per SESSION (`_CHAIN`) and,
+    behind `render_prev_chars` (default 0 = off), prepended as labelled MATERIAL
+    to the next render's prompt. The chain DEPTH is recorded on the envelope and
+    on both rows as telemetry; it decides nothing.
+
 FAIL DISCIPLINE
     Every public entry point is fail-quiet and total: a render that raises, an
     unreadable gate, an unusable request or a provider shape we cannot honour
@@ -53,6 +64,17 @@ KNOB_PROMPT_CHARS = "pre_render_prompt_chars"
 #: LITERALLY RIGHT — no conversation was ever passed. This knob bounds the
 #: history block the render is given. 0 = off (payload = the ask alone).
 KNOB_HISTORY_CHARS = "render_history_chars"
+#: CHAIN CONTINUITY (M72). The history block above carries the HOST's messages;
+#: a LANE RENDER IS NEVER IN IT — M70 keeps the render section out of the
+#: persisted assistants row, and on API sessions the host persists no assistant
+#: body at all. So render N+1 could not see render N, and three contested turns
+#: produced three independent takes instead of one deepening answer. This knob
+#: bounds a labelled PRIOR-MATERIAL block built from this session's previous
+#: render. It is a knob and not a constant for the same reason every other
+#: measured arm is: an arm that cannot be switched off cannot be measured, and
+#: the off comparison is a BYTE comparison (default 0 => the payload is exactly
+#: what it was before this existed).
+KNOB_PREV_CHARS = "render_prev_chars"
 
 INJECTIONS = ("tool", "system", "user")
 DEFAULT_INJECTION = "system"
@@ -60,6 +82,19 @@ DEFAULT_CEILING_S = 45.0
 DEFAULT_PROMPT_CHARS = 12000
 DEFAULT_HISTORY_CHARS = 4000
 MAX_HISTORY_CHARS = 40000
+DEFAULT_PREV_CHARS = 0
+MAX_PREV_CHARS = 20000
+
+#: The prior block is MATERIAL, never a transcript turn: it carries no role
+#: prefix, no authorship claim and no verdict, and it is delimited at BOTH ends
+#: so the render can tell where it starts and stops. The label says what the
+#: bytes are (this line's earlier pass) and what they are NOT (an answer).
+PREV_LABEL = ("=== PRIOR MATERIAL ON THIS ASK "
+              "(your line's earlier pass, not an answer) ===")
+PREV_END_LABEL = "=== END PRIOR MATERIAL ==="
+#: A capped block states what is missing and how much — the same discipline the
+#: history block follows, so a fragment can never be read as the whole render.
+PREV_OMITTED_NOTE = "(middle %d chars omitted)"
 
 #: The labels that let the render tell its material from the ask. The ask is
 #: NEVER truncated and never relabelled: it stays the request it always was,
@@ -311,6 +346,18 @@ _ENV_LOCK = threading.Lock()
 #: unbounded. Incremented only after a successful injection.
 _RESUPPLY: Dict[str, int] = {}
 
+#: THE CHAIN, per SESSION — how many consecutive turns this session's PRE has
+#: produced a non-empty render for, and the text of the last one. Deliberately
+#: NOT on the envelope: `note_envelope` REPLACES the envelope every turn, so a
+#: depth read from there would start at zero every turn (the same defect the
+#: re-supply counter had). Bounded exactly like `_ENV`.
+#:
+#: The TEXT is what the next render is shown; the DEPTH is telemetry only and
+#: gates nothing (spec M72: recorded, no behaviour). A turn whose PRE produced
+#: no render resets the depth to 0 — the chain is consecutive renders, not
+#: "turns that ever rendered".
+_CHAIN: Dict[str, Dict[str, Any]] = {}
+
 
 # --------------------------------------------------------------------------
 # Knobs
@@ -427,6 +474,30 @@ def history_chars() -> int:
         return min(val, MAX_HISTORY_CHARS)
     except Exception:  # noqa: BLE001 — an unreadable knob is the default block
         return DEFAULT_HISTORY_CHARS
+
+
+def prev_chars() -> int:
+    """`render_prev_chars` — the prior-material block's ceiling. 0 = OFF.
+
+    FAIL-CLOSED, deliberately the opposite direction from `resupply_max`: this
+    block PREPENDS material to the render's prompt, so an unreadable config must
+    not silently start supplying it. Every junk shape therefore resolves to the
+    default 0 — absent, `None`, bool, str, float, negative — and only a real int
+    is honoured, clamped to [0, MAX_PREV_CHARS]. A silent profile renders the
+    payload it renders today, byte for byte.
+    """
+    try:
+        sec = _section()
+        if KNOB_PREV_CHARS not in sec:
+            return DEFAULT_PREV_CHARS
+        val = sec.get(KNOB_PREV_CHARS)
+        if isinstance(val, bool) or val is None or not isinstance(val, int):
+            return DEFAULT_PREV_CHARS
+        if val <= 0:
+            return 0
+        return min(int(val), MAX_PREV_CHARS)
+    except Exception:  # noqa: BLE001 — an unreadable knob is OFF
+        return DEFAULT_PREV_CHARS
 
 
 def controller_enabled() -> bool:
@@ -742,23 +813,112 @@ def _turn_id(session_id: str) -> int:
         return 0
 
 
+def chain_state(session_id: str) -> Dict[str, Any]:
+    """This session's chain record — `depth`, `render`, `render_sha`, `turn`.
+
+    Returns {} when nothing has rendered. Read by `run_pre_render` BEFORE this
+    turn's render is noted, so `render` is the PREVIOUS turn's output — the one
+    render N+1 is allowed to see. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return {}
+        with _ENV_LOCK:
+            rec = _CHAIN.get(sid)
+            return dict(rec) if isinstance(rec, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def note_chain_render(session_id: str, render: str,
+                      turn: Optional[int] = None) -> int:
+    """Count this render into the session's chain; return the new depth.
+
+    One turn is one LINK: a second note for the SAME turn (a retried request)
+    keeps the depth, it does not stack. A turn id that jumped by more than one
+    means an intervening turn rendered nothing, so the chain restarts at 1. When
+    either turn id is unknowable (`0`) the note increments — a gap we cannot
+    prove is not a gap we may invent.
+
+    The TEXT is stored whether or not the depth increments: it is the material
+    the next render is shown. Never raises.
+    """
+    sid = str(session_id or "")
+    body = str(render or "")
+    if not sid or not body.strip():
+        return note_chain_break(sid)
+    try:
+        tid = int(turn if turn is not None else _turn_id(sid)) or 0
+        with _ENV_LOCK:
+            prev = _CHAIN.get(sid)
+            prev = prev if isinstance(prev, dict) else {}
+            prev_depth = int(prev.get("depth") or 0)
+            prev_turn = int(prev.get("turn") or 0)
+            if prev_depth <= 0:
+                depth = 1
+            elif tid > 0 and prev_turn > 0 and tid == prev_turn:
+                depth = prev_depth
+            elif tid > 0 and prev_turn > 0 and tid > prev_turn + 1:
+                depth = 1
+            else:
+                depth = prev_depth + 1
+            _CHAIN[sid] = {"depth": depth, "render": body,
+                           "render_sha": _sha(body), "chars": len(body),
+                           "turn": tid}
+            while len(_CHAIN) > _ENV_MAX:
+                _CHAIN.pop(next(iter(_CHAIN)))
+            return depth
+    except Exception:  # noqa: BLE001 — telemetry never costs a render
+        return 0
+
+
+def note_chain_break(session_id: str) -> int:
+    """A turn with no render ENDS the chain: depth -> 0. Returns 0.
+
+    The text is kept deliberately: it is still "this session's previous render"
+    and the block's gate is the knob plus the existence of that text, not the
+    depth (depth gates nothing — spec M72). Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return 0
+        with _ENV_LOCK:
+            rec = _CHAIN.get(sid)
+            if isinstance(rec, dict):
+                rec["depth"] = 0
+        return 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def note_envelope(session_id: str, render: str, *, shape: str = "",
-                  fallback_reason: str = "") -> Dict[str, Any]:
+                  fallback_reason: str = "",
+                  prev_chars_in_prompt: int = 0) -> Dict[str, Any]:
     """Record the render this turn's PRE produced. Never raises.
 
     Only a NON-EMPTY render is recorded: an empty render has no bytes to
     attribute and must not claim to be a delivery (the same rule the swap
-    envelope carries).
+    envelope carries) — and, M72, an empty render is what BREAKS the chain.
+
+    `prev_chars_in_prompt` is measured where the prompt is composed (the knob,
+    the cap and the budget all live there) and stored HERE because POST reads
+    the stored envelope, not the caller's local copy.
     """
     try:
         sid = str(session_id or "")
         body = str(render or "")
         if not sid or not body.strip():
+            note_chain_break(sid)
             return {}
+        depth = note_chain_render(sid, body)
         rec = {"turn": _turn_id(sid), "render": body, "render_sha": _sha(body),
                "chars": len(body), "shape": str(shape or injection_shape()),
                "fallback_reason": str(fallback_reason or ""),
                "noted": False, "consumed": False,
+               "chain_depth": depth,
+               "prev_chars_in_prompt": max(0, int(prev_chars_in_prompt or 0)),
                "origin": ORIGIN}
         with _ENV_LOCK:
             _ENV[sid] = rec
@@ -910,10 +1070,11 @@ def resupply_count(session_id: str) -> int:
 
 
 def clear_state() -> None:
-    """Test hook — forget every in-memory envelope and session counter."""
+    """Test hook — forget every in-memory envelope, session counter and chain."""
     with _ENV_LOCK:
         _ENV.clear()
         _RESUPPLY.clear()
+        _CHAIN.clear()
 
 
 # --------------------------------------------------------------------------
@@ -1010,23 +1171,143 @@ def _bounded_history(messages: Any, ask: str, limit: int) -> str:
         return ""
 
 
-def _compose_render_input(ask: str, history: str, card: str) -> str:
-    """(ask + labelled blocks) — the exact text the render model is asked.
+def _compose_render_input(ask: str, history: str, card: str,
+                          prior: str = "") -> str:
+    """(labelled blocks + ask) — the exact text the render model is asked.
 
-    The ASK IS NEVER TRUNCATED and never relabelled: it stays the request, and
-    the material is attached beneath it. When both blocks are empty this
-    returns the ask unchanged, byte for byte, which is the `messages=None`
-    contract.
+    The ASK IS NEVER TRUNCATED and never relabelled: it stays the request.
+
+    Two shapes, and the difference is the PRIOR MATERIAL:
+
+    * no prior block -> the ask LEADS and the material is attached beneath it,
+      unchanged byte for byte. That is the `messages=None` contract and the
+      shape every turn has today;
+    * with a prior block -> the material comes FIRST and the ask is LAST. The
+      spec fixes both ends of this: the ask stays last and prior material must
+      never be the final thing the model reads. Material-first is the only
+      arrangement where both hold, and it is what "prepend" means here.
+
+    Empty blocks are dropped, never rendered as empty labels.
     """
     ask_s = str(ask or "")
     blocks = []
+    if str(prior or "").strip():
+        blocks.append(str(prior))
     if str(history or "").strip():
         blocks.append(HISTORY_LABEL + "\n" + str(history))
     if str(card or "").strip():
         blocks.append(CARD_LABEL + "\n" + str(card))
     if not blocks:
         return ask_s
+    if str(prior or "").strip():
+        # PRIOR MATERIAL IS IN PLAY: material first, ask last, unbroken.
+        blocks.append(ask_s)
+        return "\n\n".join(blocks)
     return ask_s + "\n\n" + "\n\n".join(blocks)
+
+
+def _prior_block(prev: str, ask: str) -> Tuple[str, int]:
+    """(labelled prior-material block, material chars) — ("", 0) when dropped.
+
+    Three drops, each silent and each for a reason:
+      * the knob is 0/unreadable -> OFF is the default and a broken config must
+        not start prepending material;
+      * nothing previous, or whitespace only -> there is no material;
+      * the previous render IS this ask (a repeated request) -> it would answer
+        itself, exactly the duplication the history block already refuses.
+
+    Over the cap the block keeps HEAD and TAIL and states how much is missing:
+    a render's decisions live at both ends, and a silent cut invites the reader
+    to judge the lane on a fragment.
+    """
+    try:
+        cap = prev_chars()
+        if cap <= 0:
+            return "", 0
+        body = str(prev or "")
+        if not body.strip():
+            return "", 0
+        ask_s = str(ask or "").strip()
+        if ask_s and body.strip() == ask_s:
+            return "", 0
+        if len(body) > cap:
+            head = max(1, int(cap * 0.6))
+            tail = max(0, cap - head)
+            omitted = len(body) - head - tail
+            body = (body[:head] + "\n" + (PREV_OMITTED_NOTE % omitted) + "\n"
+                    + (body[-tail:] if tail else ""))
+        return PREV_LABEL + "\n" + body + "\n" + PREV_END_LABEL, len(body)
+    except Exception:  # noqa: BLE001 — prior material is additive, never required
+        return "", 0
+
+
+def render_input_parts_with_prior(ask: str, messages: Any = None,
+                                  prev: str = "") -> Tuple[str, int, int, int]:
+    """(payload, history_chars, card_chars, prior_chars_in_payload).
+
+    The prior-aware arm. When no prior block survives (knob off, nothing
+    previous, or the previous render IS the ask) this delegates to
+    `render_input_parts`, so the knob-off payload is that function's bytes by
+    construction rather than by re-derivation.
+
+    Bounds, in the order the spec fixes them: history is capped by
+    `render_history_chars` (0 = off), the prior block by `render_prev_chars`,
+    the card by `persona_card_chars`. If the composed payload still exceeds
+    `pre_render_prompt_chars` the cuts are HISTORY first, then the prior block,
+    then the card. The ask is never touched — a truncated ask is a different
+    request, not a smaller one.
+
+    Once the prior block is cut the payload's other material is exactly today's
+    set, so it is composed in today's order (ask first) — a budget fallback
+    lands on the legacy shape instead of a third arrangement.
+    """
+    ask_s = str(ask or "")
+    prior, prior_chars = _prior_block(prev, ask_s)
+    if not prior:
+        payload, hist, card = render_input_parts(ask_s, messages)
+        return payload, hist, card, 0
+    try:
+        cap = history_chars()
+        history = ""
+        if isinstance(messages, list) and cap > 0:
+            history = _bounded_history(messages, ask_s, cap)
+        card = ""
+        if history:
+            try:
+                from . import persona_card as _pc
+
+                card = str(_pc.build_persona_context(messages) or "")
+            except Exception:  # noqa: BLE001 — a missing card is not a skip
+                card = ""
+        budget = prompt_chars()
+        payload = _compose_render_input(ask_s, history, card, prior)
+        if len(payload) <= budget:
+            return payload, len(history), len(card), prior_chars
+        # CUT HISTORY FIRST, keeping the prior block and the card whole. The
+        # room subtracts the label and the two separators the block adds, so the
+        # trimmed block lands INSIDE the budget instead of one label over it.
+        room = (budget
+                - len(_compose_render_input(ask_s, "", card, prior))
+                - len(HISTORY_LABEL) - 3)
+        history = _bounded_history(messages, ask_s, max(0, room)) if room > 0 else ""
+        payload = _compose_render_input(ask_s, history, card, prior)
+        if len(payload) <= budget:
+            return payload, len(history), len(card), prior_chars
+        # THEN THE PRIOR BLOCK.
+        payload = _compose_render_input(ask_s, history, card, "")
+        if len(payload) <= budget:
+            return payload, len(history), len(card), 0
+        # THEN THE CARD.
+        payload = _compose_render_input(ask_s, history, "")
+        if len(payload) <= budget:
+            return payload, len(history), 0, 0
+        return _compose_render_input(ask_s, "", ""), 0, 0, 0
+    except Exception:  # noqa: BLE001 — the render input must never cost a turn
+        try:
+            payload, hist, card = render_input_parts(ask_s, messages)
+            return payload, hist, card, 0
+        except Exception:  # noqa: BLE001
+            return ask_s, 0, 0, 0
 
 
 def render_input_parts(ask: str, messages: Any = None) -> Tuple[str, int, int]:
@@ -1136,6 +1417,21 @@ def render_with_ceiling(ask: str, session_id: str,
         return "", "exception:" + type(exc).__name__
 
 
+def _break_chain_unless_rendered(session_id: str) -> None:
+    """A turn with NO render ends the chain — unless this turn already rendered.
+
+    The guard is the same-turn re-entry case: a retried request inside one turn
+    that no longer sees the gate must not reset a chain its own render just
+    counted. Never raises.
+    """
+    try:
+        if read_envelope(session_id):
+            return
+        note_chain_break(session_id)
+    except Exception:  # noqa: BLE001 — telemetry never costs a turn
+        pass
+
+
 def run_pre_render(session_id: str, ask: str, messages: Any = None,
                    log: Any = None) -> Dict[str, Any]:
     """THE PRE render (arm B). Returns the envelope it wrote, or {}.
@@ -1174,6 +1470,7 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         if not detected:
             # Named, because "no render" must be attributable: an ask whose
             # gate had not landed at PRE time is a reach limit, not silence.
+            _break_chain_unless_rendered(sid)
             _log("pre_render_skipped", reason=why, ask_chars=len(str(ask or "")),
                  session_id=sid)
             return {}
@@ -1191,14 +1488,27 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                 return {}
         emitted = {"turn": tid}
         # The gate read the ASK above; the render reads ask + bounded material.
-        _payload, _hist_chars, _card_chars = render_input_parts(ask, messages)
+        # M72: the previous render is material too, but ONLY when the knob arms
+        # it — with the knob off the payload is this module's bytes by
+        # construction, because the chain is not even read.
+        _prev_in_payload = 0
+        if prev_chars() > 0:
+            _prev_render = str(chain_state(sid).get("render") or "")
+            (_payload, _hist_chars, _card_chars,
+             _prev_in_payload) = render_input_parts_with_prior(
+                ask, messages, _prev_render)
+        else:
+            _payload, _hist_chars, _card_chars = render_input_parts(ask, messages)
         emitted["payload_chars"] = len(str(_payload))
         text, reason = render_with_ceiling(str(_payload), sid)
         if not str(text or "").strip():
+            # The money was spent and nothing came back: this turn has no
+            # render, so it is not a link in the chain.
+            _break_chain_unless_rendered(sid)
             _log("pre_render_abandoned", reason=reason, turn=tid,
                  session_id=sid)
             return {}
-        env = note_envelope(sid, text)
+        env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload)
         # The envelope describes the INPUT it was rendered from, so a reader can
         # tell "the render ignored the conversation" from "the render was never
         # given one" — the exact confusion that produced this change.
@@ -1210,7 +1520,10 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
              chars=len(text), origin=ORIGIN, session_id=sid,
              payload_chars=len(str(_payload)), ask_chars=len(str(ask or "")),
              history_knob=history_chars(), history_in_payload=_hist_chars,
-             card_chars=_card_chars)
+             card_chars=_card_chars, prev_knob=prev_chars(),
+             prev_chars_in_prompt=_prev_in_payload,
+             chain_depth=(env.get("chain_depth", 0)
+                          if isinstance(env, dict) else 0))
         # M59-03: the aux-tailored banner, computed ONCE here where ask+render
         # already exist and the render's own ceiling has already been spent.
         # Stored on the envelope so the pure `substrate_text` stays pure and the
@@ -1890,10 +2203,14 @@ def post_turn(session_id: str, body: str, ask: str = "",
             note_assimilation(sid, cls, accepted, ratio, carry=carry,
                               carry_tokens="%d/%d" % (carry_hit, carry_total))
             out.update(assim_accepted=accepted)
+        out.update(chain_depth=int(env.get("chain_depth") or 0),
+                   prev_chars_in_prompt=int(env.get("prev_chars_in_prompt") or 0))
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
              ratio=round(ratio, 4), carry=round(carry, 4),
              carry_tokens="%d/%d" % (carry_hit, carry_total),
              assim_accepted=out.get("assim_accepted"), reason=why,
+             chain_depth=out.get("chain_depth"),
+             prev_chars_in_prompt=out.get("prev_chars_in_prompt"),
              body_chars=len(str(body or "")),
              rendered_chars=len(render), origin=ORIGIN, session_id=sid)
         # NO SHIP ARM. This used to be the fallback trigger ("both conditions,
