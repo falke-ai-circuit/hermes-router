@@ -721,6 +721,10 @@ def truthful_delivery_record(decision: Any, *, origin: str = "",
         rec["reason"] = REASON_RENDER_IN_BODY
     elif int(render_chars or 0) > 0:
         rec["reason"] = REASON_RENDER_NOT_APPENDED
+        # The picker never reads the envelope when the knob is off, so its own
+        # `render_chars` reads 0 while this reason says a render existed. Name
+        # the bytes the reader did NOT get, so the row explains itself.
+        rec["render_withheld_chars"] = int(render_chars or 0)
     else:
         rec["reason"] = REASON_MAIN_BODY_SHIPPED
     return rec

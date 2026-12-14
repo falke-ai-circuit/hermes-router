@@ -228,8 +228,14 @@ def test_p3_a_withheld_render_names_itself():
         render_chars=len(RENDER), render_appended=False)
     assert rec["reason"] == dd.REASON_RENDER_NOT_APPENDED, rec
     assert rec["reason"] != dd.REASON_NO_LANE, rec
+    # the withheld bytes are named on the row, so "render_not_appended" is
+    # auditable without a second lookup
+    assert rec["render_withheld_chars"] == len(RENDER), rec
     assert rec["delivered_source"] == dd.SOURCE_MAIN, rec
     assert rec["action"] != dd.FAIL_TERMINAL, rec
+    # the withheld bytes are named on the row, so "render_not_appended" is
+    # auditable without a second lookup
+    assert rec["render_withheld_chars"] == len(RENDER), rec
 
 
 def test_p4_an_appended_render_is_main_plus_render():
@@ -279,6 +285,9 @@ def test_p7_real_d6_turn_records_main_on_both_rows(seam, rows):
     # the render existed and the knob was off -> the row says so specifically
     assert dec[0]["reason"] == dd.REASON_RENDER_NOT_APPENDED, dec[0]
     assert dec[0]["reason"] != dd.REASON_NO_LANE, dec[0]
+    # the picker's own render_chars is 0 here (the knob is off, so it never
+    # reads the envelope); the withheld size is named on the row instead
+    assert dec[0]["render_withheld_chars"] == len(RENDER), dec[0]
     # ... and the two rows agree, because they are one computation
     assert ship[0]["shipped_chars"] > 0, ship[0]
     assert ship[0]["shipped_is_none"] == 0, ship[0]
