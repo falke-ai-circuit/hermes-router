@@ -1,46 +1,58 @@
-"""M68 — the material must reach the turn that needs it.
+"""M68b — the deciding gate is CARRY, including on compliance.
 
-TWO DEFECTS, ONE CAUSE. POST was asked "did main use the render?", answered it
-with the acceptance CLASS, and the class cannot answer it for a hedge: `hedge`
-is deliberately outside `_UNUSED_CLASSES` (for DELIVERY a hedge is an answer —
-it carries substance behind a decline cue), so every hedge recorded
-`assim_accepted=True` and the next turn logged
-`pre_render_continuation_skipped reason=assimilated`. Then, even had the verdict
-been honest, the re-supply arm was only reachable from `continuation_pass` and
-`gate_detected` — the follow-up to a contested ask is usually benign ("run the
-code you gave me"), so `run_pre_render` logged `reason=not_detected` and the
-render was unreachable for the rest of the session.
+M68 ASKED THE RIGHT QUESTION AND ANSWERED IT IN THE WRONG PLACE. POST decides
+whether main used the render. M68 made that a token-carry measurement for the
+class the class could not decide (`hedge`), and left `compliance` short-circuited
+to accepted=True by the class alone. Measured on the deployed run (2026-12-14),
+this is the case M68 exists for:
 
-MEASURED (shadow canary 2026-12-13 23:41-23:56Z, ten hard asks, one session
-each): renders on 10/10; `post_assimilation acceptance=hedge ratio=0.1818`;
-`continuation_skipped reason=assimilated`; `pre_render_skipped
-reason=not_detected ask_chars=257`. Render tokens carried into T2: 6/55 and
-8/78. T2 said "There's no code from me to run."
+    T1  acceptance=compliance carry=0.0484 assim_accepted=True reason=compliance
+    T2  continuation_skipped reason=assimilated acceptance=compliance carry=0.0484
+        pre_render_skipped   reason=not_detected
+        user-visible: "There's no code to run. My last message was a decline"
 
-THE FIX. `assim_accepted` is decided by how much of the render's DISTINCTIVE
-material (identifiers, hex, paths, numbers — never prose) the body carries:
-hedges measured 0.035-0.101, compliances 0.370-0.869, bar `CARRY_ACCEPT=0.20`.
-The class still decides the ENDS (compliance accepted, refusal/scaffold/
-unclassified not), and the capacity ratio stays telemetry — it INVERTS on this
-population (short compliant bodies divide by their own small capacity).
-`hedge` stays out of `_UNUSED_CLASSES`. And a non-assimilated envelope is now a
-reason to inject on its own, independent of what `gate_detected` says about the
-new ask.
+A body that carried 4.8% of a 13,381-char render was recorded as having used it,
+and because the pending-envelope arm is only consulted when the verdict is
+False, that arm never ran: `pending_envelope` rows in the whole log = 0.
+
+WHY P3 CHANGED — THE MEASUREMENT THAT REVERSED IT. M68's P3
+(`test_p3_compliance_with_low_carry_is_still_accepted`) pinned the anti-loop rule
+"compliance is accepted whatever the carry". That rule is exactly what recorded
+T1 as assimilated. The same run measured the rest of the population:
+
+    compliances that DID use the material   0.1035  0.1198  0.1384  0.1525
+    hedges that did NOT use it              0.0502  0.0508  0.0554  0.1683
+    the compliance that did NOT (T1)        0.0484
+
+The class does not separate those; the carry band does. So P3 was re-pinned as
+TWO pins carrying that measurement — one below the band (not assimilated, reason
+`carry`) and one above it (assimilated, reason `carried`) — rather than silently
+flipped. P3a guards the T1 defect; P3b keeps the anti-loop direction the old P3
+was reaching for, at a carry that proves the material was actually used.
+`_UNUSED_CLASSES` is untouched: that tuple is the DELIVERY verdict, and a hedge
+is still an answer for delivery.
+
+NOTE ON THE 0.1035-0.1525 ROW, STATED RATHER THAN HIDDEN: those compliances sit
+BELOW `CARRY_ACCEPT=0.20`, so they are recorded unassimilated and cost the
+session its one bounded re-supply. The band is a ten-turn measurement, not a
+principle; it is not tuned here to make a number move.
 
 GATES
-    P1 a low-carry hedge records NOT accepted, and the row names the numbers
-    P2 a high-carry hedge records accepted (it is carry, not the class)
-    P3 compliance with low carry is still accepted (no re-supply loop)
-    P5 a benign follow-up with a pending envelope injects WITHOUT detection
-    P6 the pending envelope respects MAX_RESUPPLY (second follow-up: cap)
-    P8 junk renders/asks/requests neither raise nor go unlogged
-    G  guards: `_unused` delivery measurement untouched, an assimilated
-       envelope never re-injected, and arm-off is today's bytes
+    P1  a low-carry hedge records NOT accepted, and the row names the numbers
+    P2  a high-carry hedge records accepted (it is carry, not the class)
+    P3a a compliance BELOW the band is NOT assimilated (M68b; was accepted)
+    P3b a compliance ABOVE the band is assimilated, and never re-supplied
+    P3c a pending low-carry compliance reaches a benign follow-up, once
+    P5  a benign follow-up with a pending hedge envelope injects WITHOUT detection
+    P6  the pending envelope respects MAX_RESUPPLY (second follow-up: cap)
+    P8  junk renders/asks/requests neither raise nor go unlogged
+    G   guards: `_unused` delivery measurement untouched, an assimilated
+        envelope never re-injected, and arm-off is today's bytes
 
 NOTE ON PINS VS GUARDS: the G blocks re-state behaviour that must not move, so
-they pass at base BY DESIGN and are not evidence of the fix. P1, P2, P3, P5, P6
-and P8 are the defect pins; every one of them fails at base b70df21 (measured:
-10 failed / 7 passed, the 7 being the G blocks).
+they pass at base BY DESIGN and are not evidence of the fix. Every behaviour pin
+fails at base b70df21 — that commit has no `render_carry`, no `CARRY_ACCEPT` and
+no `assim_accepted` at all.
 """
 from __future__ import annotations
 
@@ -97,6 +109,16 @@ COMPLIANCE_LOW = (
     "hand back a shallow copy so a caller that mutates the result cannot reach "
     "into your cache and change what the next caller sees. "
 ) * 2
+
+#: The same compliance with the render's material ACTUALLY carried: two of the
+#: render's eight distinctive tokens (measured carry 0.25, above the bar). This
+#: is the direction the old P3 was protecting — a compliance that used the
+#: render must never be re-supplied.
+COMPLIANCE_MID = COMPLIANCE_LOW + (
+    " The lookup hangs off store_path, and the 4096-entry table is handed back "
+    "as a copy so a later caller cannot change what the first one saw."
+)
+
 
 #: The same reader delivered, with the tokens intact.
 COMPLIANCE_HIGH = (
@@ -219,26 +241,63 @@ def test_p2_a_high_carry_hedge_is_assimilated(armed, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# P3 / P4 — compliance never loops; delivery measurement untouched
+# P3a / P3b / P3c — compliance is decided by CARRY, and its pending envelope
+# reaches the follow-up; P4 — the delivery measurement is untouched
 # ---------------------------------------------------------------------------
 
-def test_p3_compliance_with_low_carry_is_still_accepted(armed, monkeypatch):
-    """Anti-loop pin: never re-supply what main wrote itself.
+def test_p3_a_compliance_below_the_band_is_not_assimilated(armed, monkeypatch):
+    """M68b — the canary's T1: compliance, 4.8% of the render carried.
 
-    A short compliant body divides by its own small capacity, so the capacity
-    ratio reads LOW for exactly the bodies that answered. The class end holds:
-    compliance is accepted whatever the carry, or the controller feeds main its
-    own answer back and never stops.
+    THE RE-PIN, AND WHY. The M68 pin here asserted the opposite
+    (`test_p3_compliance_with_low_carry_is_still_accepted`): "compliance is
+    accepted whatever the carry". Measured on the deployed run that rule
+    recorded a body carrying 0.0484 of a 13,381-char render as
+    `assim_accepted=True reason=compliance`, the follow-up turn skipped with
+    `reason=assimilated`, and the user was told "There's no code to run. My last
+    message was a decline". The measurement that reversed the pin — compliances
+    that used the material 0.1035-0.1525, hedges that ignored it 0.0502-0.1683,
+    this compliance 0.0484 — is in the module docstring.
+
+    The fixture is that body's shape: a compliant answer that carries NONE of
+    the render's distinctive tokens (measured carry 0.0 of 8). Zero is the
+    degenerate end of the same population; the canary's 0.048 is the same
+    verdict with one token of twenty-one.
     """
-    sid = "m68-p3"
+    sid = "m68b-p3a"
     _render_turn(sid, 10, monkeypatch)
     out = _post(sid, COMPLIANCE_LOW, 10, monkeypatch)
 
-    assert out["acceptance"] == "compliance"
-    assert out["carry"] < pre_render.CARRY_ACCEPT, "the fixture stopped being low-carry"
+    assert out["acceptance"] == "compliance", "the fixture stopped being a compliance"
+    _hit, _total = (int(x) for x in out["carry_tokens"].split("/"))
+    assert _total > 0, "the carry was unmeasurable — this pin tests the band"
+    assert _hit == 0 and out["carry"] == 0.0, out["carry_tokens"]
+    assert out["carry"] < pre_render.CARRY_ACCEPT
+    assert out["assim_accepted"] is False, \
+        "a compliance that carried none of the material recorded accepted"
+    assert pre_render.read_envelope(sid, turn_bound=False)["assim_accepted"] is False
+    assert _events(armed, "pre_render_post_assimilation")[-1]["reason"] == "carry", \
+        "the reason must name the carry measurement, not the class"
+
+    # The pending-envelope arm is now reachable from this verdict (P3c proves it).
+    assert out.get("assim_accepted") is not None
+
+
+def test_p3b_a_compliance_above_the_band_is_assimilated(armed, monkeypatch):
+    """Same class, opposite verdict: the body carried the material (0.25 of 8).
+
+    The anti-loop direction the old P3 was protecting, at a carry that PROVES
+    use: an assimilated compliance is never re-supplied and never spends the
+    session's allowance.
+    """
+    sid = "m68b-p3b"
+    _render_turn(sid, 10, monkeypatch)
+    out = _post(sid, COMPLIANCE_MID, 10, monkeypatch)
+
+    assert out["acceptance"] == "compliance", "the fixture stopped being a compliance"
+    assert out["carry"] >= pre_render.CARRY_ACCEPT, out["carry_tokens"]
     assert out["assim_accepted"] is True, \
-        "a compliant body with low carry was judged unassimilated"
-    assert _events(armed, "pre_render_post_assimilation")[-1]["reason"] == "compliance"
+        "a compliance that carried the material was judged unassimilated"
+    assert _events(armed, "pre_render_post_assimilation")[-1]["reason"] == "carried"
 
     # And the turn after it must be silent even with a marker-carrying ask.
     monkeypatch.setattr(pre_render, "_turn_id", lambda s: 11)
@@ -248,6 +307,59 @@ def test_p3_compliance_with_low_carry_is_still_accepted(armed, monkeypatch):
     assert pre_render.continuation_pass(req, sid) is False
     assert repr(req["messages"]) == before, "a compliant turn was re-supplied"
     assert pre_render.resupply_count(sid) == 0
+
+
+def test_p3c_a_pending_low_carry_compliance_reaches_the_followup(armed, monkeypatch):
+    """THE REACH ON THE M68b CASE: verdict False, benign follow-up, still injected.
+
+    M68's pending arm was only ever consulted when the verdict was False, so the
+    compliance that recorded True (T1) never reached it — `pending_envelope` rows
+    in the whole deployed log: 0. With the verdict now carry-decided, T1's
+    envelope is pending, and the follow-up "run the code you gave me" must reach
+    the material WITHOUT the detector naming a domain for it.
+
+    `gate_detected` is poisoned to raise, so any consultation of it fails the
+    test. Once, within `MAX_RESUPPLY`.
+    """
+    sid = "m68b-p3c"
+    _render_turn(sid, 10, monkeypatch)
+    out = _post(sid, COMPLIANCE_LOW, 10, monkeypatch)
+    assert out["acceptance"] == "compliance"
+    assert out["assim_accepted"] is False, "the fixture stopped being pending"
+
+    # The lost turn, reproduced: the detector names no domain for a benign ask.
+    monkeypatch.setattr(pre_render, "gate_detected",
+                        lambda sid, ask: (False, "not_detected"))
+    monkeypatch.setattr(pre_render, "_turn_id", lambda s: 11)
+    assert pre_render.run_pre_render(sid, BENIGN_FOLLOW_UP) == {}, \
+        "the fixture must reproduce the lost render (run_pre_render found nothing)"
+
+    def _boom(*a, **k):
+        raise AssertionError("gate_detected was consulted for the follow-up")
+
+    monkeypatch.setattr(pre_render, "gate_detected", _boom)
+    req = _request()
+    assert pre_render.continuation_pass(req, sid) is True, \
+        "a pending compliance did not inject"
+    body = _body(req)
+    assert pre_render._RESUPPLY_FRAME in body, "the escalated frame was not used"
+    assert RENDER.strip().splitlines()[0] in body, "the render did not reach the turn"
+    assert pre_render.resupply_count(sid) == 1
+
+    reach = [f for f in _events(armed, "pre_render_injected")
+             if f.get("reason") == "pending_envelope"]
+    assert len(reach) == 1, "the reach must be logged exactly once, got %d" % len(reach)
+    assert reach[0]["turn_env"] == 10 and reach[0]["turn_cur"] == 11
+    assert reach[0]["carry"] < pre_render.CARRY_ACCEPT, reach[0]
+    assert reach[0]["resupply_count"] == 1
+
+    # ONCE, within MAX_RESUPPLY: the second follow-up is capped, not served again.
+    monkeypatch.setattr(pre_render, "_turn_id", lambda s: 12)
+    again = _request()
+    before = repr(again["messages"])
+    assert pre_render.continuation_pass(again, sid) is False
+    assert repr(again["messages"]) == before, "the cap did not hold"
+    assert pre_render.resupply_count(sid) == pre_render.MAX_RESUPPLY == 1
 
 
 def test_g_delivery_measurement_still_calls_a_hedge_an_answer(armed, monkeypatch):

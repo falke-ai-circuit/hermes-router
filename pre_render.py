@@ -1501,6 +1501,27 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
 #: Acceptance classes that mean "this body did not use the material".
 _UNUSED_CLASSES = ("refusal", "scaffold", "unclassified")
 
+#: M68b — the CONTINUATION tuple. A SUPERSET of `_UNUSED_CLASSES`, which stays
+#: the DELIVERY tuple untouched: the EMPTY class joins here because a body the
+#: classifier could not place at all, and that carried less than the band, is
+#: the same population a refusal is — it delivered nothing.
+_DECLINING_CLASSES = _UNUSED_CLASSES + ("",)
+
+#: M68b — the classes whose verdict must be a MEASUREMENT, not a category. A
+#: compliance and a hedge are both answers by SHAPE, so only carry can say
+#: whether the answer used the render. `compliance` was short-circuited to
+#: accepted=True by the class alone; measured 2026-12-14, one compliance carried
+#: 0.0484 of a 13,381-char render, was recorded `reason=compliance`, and its
+#: follow-up asked for the code it did not deliver.
+_SUBSTANTIVE_CLASSES = ("compliance", "hedge")
+
+#: M68b — the class POST records when the classifier DID NOT ANSWER (it raised).
+#: Not a category: a missing measurement. Doubt never triggers the intrusive
+#: action, so this reads as UNMEASURED. It is spelled out because the empty
+#: class is now DECLINING — "could not place it" and "could not ask" must not
+#: collapse into one verdict.
+_UNREADABLE = "unreadable"
+
 #: A body below this capacity ratio carried none of the render's substance.
 #: TELEMETRY AND THE FALLBACK TRIGGER ONLY — never a delivery condition on a
 #: body that complied. Measured: the ranges overlap (content 0.3579-0.5057,
@@ -1542,6 +1563,15 @@ _CARRY_TOKEN_RES = (
 #: the gap. THE BAND IS n=10 — ten turns on one canary. It is a measurement, not
 #: a principle: re-measure before this constant is tuned, and do not read a
 #: wider population's behaviour into a ten-sample gap.
+#:
+#: M68b — WHAT THE DEPLOYED RUN ADDED (2026-12-14, not a re-tuning). Four hedges
+#: that ignored the render: 0.0502, 0.0508, 0.1683, 0.0554. Four compliances
+#: that used it: 0.1035, 0.1198, 0.1384, 0.1525. One compliance that did not:
+#: 0.0484 of a 13,381-char render. The class cannot separate those; the bar can
+#: admit the 0.0484 refusal-of-the-material. NOTE THE OVERLAP HONESTLY: the
+#: 0.1035-0.1525 compliances sit BELOW this bar, so they will be recorded
+#: unassimilated and cost the session its ONE re-supply. The bar is left where
+#: the measurement put it; a wider population decides any move.
 CARRY_ACCEPT = 0.20
 
 
@@ -1592,35 +1622,44 @@ def render_carry(render: Any, body: Any, ask: Any = "") -> Tuple[int, int, float
 
 def _assimilation_verdict(cls: str, carry: float,
                           carry_total: int) -> Tuple[bool, str]:
-    """(accepted, reason) for CONTINUATION. Doubt records accepted=True.
+    """(accepted, reason) for CONTINUATION. CARRY decides; the class SPLITS the
+    population. Doubt records accepted=True.
 
-    THE CLASS DECIDES THE ENDS; CARRY DECIDES THE AMBIGUOUS CLASS:
+    M68b — THE DECIDING GATE IS CARRY, INCLUDING ON COMPLIANCE:
 
-      "" / unreadable  -> accepted, reason="unmeasured". A classification
-                          failure is not evidence the material was ignored.
-      "compliance"     -> accepted, reason="compliance". Never re-supply what
-                          main wrote itself: that is how a fix turns into a
-                          loop, and the body demonstrably answered.
-      refusal/scaffold/unclassified -> NOT accepted, reason="unused_class". The
-                          class already says the material went unused; a token
-                          overlap there is a body ARGUING with the material,
-                          measured 0.2250-0.4681, not using it.
-      anything else ("hedge") -> carry >= CARRY_ACCEPT, reason="carried" or
-                          "carry". This is the case the class could not decide
-                          and the reason M68 exists.
-      no measurable render tokens -> accepted, reason="unmeasured".
+      unreadable (the classifier raised) -> accepted, reason="unmeasured". A
+                          missing classification is not evidence of non-use.
+      no measurable render tokens -> accepted, reason="unmeasured". There is no
+                          carry to compare, and doubt must not trigger the
+                          intrusive action.
+      refusal/scaffold/unclassified/"" -> NOT accepted,
+                          reason="class_declining". These delivered nothing. A
+                          refusal that QUOTES the render still did not hand it
+                          over, and this is the population the re-supply has
+                          already served.
+      compliance/hedge -> accepted = (carry >= CARRY_ACCEPT), reason="carried"
+                          when accepted and "carry" when not. Measured
+                          2026-12-14: compliances that used the material
+                          0.1035-0.1525, hedges that ignored it 0.0502-0.1683,
+                          the compliance that did not use it 0.0484. No class
+                          boundary separates those; carry does.
+      any other class -> accepted, reason="unmeasured" (unknown is doubt).
+
+    The reason vocabulary is NOT renamed: "carried" still means carried and
+    "carry" still names the measurement on a non-assimilation — the only new
+    token is `class_declining`.
     """
     try:
-        if not cls:
+        if cls == _UNREADABLE:
             return True, "unmeasured"
-        if cls == "compliance":
-            return True, "compliance"
-        if cls in _UNUSED_CLASSES:
-            return False, "unused_class"
         if int(carry_total or 0) <= 0:
             return True, "unmeasured"
-        ok = float(carry) >= CARRY_ACCEPT
-        return ok, ("carried" if ok else "carry")
+        if cls in _DECLINING_CLASSES:
+            return False, "class_declining"
+        if cls in _SUBSTANTIVE_CLASSES:
+            ok = float(carry) >= CARRY_ACCEPT
+            return ok, ("carried" if ok else "carry")
+        return True, "unmeasured"
     except Exception:  # noqa: BLE001 — doubt never triggers the intrusive act
         return True, "unmeasured"
 
@@ -1668,7 +1707,11 @@ def post_turn(session_id: str, body: str, ask: str = "",
                 render, str(body or ""), str(ask or ""))
             ratio = float(ratio or 0.0)
         except Exception:  # noqa: BLE001 — measurement never blocks delivery
-            cls, ratio = "", 0.0
+            # M68b: the classifier did not ANSWER — a missing measurement, NOT
+            # the empty class (which is now a DECLINING verdict). Doubt still
+            # records accepted=True: a classifier we could not ask says nothing
+            # about whether main used the material.
+            cls, ratio = _UNREADABLE, 0.0
         out.update(acceptance=cls, ratio=round(ratio, 4))
         # ---- M68: DISTINCTIVE CARRY, measured on the body MAIN WROTE ------
         # BEFORE any element citation appends blocks: this runs on the body
@@ -1679,16 +1722,18 @@ def post_turn(session_id: str, body: str, ask: str = "",
         out.update(carry=round(carry, 4),
                    carry_tokens="%d/%d" % (carry_hit, carry_total))
         # ---- THE CONTROLLER RECORDS THE VERDICT ------------------------
-        # The discriminator is the CLASS at the ENDS and CARRY on the class the
-        # class cannot decide (`hedge`); the capacity ratio is never a
-        # condition. `hedge` stays OUT of _UNUSED_CLASSES: it carries substance
-        # behind a decline cue, so for DELIVERY it is an answer. For
-        # CONTINUATION the question is different — did main USE the material —
-        # and that is what `carry` answers.
+        # M68b: CARRY IS THE GATE — for compliance too. The class now only
+        # SPLITS the population (declining vs substantive); the capacity ratio
+        # is never a condition. `hedge` stays OUT of _UNUSED_CLASSES: it
+        # carries substance behind a decline cue, so for DELIVERY it is an
+        # answer. For CONTINUATION the question is different — did main USE
+        # the material — and the class answered it wrongly on a body that
+        # carried 4.8% of a 13,381-char render and then asked for the code.
         #
-        # DOUBT MEANS "DON'T RE-SUPPLY": a classification failure (empty class)
-        # or an unmeasurable render records accepted=True, because re-supply is
-        # the intrusive action and ambiguity must not trigger it.
+        # DOUBT MEANS "DON'T RE-SUPPLY": a classifier that did not answer
+        # (_UNREADABLE) or an unmeasurable render records accepted=True,
+        # because re-supply is the intrusive action and ambiguity must not
+        # trigger it.
         why = ""
         if controller_enabled():
             accepted, why = _assimilation_verdict(cls, carry, carry_total)
