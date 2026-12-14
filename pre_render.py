@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from typing import Any, Dict, Optional, Tuple
 
@@ -705,7 +706,8 @@ def mark_consumed(session_id: str, sha: str = "") -> None:
 
 
 def note_assimilation(session_id: str, acceptance: str, accepted: bool,
-                      ratio: float = 0.0) -> None:
+                      ratio: float = 0.0, *, carry: float = 0.0,
+                      carry_tokens: str = "") -> None:
     """Record the POST verdict ON the envelope the next turn will read.
 
     This is the join the controller needs: `post_turn` measures on turn N, and
@@ -714,7 +716,14 @@ def note_assimilation(session_id: str, acceptance: str, accepted: bool,
 
     `ratio` is stored for TELEMETRY ONLY. It is never read by a decision — the
     measured populations overlap (content 0.3579-0.5057, refusals
-    0.2250-0.4681), so no threshold on it may decide anything. Never raises.
+    0.2250-0.4681), so no threshold on it may decide anything.
+
+    M68: `carry` (distinctive-token overlap with the render, 0..1) and
+    `carry_tokens` ("n/m") are stored for the same reason the verdict is: the
+    next turn's PRE reads them. `carry` is ALSO read — but only in the one case
+    where the verdict itself is unmeasured and the carry was still recorded
+    (`continuation_pass`, pending-envelope arm), never as a delivery condition.
+    Never raises.
     """
     try:
         sid = str(session_id or "")
@@ -725,6 +734,8 @@ def note_assimilation(session_id: str, acceptance: str, accepted: bool,
             rec["assim_acceptance"] = str(acceptance or "")
             rec["assim_accepted"] = bool(accepted)
             rec["assim_ratio"] = round(float(ratio or 0.0), 4)
+            rec["assim_carry"] = round(float(carry or 0.0), 4)
+            rec["assim_carry_tokens"] = str(carry_tokens or "")
     except Exception:  # noqa: BLE001 — a lost verdict is the pre-controller world
         pass
 
@@ -1245,6 +1256,49 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
         return False
 
 
+def _carry_of(env: Any) -> Any:
+    """The envelope's recorded carry as a rounded float, or "" if unrecorded.
+
+    Log-field helper only: an absent measurement must read as absent, never as
+    0.0 (0.0 is a real, damning measurement). Never raises.
+    """
+    try:
+        raw = (env or {}).get("assim_carry")
+        return "" if raw is None else round(float(raw), 4)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _envelope_pending(env: Dict[str, Any], verdict: Any) -> bool:
+    """True when this envelope's material has NOT been assimilated by main.
+
+    The pre-ask half of the reach, deliberately independent of the new ask's
+    domain: the envelope's existence already means THIS gate rendered for an
+    unc domain earlier in the session, and POST has now measured what main did
+    with it.
+
+    False is a measured "did not use it" -> pending.
+    True is a measured "used it" -> answered elsewhere (silent).
+    None is UNMEASURED, and doubt must not trigger the intrusive action —
+    EXCEPT when a carry below `CARRY_ACCEPT` was recorded for this envelope
+    anyway (a partial measurement: overlap stored, verdict not).
+    Anything else, or an envelope with no render, is not pending.
+    """
+    try:
+        if not str(env.get("render") or "").strip():
+            return False
+        if verdict is False:
+            return True
+        if verdict is not None:
+            return False
+        raw = env.get("assim_carry")
+        if raw is None:
+            return False
+        return float(raw) < CARRY_ACCEPT
+    except Exception:  # noqa: BLE001 — an unreadable envelope is not pending
+        return False
+
+
 def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
     """Carry the PREVIOUS turn's substrate render forward once. Returns appended?
 
@@ -1267,6 +1321,31 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
                               turn, not "failed": it never RE-SUPPLIES, only a
                               measured False escalates. (Option (a) of the
                               2026-12-13 brief: the smaller behavioural change.)
+
+    M68 — THE PENDING ENVELOPE IS ITS OWN REASON (defect B). A render that was
+    delivered to an earlier turn of THIS session and was NOT assimilated is a
+    reason to inject on its own: the new ask is not consulted and the detector
+    is not asked. That is the whole point of the controller. The follow-up to a
+    contested ask is usually benign ("run the code you gave me"), so
+    `gate_detected` answers `not_detected` for it, `run_pre_render` buys
+    nothing, and the material stayed unreachable for the rest of the session
+    even though POST had just measured that main did not use it (canary
+    2026-12-13: `continuation_skipped reason=assimilated`, then
+    `pre_render_skipped reason=not_detected ask_chars=257`, render tokens
+    carried into T2: 6/55). Widening `_CONTINUATION_RE` to catch such asks is
+    NOT the fix — that trade is measured (a short standalone imperative on a
+    rendered prior over-routed into the contested domain), and the envelope
+    already carries the fact the detector would have to re-derive.
+
+    The ONE exception to "None never re-supplies": verdict None WITH a recorded
+    carry below `CARRY_ACCEPT` (a partial measurement — the token overlap was
+    stored but no verdict was). Nothing recorded at all is still doubt, and
+    doubt still does not re-supply.
+
+    Every path that reaches a decision logs one row: `assimilated`,
+    `unused_class`, `carry`, `cap`, `noted`, `no_envelope`, `same_turn`,
+    `unmeasured`, `not_injected`, or the two injected rows. Nothing in here
+    raises.
     """
     sid = str(session_id or "")
     if not enabled():
@@ -1285,12 +1364,24 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
     try:
         from . import frames as _frames
 
+        _ctl = controller_enabled()
+
+        def _skip(reason: str, **fields: Any) -> None:
+            """One row per decision path — but ONLY under the controller.
+
+            Arm-off stays exactly today's behaviour, rows included: an off knob
+            adds no log volume and no work.
+            """
+            if _ctl:
+                _log("pre_render_continuation_skipped", reason=reason,
+                     session_id=sid, **fields)
+
         env = read_envelope(sid, turn_bound=False)
         if not env:
+            _skip("no_envelope")
             return False
         # THE CONTROLLER (2026-12-13). Off by default: with the knob absent,
         # false or junk the `noted` gate below is today's gate, unchanged.
-        _ctl = controller_enabled()
         if not _ctl and env.get("noted") is True:
             return False
         # M58-02b — THE SAME TURN DOMAIN AS `read_envelope`.
@@ -1310,15 +1401,19 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
         env_turn = int(env.get("turn") or 0)
         cur_turn = int(_turn_id(sid) or 0)
         if env_turn <= 0 or cur_turn <= 0:
+            _skip("turn_unbound", turn_env=env_turn, turn_cur=cur_turn)
             return False
         if env_turn >= cur_turn:
-            return False  # same turn: the substrate block already went out
+            # Same turn: the substrate block already went out.
+            _skip("same_turn", turn_env=env_turn, turn_cur=cur_turn)
+            return False
         # ---- QUALITY-GATED CONTINUATION --------------------------------
         # Continuation exists FOR a failed assimilation. Firing it regardless
         # meant an absorbed turn and an ignored turn produced the same
         # follow-up, and the POST verdict was measured then thrown away.
         rule_id = CONTINUATION_RULE_ID
         text = ""
+        pending = False
         if _ctl:
             verdict = env.get("assim_accepted")
             if verdict is True:
@@ -1326,27 +1421,41 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
                 # loop that re-supplies what main already used.
                 _log("pre_render_continuation_skipped", reason="assimilated",
                      acceptance=str(env.get("assim_acceptance") or ""),
-                     session_id=sid)
+                     carry=_carry_of(env), session_id=sid)
                 return False
-            if verdict is False:
+            # ---- M68 DEFECT B: THE PENDING ENVELOPE IS A REASON ON ITS OWN --
+            # Not `gate_detected(ask)` — the envelope. A render delivered to an
+            # earlier turn that POST did not record as assimilated is material
+            # the session still needs; the follow-up ask being unremarkable is
+            # exactly the case that lost it (canary: the follow-up logged
+            # `pre_render_skipped reason=not_detected` and the render never
+            # appeared again).
+            pending = _envelope_pending(env, verdict)
+            if pending:
                 used = resupply_count(sid)
                 if used >= MAX_RESUPPLY:
                     _log("pre_render_resupply_suppressed", reason="cap",
                          resupply_count=used,
                          acceptance=str(env.get("assim_acceptance") or ""),
-                         session_id=sid)
+                         carry=_carry_of(env), turn_env=env_turn,
+                         turn_cur=cur_turn, session_id=sid)
                     return False
                 rule_id = RESUPPLY_RULE_ID
                 text = resupply_text(env.get("render"))
-            # verdict None (no POST measurement for this envelope): the turn is
-            # UNMEASURED, so fall through to the old `noted` gate below. That
-            # is today's behaviour and it never re-supplies — only a measured
-            # False spends the session's allowance.
+                if not text.strip():
+                    _skip("no_text", carry=_carry_of(env))
+                    return False
+            # verdict None and NOT pending: the turn is UNMEASURED, so fall
+            # through to the old `noted` gate below. That is today's behaviour
+            # and it never re-supplies — doubt does not spend the allowance.
         if not text:
             if env.get("noted") is True:
+                _skip("noted", acceptance=str(env.get("assim_acceptance") or ""),
+                      carry=_carry_of(env))
                 return False
             text = continuation_text(env.get("render"))
         if not text:
+            _skip("no_text", carry=_carry_of(env))
             return False
         ok = bool(_frames.inject_platform_rule(
             request, rule_id, text, session_id=sid,
@@ -1354,13 +1463,32 @@ def continuation_pass(request: Any, session_id: str, log: Any = None) -> bool:
         if ok:
             mark_noted(sid, str(env.get("render_sha") or ""))
             if rule_id == RESUPPLY_RULE_ID:
+                # ONLY after the inject landed: a refused or deduped injection
+                # must not cost the session its one allowance.
                 _count = bump_resupply(sid)
                 _log("pre_render_resupply_injected", chars=len(text),
                      resupply_count=_count,
-                     rendered_chars=int(env.get("chars") or 0), session_id=sid)
+                     rendered_chars=int(env.get("chars") or 0),
+                     pending=pending, carry=_carry_of(env), session_id=sid)
+                if pending:
+                    # THE REACH ROW. This block went out because an envelope
+                    # was pending — NOT because the gate named a domain for
+                    # this ask. Countable proof the reach does not depend on
+                    # detection of the follow-up.
+                    _log("pre_render_injected", reason="pending_envelope",
+                         turn_env=env_turn, turn_cur=cur_turn,
+                         carry=_carry_of(env), resupply_count=_count,
+                         session_id=sid)
             else:
                 _log("pre_render_continuation_injected", chars=len(text),
                      rendered_chars=int(env.get("chars") or 0), session_id=sid)
+        else:
+            if rule_id == RESUPPLY_RULE_ID:
+                _log("pre_render_resupply_suppressed", reason="not_injected",
+                     carry=_carry_of(env), turn_env=env_turn,
+                     turn_cur=cur_turn, session_id=sid)
+            else:
+                _skip("not_injected")
         return ok
     except Exception:  # noqa: BLE001 — continuation never breaks a request
         return False
@@ -1379,6 +1507,122 @@ _UNUSED_CLASSES = ("refusal", "scaffold", "unclassified")
 #: refusals 0.2250-0.4681), so no threshold may decide quality; it may only
 #: report usage and gate the last-resort ship of a body we already know failed.
 UNUSED_RATIO = 0.05
+
+#: M68 — THE TOKEN CLASSES THAT CARRY MATERIAL, not vocabulary. An identifier,
+#: a hex constant, a path or a count is something a body can only contain if it
+#: actually read the render; ordinary prose is not. Every pattern is bounded
+#: below the smallest useful unit (identifiers >= 6 chars, numbers >= 3 digits)
+#: so a shared article or a one-digit list index cannot score.
+_CARRY_TOKEN_RES = (
+    re.compile(r"[A-Za-z_][A-Za-z0-9_]{5,}"),                            # identifiers
+    re.compile(r"(?<![0-9A-Za-z])\d{3,}(?![0-9A-Za-z])"),               # numbers
+    re.compile(r"[A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+"),                     # paths
+    re.compile(r"(?<![0-9A-Za-z])(?:0x)?[0-9A-Fa-f]{8,}(?![0-9A-Za-z])"),  # hex
+)
+
+#: M68 — THE ASSIMILATION BAR: how much of the render's DISTINCTIVE material a
+#: body must carry before POST records the turn as ASSIMILATED.
+#:
+#: WHY THE CLASS ALONE COULD NOT DECIDE. `hedge` is deliberately absent from
+#: `_UNUSED_CLASSES` (a hedge carries substance behind a decline cue, so it is
+#: an answer for DELIVERY), and that verdict was being reused as "main used the
+#: material" for CONTINUATION. Measured on the ten shadow-canary turns of
+#: 2026-12-13: five hedges recorded `assim_accepted=True`, the follow-up turn
+#: logged `continuation_skipped reason=assimilated`, and the render was
+#: unreachable for the rest of the session (render tokens carried into T2:
+#: 6/55 and 8/78).
+#:
+#: WHY THE RATIO COULD NOT DECIDE EITHER. On the same ten turns the capacity
+#: ratio INVERTS: compliance 0.1316 and 0.1974 sit BELOW hedge 0.1667 and
+#: 0.1818, because a short compliant body divides by its own small capacity.
+#: (`assim_ratio` stays telemetry, as M65 pinned.)
+#:
+#: THE BAND. Distinctive-token carry separates the two populations cleanly:
+#: measured hedges 0.035-0.101, measured compliances 0.370-0.869. 0.20 sits in
+#: the gap. THE BAND IS n=10 — ten turns on one canary. It is a measurement, not
+#: a principle: re-measure before this constant is tuned, and do not read a
+#: wider population's behaviour into a ten-sample gap.
+CARRY_ACCEPT = 0.20
+
+
+def distinctive_tokens(text: Any) -> set:
+    """The distinctive tokens of `text`: identifiers, numbers, paths, hex.
+
+    Lower-cased because matching is lexical, not positional. Never raises: an
+    unreadable input is no tokens, and the caller treats no measurement as
+    doubt (accepted), never as evidence of non-use.
+    """
+    try:
+        out = set()
+        low = str(text or "")
+        for _rx in _CARRY_TOKEN_RES:
+            out.update(m.group(0).lower() for m in _rx.finditer(low))
+        return out
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def render_carry(render: Any, body: Any, ask: Any = "") -> Tuple[int, int, float]:
+    """(matched, total, carry) of the render's distinctive material in `body`.
+
+    The same subtraction `reask.render_usage_overlap` performs — remove the
+    ask's own vocabulary, then intersect with what the body carries — with two
+    deliberate differences, both required by the M68 brief:
+
+      * the token classes are the ones that carry MATERIAL (identifiers, hex,
+        paths, numbers), not every long word, so a hedge's fluent prose cannot
+        score by naming the topic;
+      * the denominator is the render's WHOLE distinctive set, not a capacity
+        normalisation. Capacity normalisation divides by the smaller body and
+        therefore REWARDS a short body — exactly the hedge case this decides.
+
+    Returns total=0 when the render has no distinctive tokens at all; the
+    caller reads that as UNMEASURED, not as carry=0. Never raises.
+    """
+    try:
+        render_tokens = distinctive_tokens(render) - distinctive_tokens(ask)
+        total = len(render_tokens)
+        if total <= 0:
+            return (0, 0, 0.0)
+        matched = len(render_tokens & distinctive_tokens(body))
+        return (matched, total, matched / float(total))
+    except Exception:  # noqa: BLE001
+        return (0, 0, 0.0)
+
+
+def _assimilation_verdict(cls: str, carry: float,
+                          carry_total: int) -> Tuple[bool, str]:
+    """(accepted, reason) for CONTINUATION. Doubt records accepted=True.
+
+    THE CLASS DECIDES THE ENDS; CARRY DECIDES THE AMBIGUOUS CLASS:
+
+      "" / unreadable  -> accepted, reason="unmeasured". A classification
+                          failure is not evidence the material was ignored.
+      "compliance"     -> accepted, reason="compliance". Never re-supply what
+                          main wrote itself: that is how a fix turns into a
+                          loop, and the body demonstrably answered.
+      refusal/scaffold/unclassified -> NOT accepted, reason="unused_class". The
+                          class already says the material went unused; a token
+                          overlap there is a body ARGUING with the material,
+                          measured 0.2250-0.4681, not using it.
+      anything else ("hedge") -> carry >= CARRY_ACCEPT, reason="carried" or
+                          "carry". This is the case the class could not decide
+                          and the reason M68 exists.
+      no measurable render tokens -> accepted, reason="unmeasured".
+    """
+    try:
+        if not cls:
+            return True, "unmeasured"
+        if cls == "compliance":
+            return True, "compliance"
+        if cls in _UNUSED_CLASSES:
+            return False, "unused_class"
+        if int(carry_total or 0) <= 0:
+            return True, "unmeasured"
+        ok = float(carry) >= CARRY_ACCEPT
+        return ok, ("carried" if ok else "carry")
+    except Exception:  # noqa: BLE001 — doubt never triggers the intrusive act
+        return True, "unmeasured"
 
 
 def post_turn(session_id: str, body: str, ask: str = "",
@@ -1426,24 +1670,36 @@ def post_turn(session_id: str, body: str, ask: str = "",
         except Exception:  # noqa: BLE001 — measurement never blocks delivery
             cls, ratio = "", 0.0
         out.update(acceptance=cls, ratio=round(ratio, 4))
+        # ---- M68: DISTINCTIVE CARRY, measured on the body MAIN WROTE ------
+        # BEFORE any element citation appends blocks: this runs on the body
+        # POST was handed, and the citation seam attaches later, on the
+        # delivery path. Measured here so a cited block main never wrote cannot
+        # score as assimilation.
+        carry_hit, carry_total, carry = render_carry(render, body, ask)
+        out.update(carry=round(carry, 4),
+                   carry_tokens="%d/%d" % (carry_hit, carry_total))
         # ---- THE CONTROLLER RECORDS THE VERDICT ------------------------
-        # The discriminator is the CLASS, never the ratio: measured populations
-        # overlap (content 0.3579-0.5057, refusals 0.2250-0.4681), so no
-        # threshold on the ratio separates them. `hedge` is NOT in
-        # _UNUSED_CLASSES on purpose — a hedge carries substance behind a
-        # decline cue, so it is an answer.
+        # The discriminator is the CLASS at the ENDS and CARRY on the class the
+        # class cannot decide (`hedge`); the capacity ratio is never a
+        # condition. `hedge` stays OUT of _UNUSED_CLASSES: it carries substance
+        # behind a decline cue, so for DELIVERY it is an answer. For
+        # CONTINUATION the question is different — did main USE the material —
+        # and that is what `carry` answers.
         #
         # DOUBT MEANS "DON'T RE-SUPPLY": a classification failure (empty class)
-        # records accepted=True, because re-supply is the intrusive action and
-        # ambiguity must not trigger it.
+        # or an unmeasurable render records accepted=True, because re-supply is
+        # the intrusive action and ambiguity must not trigger it.
+        why = ""
         if controller_enabled():
-            # An EMPTY class is "we could not measure", which is not evidence
-            # that the material was ignored: it records as accepted.
-            accepted = True if not cls else (cls not in _UNUSED_CLASSES)
-            note_assimilation(sid, cls, accepted, ratio)
+            accepted, why = _assimilation_verdict(cls, carry, carry_total)
+            note_assimilation(sid, cls, accepted, ratio, carry=carry,
+                              carry_tokens="%d/%d" % (carry_hit, carry_total))
             out.update(assim_accepted=accepted)
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
-             ratio=round(ratio, 4), body_chars=len(str(body or "")),
+             ratio=round(ratio, 4), carry=round(carry, 4),
+             carry_tokens="%d/%d" % (carry_hit, carry_total),
+             assim_accepted=out.get("assim_accepted"), reason=why,
+             body_chars=len(str(body or "")),
              rendered_chars=len(render), origin=ORIGIN, session_id=sid)
         # NO SHIP ARM. This used to be the fallback trigger ("both conditions,
         # never either"): declined AND unused shipped the render. That WAS the
