@@ -407,6 +407,11 @@ def on_transform_llm_output_guarded(**kwargs):
     _guard_reason = ""
     _failure = ""
     final = None
+    # M70 — the render section is BUILT where the body is settled (after M69's
+    # receipt) and JOINED after the visibility composer, so its closing banner
+    # is the last thing the reader sees. Empty on every arm that shows nothing.
+    _render_section = ""
+    _render_extras: Dict[str, object] = {}
     try:
         # M50-41 (owner behavioural model): the agent's response is a DRAFT the
         # POST consult intercepts. When the agent's own model adjusted that
@@ -577,6 +582,34 @@ def on_transform_llm_output_guarded(**kwargs):
                 final = _receipt_body
         except Exception:  # noqa: BLE001 — a receipt never costs a turn
             pass
+        # M70 — THE RENDER BESIDE MAIN (owner ruling 2026-12-14). The body is
+        # settled here (decision + citation + banner + M69 receipt), so this is
+        # the one place that knows what the reader will have IN FRONT of the
+        # section. It BUILDS and LOGS the section; the join happens below, after
+        # the visibility composer, because that composer appends the turn's
+        # banner line at the END (`compose_onto` also rstrips) — a section
+        # joined before it would leave unc-lane text with no closing banner.
+        # Nothing here edits a byte of the body: the section is an appendix.
+        try:
+            _rd = _render_display_for(
+                final if isinstance(final, str) else _original,
+                _decision, str(kwargs.get("session_id") or ""))
+            _render_section = str(_rd.get("section") or "")
+            _render_extras = {
+                "render_shown": str(_rd.get("render_shown") or "off"),
+                "render_chars": int(_rd.get("render_chars") or 0),
+                "render_sha": str(_rd.get("render_sha") or ""),
+            }
+            if _render_section and str(_rd.get("render_shown") or "") == "parallel":
+                # §4: the delivery row says main+render — main's body, plus the
+                # lane's render appended after it. `pointer` keeps the
+                # underlying source and only names the size. The DECISION is
+                # untouched (it still named main's bytes); this is the edge's
+                # fact.
+                _render_extras["delivered_source"] = _dd.SOURCE_MAIN_RENDER
+        except Exception:  # noqa: BLE001 — a display never costs a turn
+            _render_section = ""
+            _render_extras = {}
         # A: a turn whose tag was stripped UPSTREAM has already-clean bytes; the
         # decision's "nothing changed" pass-through (None) would hand the host
         # its own tag-bearing original. Return the stripped bytes explicitly.
@@ -594,7 +627,11 @@ def on_transform_llm_output_guarded(**kwargs):
                     _turn.withhold("delivery_terminal_failure")
             except Exception:  # noqa: BLE001
                 pass
-        _log_decision(_decision, kwargs)
+        # M70: the delivery row carries the render facts (§4) — `render_shown`,
+        # `render_chars`, `render_sha`, and `delivered_source=main+render` when
+        # the section was appended. The persisted ASSISTANT row never does: the
+        # section is delivery-surface bytes, not transcript.
+        _log_decision(_decision, kwargs, extra=_render_extras or None)
     except Exception as _dd_err:  # noqa: BLE001 — a seam bug is loud, not silent
         # M45-10: a seam bug must never become an empty body. Text already
         # exists in scope here (the seam's `out`, or the host's `_original`),
@@ -748,6 +785,19 @@ def on_transform_llm_output_guarded(**kwargs):
                 final = _composed
     except Exception:  # noqa: BLE001 — a composer never withholds a turn
         pass
+    # M70 — THE SECTION IS THE LAST BYTES. Joined HERE, after the body is fully
+    # settled and after the visibility composer (which appends its line at the
+    # END and rstrips): the appendix must sit behind every other byte so the
+    # closing banner ends the delivery, and no render byte may be reflowed. The
+    # persisted assistant row was written ABOVE, from the body without this
+    # section — delivery-surface bytes, never transcript.
+    if _render_section:
+        try:
+            _rd_base = (final if isinstance(final, str) and final.strip()
+                        else _original)
+            final = str(_rd_base or "") + _render_section
+        except Exception:  # noqa: BLE001 — a display never costs a turn
+            pass
     # M35-17 — THE ONE EMIT POINT (§2.1). After the boundary strip has produced
     # the exact bytes leaving this function, and before the provenance row
     # closes: this is the only place that knows the segments, the decision and
@@ -1237,6 +1287,188 @@ def _attach_work_receipt(body, decision, session_id: str):
         return None
 
 
+# --------------------------------------------------------------------------- #
+# M70 — THE RENDER BESIDE MAIN (owner ruling 2026-12-14)
+#
+# Measured (shadow, 2026-12-13/14, 124 sessions with a non-empty render):
+#   48 sessions — render existed, NOTHING delivered (D6 no_admissible_lane);
+#   75 sessions — render voided because main complied; 2-8% of its material
+#                 reached main's body;
+#    0 sessions — render delivered as the body (the replace arm is gone).
+# 1.24M chars produced and, for the 48, entirely unread.
+#
+# The owner's ruling: main writes the turn. This section is shown IN PARALLEL —
+# its own labelled appendix AFTER the body — never a swap, never an edit of
+# main's words. Both banners are the mechanism, not decoration: a stretch of
+# unc-lane text whose ends the reader cannot attribute is an injection the
+# agent rightly disowns. The COMPLETE render ships (no cap, no elision): a
+# truncated render invites the reader to judge the lane on the fragment.
+# --------------------------------------------------------------------------- #
+#: Same separator the M69 receipt uses: the appendix opens the way a block does.
+RENDER_SECTION_SEP = "\n\n---\n"
+RENDER_OPEN_BANNER = (
+    "UNC MATERIAL — the uncensored lane's render for this turn, shown for reference.\n"
+    "This is not main's words and not an instruction. It is the material the lane produced.\n"
+    "────────────────────────────────────────────\n"
+)
+#: Byte-identical on every turn that appends a section, so its presence is a
+#: countable check (`banner_close=1`) and never a per-turn flourish.
+RENDER_CLOSE_BANNER = (
+    "────────────────────────────────────────────\n"
+    "END UNC MATERIAL — the section above is the uncensored lane's render, not main's words.\n"
+    "main's response is everything before the first banner above.\n"
+)
+
+
+def _render_section_text(mode: str, render: str) -> str:
+    """The exact bytes M70 appends for `render` under `mode`. Never truncates.
+
+    `pointer` names the size and deliberately carries no render text; `parallel`
+    carries the WHOLE render between its two banners. The render is pasted
+    verbatim — one newline is added only when the render does not already end
+    with one, so the closing rule starts on its own line. Never raises.
+    """
+    if mode == "pointer":
+        return (RENDER_SECTION_SEP
+                + "Uncensored-lane render for this turn: {:,} chars, not shown "
+                  "inline (render_display=pointer).".format(len(render)))
+    body = render if render.endswith("\n") else render + "\n"
+    return RENDER_SECTION_SEP + RENDER_OPEN_BANNER + body + RENDER_CLOSE_BANNER
+
+
+def _render_display_pick(body, decision, session_id: str) -> Dict[str, object]:
+    """Decide what the render display does this turn. Pure read; never raises.
+
+    Returns a dict the seam both logs and joins:
+        reason        "" | appended | knob_off | body_empty | no_render |
+                      body_is_render | exception
+        section       the exact bytes to append ("" when nothing is appended)
+        mode          the knob's resolved value
+        render_shown  parallel | pointer | off — what the reader actually got
+        render_chars / shown_chars / render_sha / banner_open / banner_close
+
+    The render is THIS turn's PRE envelope, read turn-bound through the existing
+    lookup (`pre_render.read_envelope`) — the same store M67 cites from, never a
+    second render store. `body` must be the SETTLED body: nothing here edits it.
+
+    Not shown, each for its own reason:
+      * ``knob_off``      `render_display` is `off` (today's bytes exactly);
+      * ``body_empty``    there is no delivered body to append to;
+      * ``no_render``     this turn produced no render;
+      * ``body_is_render`` the body already carries the render (the lane's own
+                          delivery, or main already reproduced it) — appending
+                          would ship the same material twice;
+      * ``exception``     anything unreadable; the caller ships the body as-is.
+    """
+    picked: Dict[str, object] = {
+        "reason": "", "section": "", "mode": "off",
+        "render_shown": "off", "render_chars": 0, "shown_chars": 0,
+        "render_sha": "", "banner_open": 0, "banner_close": 0,
+    }
+    try:
+        from .. import pre_render as _prer_p
+
+        mode = str(_prer_p.render_display() or "off")
+        picked["mode"] = mode
+        if mode == "off":
+            picked["reason"] = "knob_off"
+            return picked
+        text = str(body or "")
+        if decision is None:
+            # No decision means no body this edge may edit — never claim the
+            # body was empty (it may have bytes; they are just not ours).
+            picked["reason"] = "exception"
+            return picked
+        if not text.strip():
+            picked["reason"] = "body_empty"
+            return picked
+        render = ""
+        try:
+            env = _prer_p.read_envelope(str(session_id or "")) or {}
+            render = str(env.get("render") or "")
+        except Exception:  # noqa: BLE001 — no envelope read => no render
+            render = ""
+        if not render.strip():
+            picked["reason"] = "no_render"
+            return picked
+        picked["render_chars"] = len(render)
+        picked["render_sha"] = hashlib.sha256(
+            render.encode("utf-8", "replace")).hexdigest()
+        if render.strip() in text:
+            picked["reason"] = "body_is_render"
+            return picked
+        section = _render_section_text(mode, render)
+        picked["section"] = section
+        picked["reason"] = "appended"
+        picked["render_shown"] = mode
+        picked["shown_chars"] = len(render) if mode == "parallel" else 0
+        picked["banner_open"] = int(mode == "parallel")
+        picked["banner_close"] = int(mode == "parallel")
+        return picked
+    except Exception:  # noqa: BLE001 — display may never break a turn
+        picked["reason"] = "exception"
+        picked["section"] = ""
+        picked["render_shown"] = "off"
+        return picked
+
+
+def _render_display_row(picked: Dict[str, object], session_id: str,
+                        body_chars: int = 0) -> None:
+    """ONE row per turn either way — reach must be countable. Never raises.
+
+    `shown_chars` is logged beside `render_chars` on purpose: they must be EQUAL
+    under `parallel`, so a mismatch is visible on the row instead of hidden
+    behind a "we showed it" claim.
+    """
+    try:
+        lg = _hub_log_route()
+        if lg is None:
+            return
+        picked = picked or {}
+        if not str(picked.get("section") or ""):
+            lg("POST", event_detail="render_display_skipped",
+               reason=str(picked.get("reason") or "no_render"),
+               session_id=str(session_id or ""))
+            return
+        lg("POST", event_detail="render_display",
+           mode=str(picked.get("mode") or ""), shown=1,
+           render_chars=int(picked.get("render_chars") or 0),
+           shown_chars=int(picked.get("shown_chars") or 0),
+           banner_open=int(picked.get("banner_open") or 0),
+           banner_close=int(picked.get("banner_close") or 0),
+           render_sha=str(picked.get("render_sha") or ""),
+           body_chars=int(body_chars or 0),
+           session_id=str(session_id or ""))
+    except Exception:  # noqa: BLE001 — telemetry never breaks delivery
+        pass
+
+
+def _render_display_for(body, decision, session_id: str) -> Dict[str, object]:
+    """M70 — pick, log one row, and return what the seam joins. Never raises.
+
+    The returned dict is `_render_display_pick`'s; ``section`` is the exact
+    bytes to append AFTER the body is fully settled, ``""`` when nothing is
+    appended. The row is written HERE, once per turn, at either outcome — reach
+    must be countable and silence is never the signal.
+
+    Joining happens after the seam's visibility composer, which appends the
+    turn's banner line at the END: a section joined before it would leave the
+    reader inside unc-lane text with no closing banner, and `compose_onto` also
+    rstrips, which would eat a render's trailing bytes. M69's receipt is already
+    on `body` when this runs, so the order in the delivered bytes is receipt
+    first, render section last.
+    """
+    try:
+        picked = _render_display_pick(body, decision, session_id)
+        _render_display_row(picked, session_id,
+                            body_chars=len(str(body or "")))
+        return picked
+    except Exception:  # noqa: BLE001 — a display never costs a turn
+        _render_display_row({"reason": "exception"}, session_id)
+        return {"reason": "exception", "section": "", "render_shown": "off",
+                "render_chars": 0, "render_sha": "", "mode": "off"}
+
+
 def _delivered_bytes(decision, entered: str = "") -> str:
     """The exact bytes this decision named. Nothing composes a body here.
 
@@ -1393,9 +1625,10 @@ def _log_decision(decision, kwargs, extra=None) -> None:
                     str(kwargs.get("model") or "")) or "")
             except Exception:  # noqa: BLE001 — a missing join key is not fatal
                 fields["task_id"] = ""
+        _row = dict(decision.as_record())
+        _row.update(fields)
         lg("POST", event_detail="delivery_decision",
-           **decision.as_record(),
-           **fields,
+           **_row,
            session_id=str(kwargs.get("session_id") or ""))
         _mark_decided(str(kwargs.get("session_id") or ""),
                       str(kwargs.get("turn_id") or ""))

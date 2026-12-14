@@ -75,6 +75,9 @@ CASE_NAMES = {
 }
 
 SOURCE_MAIN = "main"
+#: M70 — main's body PLUS the unc-lane render section appended after it. The
+#: body is still main's; the section is delivery-surface bytes, never transcript.
+SOURCE_MAIN_RENDER = "main+render"
 SOURCE_LANE = "lane"
 SOURCE_NONE = "none"
 SOURCE_SEAM = "seam"

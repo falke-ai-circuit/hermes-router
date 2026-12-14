@@ -96,6 +96,22 @@ KNOB_RESUPPLY_MAX = "resupply_max"
 #: resolve to ON, because a broken config must not silently remove the receipt
 #: (the work happened; the delivery not carrying it is the measured defect).
 KNOB_WORK_RECEIPT = "work_receipt"
+#: THE RENDER DISPLAY (M70). What the delivery edge does with THIS turn's lane
+#: render, BESIDE main's body — never instead of it. `off` is today's bytes; the
+#: render is produced exactly as before and still settles the turn's decisions.
+#: `pointer` appends one line naming the render's size; `parallel` appends the
+#: COMPLETE render inside a labelled section (banner at both ends).
+#:
+#: Same lenient read as `resupply_max`: only these three literal values arm
+#: anything, and every unreadable/unknown shape resolves to `off` — a broken
+#: config must never start shipping renders.
+#:
+#: There is deliberately NO length knob. `parallel` means the whole render: a
+#: cap set wrong would silently reintroduce truncation, and a truncated render
+#: invites the reader to judge the lane on the fragment.
+KNOB_RENDER_DISPLAY = "render_display"
+DEFAULT_RENDER_DISPLAY = "off"
+RENDER_DISPLAY_MODES = ("off", "pointer", "parallel")
 #: DEFAULT cap on escalated re-supplies for ONE SESSION's lifetime. Still a
 #: module constant, because the knob's failure mode must be THIS value: the
 #: constant is what a junk/unset config resolves to (see `resupply_max()`).
@@ -493,6 +509,32 @@ def work_receipt_enabled() -> bool:
             return True
     except Exception:  # noqa: BLE001 — an unreadable knob is today's behaviour
         return True
+
+
+def render_display() -> str:
+    """`render_display` — what the delivery edge does with this turn's render.
+
+        unset / None / unreadable / unknown -> "off" (today's bytes)
+        "off" | "pointer" | "parallel"      -> that literal
+
+    Mirror of `resupply_max`'s shape, with the fallback pointing at TODAY'S
+    behaviour: only an explicit value changes anything, so a broken or absent
+    config can never start shipping renders.
+
+    There is deliberately no length knob and no cap: `parallel` means the
+    COMPLETE render. A cap set wrong would silently reintroduce truncation, and
+    a truncated render invites the reader to judge the lane on the fragment.
+    Never raises.
+    """
+    try:
+        val = _section().get(KNOB_RENDER_DISPLAY)
+        if isinstance(val, str):
+            mode = val.strip().lower()
+            if mode in RENDER_DISPLAY_MODES:
+                return mode
+        return DEFAULT_RENDER_DISPLAY
+    except Exception:  # noqa: BLE001 — an unreadable knob is today's bytes
+        return DEFAULT_RENDER_DISPLAY
 
 
 # --------------------------------------------------------------------------
