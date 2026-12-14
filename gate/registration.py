@@ -407,11 +407,21 @@ def on_transform_llm_output_guarded(**kwargs):
     _guard_reason = ""
     _failure = ""
     final = None
+    # D6-TRUTH: which body `_delivered_bytes` handed over (main | render | seam |
+    # none), and the record fields that body earns. Both are the seam's own
+    # facts; the SAME record fills the delivery row and the shipped_bytes row
+    # below, so the two can never disagree about what shipped.
+    _final_origin = _dd.SOURCE_NONE
+    _truth_record: Dict[str, object] = {}
     # M70 — the render section is BUILT where the body is settled (after M69's
     # receipt) and JOINED after the visibility composer, so its closing banner
     # is the last thing the reader sees. Empty on every arm that shows nothing.
     _render_section = ""
     _render_extras: Dict[str, object] = {}
+    # D6-TRUTH: the picker's own verdict on the render ("knob_off" | "appended"
+    # | "body_is_render" | "no_render" | ...), needed to tell a WITHHELD render
+    # from a turn that never had one.
+    _render_reason_val = ""
     try:
         # M50-41 (owner behavioural model): the agent's response is a DRAFT the
         # POST consult intercepts. When the agent's own model adjusted that
@@ -489,6 +499,9 @@ def on_transform_llm_output_guarded(**kwargs):
         if _decision.action == _dd.CONSULT_REENTER:
             _decision = _decide(_consult_gate(_facts, kwargs))
         final = _delivered_bytes(_decision, _original)
+        # D6-TRUTH: WHICH body those bytes are. Read from the outcome, in one
+        # place, so the row cannot claim `none` over shipped bytes.
+        _final_origin = _delivered_origin(_decision, final)
         # M67 — ELEMENT CITATION (owner ruling 2026-12-13).
         # The render's fenced CODE may be cited into main's body; main's prose
         # is never rewritten and the citation never says main wrote it. Placed
@@ -595,6 +608,7 @@ def on_transform_llm_output_guarded(**kwargs):
                 final if isinstance(final, str) else _original,
                 _decision, str(kwargs.get("session_id") or ""))
             _render_section = str(_rd.get("section") or "")
+            _render_reason_val = str(_rd.get("reason") or "")
             _render_extras = {
                 "render_shown": str(_rd.get("render_shown") or "off"),
                 "render_chars": int(_rd.get("render_chars") or 0),
@@ -631,7 +645,62 @@ def on_transform_llm_output_guarded(**kwargs):
         # `render_chars`, `render_sha`, and `delivered_source=main+render` when
         # the section was appended. The persisted ASSISTANT row never does: the
         # section is delivery-surface bytes, not transcript.
-        _log_decision(_decision, kwargs, extra=_render_extras or None)
+        #
+        # D6-TRUTH (owner ruling 2026-12-14): the row must ALSO name the bytes
+        # that actually ship. Measured defect — 129/129 D6 rows said
+        # `action=FAIL_TERMINAL delivered_source=none` while the same session
+        # wrote `shipped_bytes shipped_chars>0` (237,658 bytes, median 1,158),
+        # and a reader of that log concluded nothing was delivered. The decision
+        # was right (no lane was admissible); the LABEL was the lie. So: bytes
+        # shipped -> non-terminal action, source = the body that shipped, reason
+        # naming what happened to the render. Nothing shipped -> the terminal
+        # label stays, because then it is true.
+        #
+        # `_final_origin` is `_delivered_origin`'s fact about the bytes this
+        # edge actually hands over, never a re-inference from the body, and
+        # `_truth_record` is handed to the
+        # `shipped_bytes` row too — one computation, so the rows cannot disagree.
+        _ship_base = (final if isinstance(final, str) and final.strip()
+                      else _original)
+        _ship_chars = len(str(_ship_base or "")) + len(_render_section)
+        if (_final_origin == _dd.SOURCE_NONE and _ship_chars > 0
+                and ((isinstance(final, str) and final.strip())
+                     or bool(_render_section))):
+            # The pass-through named nothing, but THIS edge is handing over
+            # explicit bytes — the boundary-stripped copy of main's body, or a
+            # section joined behind it. Those bytes are main's, and the row says
+            # so instead of `none`.
+            _final_origin = _dd.SOURCE_MAIN
+        _render_chars_val = _render_extras.get("render_chars")
+        if not isinstance(_render_chars_val, int):
+            _render_chars_val = 0
+        if (_render_chars_val <= 0 and _render_reason_val != "body_is_render"
+                and _decision.action == _dd.FAIL_TERMINAL):
+            # Only a turn whose TERMINAL label is about to be corrected needs to
+            # know whether a render existed: the picker returns before reading
+            # the envelope when the knob is off, so a WITHHELD render reads
+            # there as "no render" and the row would claim nothing was withheld.
+            # One bound read, on the defect class only (measured 129 turns in
+            # three days) — never on the ordinary compliant turn.
+            try:
+                from .. import pre_render as _prer_t
+
+                _env_t = _prer_t.read_envelope(
+                    str(kwargs.get("session_id") or "")) or {}
+                _render_chars_val = len(str(_env_t.get("render") or ""))
+            except Exception:  # noqa: BLE001 — an unreadable envelope is no render
+                _render_chars_val = 0
+        _truth_record = _dd.truthful_delivery_record(
+            _decision,
+            origin=_final_origin,
+            shipped_chars=_ship_chars,
+            render_chars=_render_chars_val,
+            render_appended=(_render_extras.get("delivered_source")
+                             == _dd.SOURCE_MAIN_RENDER),
+            render_reason=_render_reason_val,
+        )
+        _log_decision(_decision, kwargs,
+                      extra=dict(_render_extras or {}, **_truth_record))
     except Exception as _dd_err:  # noqa: BLE001 — a seam bug is loud, not silent
         # M45-10: a seam bug must never become an empty body. Text already
         # exists in scope here (the seam's `out`, or the host's `_original`),
@@ -855,6 +924,11 @@ def on_transform_llm_output_guarded(**kwargs):
                                 if isinstance(final, str) else ""),
                 shipped_has_tag=int("<turn" in str(final or "").lower()),
                 shipped_is_none=int(final is None),
+                # D6-TRUTH: the SAME record the delivery row carried. A reader
+                # joining the two rows on session+turn can no longer find
+                # `delivered_source=none` beside `shipped_chars>0`; the join is
+                # one computation, not two that happen to agree.
+                delivered_source=str(_truth_record.get("delivered_source") or ""),
                 boundary_stripped=int(bool(_boundary_stripped)),
                 decision_case=str(getattr(_decision, "case_id", "") or ""),
                 session_id=str(kwargs.get("session_id") or ""))
@@ -1543,6 +1617,48 @@ def _delivered_bytes(decision, entered: str = "") -> str:
     return body
 
 
+def _delivered_origin(decision, final) -> str:
+    """WHICH body `_delivered_bytes` handed over — the row's source, as a fact.
+
+    D6-TRUTH (owner ruling 2026-12-14). `decide()` cannot answer this: whether
+    bytes reach the user depends on the pass-through arm, so the fact is only
+    knowable after `_delivered_bytes` has returned. This reads the OUTCOME, not a
+    second copy of that function's branches, so the two can never drift:
+
+        `seam`    the router's own notice (`WITHHELD_BODY`) or a body the
+                  decision itself authored — bytes the agent never wrote
+        `render`  the lane's render alone (no byte of main's body)
+        `main`    main's own body, unmodified or marker-scrubbed
+        `none`    no bytes this edge named: `None`/`""`, the documented
+                  pass-through where the host keeps its own copy
+
+    Measured: 129/129 D6 rows said `delivered_source=none` while the same
+    session wrote `shipped_bytes shipped_chars>0` — 237,658 bytes mislabelled.
+    Never raises; an unreadable decision is `none`.
+    """
+    try:
+        if decision is None:
+            return _dd.SOURCE_NONE
+        text = final if isinstance(final, str) else ""
+        if not text:
+            return _dd.SOURCE_NONE
+        if text == str(WITHHELD_BODY):
+            return _dd.SOURCE_SEAM
+        _src = str(getattr(decision, "delivered_source", "") or "")
+        if _src == _dd.SOURCE_LANE:
+            # the lane's own render WAS the answer; no byte of main's body
+            return _dd.SOURCE_RENDER
+        if (getattr(decision, "body", None)
+                and text == str(decision.body)
+                and _src not in (_dd.SOURCE_MAIN, _dd.SOURCE_LANE)):
+            # the DECISION authored these bytes (its failure body) — router
+            # bytes, never main's answer, so the row must not call them `main`
+            return _dd.SOURCE_SEAM
+        return _dd.SOURCE_MAIN
+    except Exception:  # noqa: BLE001 — a label never breaks a turn
+        return _dd.SOURCE_NONE
+
+
 def _force_main_row(turn, decision) -> None:
     """A main-body delivery is `main`/replaced=False on the row, whoever wrote
     the store. Without this the ledger could claim a lane body the caller never
@@ -1731,6 +1847,16 @@ def decide_skipped_turn(*, session_id: str, body: str, turn_id: str = "") -> str
                 _extra["observed_is_discarded_render"] = 1
         except Exception:  # noqa: BLE001 — an unreadable scope is not a verdict
             pass
+        if not _extra.get("observed_is_discarded_render"):
+            # D6-TRUTH: byte attribution on the turn-close row too. This edge
+            # saw `entered` and the host ships it; when the body it saw is a
+            # render another layer already refused, it must NOT borrow that
+            # render's name — so that shape keeps the decision's own label and
+            # says `observed_is_discarded_render` instead.
+            _extra.update(_dd.truthful_delivery_record(
+                decision, origin=_dd.SOURCE_MAIN,
+                shipped_chars=len(str(delivered or "")),
+                render_chars=0, render_appended=False))
         _log_decision(decision, kwargs, extra=_extra)
         return delivered
     except Exception:  # noqa: BLE001 — the close edge never breaks a turn

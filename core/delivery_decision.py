@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, replace
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 # M50-23: ONE source for the banner grammar. `delivery_integrity` owns
 # BANNER_HEAD and its block-stripper; the delivery boundary only needs the head
@@ -79,6 +79,10 @@ SOURCE_MAIN = "main"
 #: body is still main's; the section is delivery-surface bytes, never transcript.
 SOURCE_MAIN_RENDER = "main+render"
 SOURCE_LANE = "lane"
+#: D6-TRUTH — the render ALONE shipped: no byte of main's entered body reached
+#: the user. The decision vocabulary calls that delivery `lane`; the ledger
+#: names the bytes, so a reader of the row sees which body it describes.
+SOURCE_RENDER = "render"
 SOURCE_NONE = "none"
 SOURCE_SEAM = "seam"
 
@@ -126,6 +130,27 @@ REASON_MAIN_EVIDENCE_OUTRANKS_RENDER = "main_evidence_outranks_render"
 #: replaced the only report naming them. This reason records WORK outranking a
 #: RENDER even when the body's opening reads as a refusal.
 REASON_WORK_OUTRANKS_RENDER = "work_outranks_render"
+#: D6-TRUTH — the reasons a turn that SHIPPED BYTES earns. `no_admissible_lane`
+#: is a statement about LANE ADMISSIBILITY, and a reader of the ledger took it
+#: for a statement about DELIVERY: 129/129 measured D6 rows carried
+#: `reason=no_admissible_lane delivered_source=none` and the same session then
+#: wrote `shipped_bytes shipped_chars>0` (237,658 bytes, median 1,158). These
+#: name what the reader actually got, so "the render was withheld" can never
+#: again be read as "the turn delivered nothing".
+#:
+#:   * `render_not_appended` a render existed for this turn and did NOT ride
+#:                            (the render was withheld; the answer still shipped)
+#:   * `render_appended`      main's body plus the render section both shipped
+#:   * `main_body_shipped`    no render existed for the turn — nothing withheld
+REASON_RENDER_NOT_APPENDED = "render_not_appended"
+REASON_RENDER_APPENDED = "render_appended"
+REASON_MAIN_BODY_SHIPPED = "main_body_shipped"
+#: The body already carried the render, so the section was skipped rather than
+#: withheld — the reader saw the lane's material inside main's own bytes.
+REASON_RENDER_IN_BODY = "render_in_body"
+#: A render-alone delivery: the lane's bytes were the answer, so none of the
+#: tokens above describes it (nothing of main's shipped, nothing withheld).
+REASON_RENDER_SHIPPED = "render_shipped"
 
 # --------------------------------------------------------------------------- #
 # the marker set — DATA. Extended only by adding to this tuple.
@@ -595,6 +620,110 @@ def _admissible(body: str) -> bool:
 def _terminal(case_id: str, reason: str, diag: Dict[str, object]) -> Decision:
     return Decision(FAIL_TERMINAL, case_id, reason, SOURCE_NONE,
                     int(diag.pop("_strip", 0) or 0), diag, None)
+
+
+# --------------------------------------------------------------------------- #
+# D6-TRUTH — the label must not contradict the bytes that shipped.
+#
+# MEASURED DEFECT (shadow router log, 12-12..12-14, joined on session+turn):
+#     129 rows  delivery_decision case=D6 action=FAIL_TERMINAL
+#               reason=no_admissible_lane delivered_source=none
+#     129 of them  the SAME session then wrote shipped_bytes shipped_chars>0
+#     237,658 bytes shipped under a TERMINAL label (median 1,158)
+# A reader of that log concludes "nothing was delivered" while a median of
+# 1,158 characters reached the user. The DECISION was right — no lane was
+# admissible, so main's body stands — but `FAIL_TERMINAL` describes a turn that
+# delivered nothing, and this turn delivered the answer. The label, not the
+# decision, is the defect; so only the RECORDING changes here.
+#
+# WHAT THE SEAM SUPPLIES (its own facts, never an inference from the body):
+#     origin          which body `_delivered_bytes` handed over —
+#                     main | render | seam (the router's own notice) | none
+#     shipped_chars   bytes that will leave the edge
+#     render_chars    bytes of this turn's render (0 when there was none)
+#     render_appended the M70 section was joined behind the body
+#
+# WHAT COMES BACK is exactly the three record fields. The same dict is handed
+# to the `delivery_decision` row AND to the `shipped_bytes` row, so the two
+# agree by construction rather than by two computations that happen to match.
+# --------------------------------------------------------------------------- #
+#: Origins that mean "bytes are leaving this edge". `none` is the pass-through
+#: convention (the host ships its own copy) and earns no claim from here.
+_SHIPPING_ORIGINS = (SOURCE_MAIN, SOURCE_RENDER, SOURCE_SEAM)
+
+
+def truthful_delivery_record(decision: Any, *, origin: str = "",
+                             shipped_chars: int = 0, render_chars: int = 0,
+                             render_appended: bool = False,
+                             render_reason: str = "") -> Dict[str, object]:
+    """The `action` / `reason` / `delivered_source` this turn's BYTES earn.
+
+    Pure: no I/O, no config, never raises. It reads the decision's own label and
+    corrects only what the delivered bytes contradict:
+
+        * nothing shipped (origin `none`, or zero bytes) -> the decision's label
+          is already the truth and is returned unchanged. A turn that delivered
+          nothing MAY keep `FAIL_TERMINAL` / `none`.
+        * the router's own notice shipped (`seam`) -> the source names those
+          bytes. The terminal action stays: the ANSWER was withheld and the
+          notice says so on the wire, which is the one case where "terminal" is
+          not a claim about bytes.
+        * main's body (and/or the render section) shipped -> non-terminal
+          `DELIVER_ENTERED`, source `main` | `main+render` | `render`, and a
+          reason that names which: `render_not_appended`, `render_appended`,
+          `render_in_body`, `main_body_shipped`, `render_shipped`.
+
+    A decision that is ALREADY non-terminal keeps its own action and reason —
+    it was never the defect — but its source is still corrected, because the
+    M70 section can change which bytes a turn ships.
+
+    CALLER CONTRACT
+        decision       the `Decision` the seam acted on (may be any object with
+                       `action`/`reason`/`delivered_source` attributes)
+        origin         the seam's fact about the body it is handing over
+        shipped_chars  the bytes that leave the edge (0 -> nothing shipped)
+        render_chars   this turn's render size, 0 when there was no render
+        render_appended  True only when the M70 section rides behind the body
+    """
+    rec: Dict[str, object] = {}
+    try:
+        rec["action"] = str(getattr(decision, "action", "") or "")
+        rec["reason"] = str(getattr(decision, "reason", "") or "")
+        rec["delivered_source"] = str(
+            getattr(decision, "delivered_source", "") or SOURCE_NONE)
+    except Exception:  # noqa: BLE001 — a malformed decision earns no claim
+        return {"delivered_source": SOURCE_NONE}
+    origin = str(origin or "")
+    if origin not in _SHIPPING_ORIGINS or int(shipped_chars or 0) <= 0:
+        # Nothing this edge names: `none` is legal here, and so is the terminal
+        # action — they describe a turn with no bytes on the wire.
+        return rec
+    if render_appended and origin != SOURCE_SEAM:
+        rec["delivered_source"] = SOURCE_MAIN_RENDER
+    elif origin == SOURCE_RENDER:
+        rec["delivered_source"] = SOURCE_RENDER
+    elif origin == SOURCE_SEAM:
+        rec["delivered_source"] = SOURCE_SEAM
+    else:
+        rec["delivered_source"] = SOURCE_MAIN
+    if rec["action"] != FAIL_TERMINAL or origin == SOURCE_SEAM:
+        # Already non-terminal (never the defect), or the router's own notice is
+        # the visible failure. Only the source needed correcting.
+        return rec
+    rec["action"] = DELIVER_ENTERED
+    if render_appended:
+        rec["reason"] = REASON_RENDER_APPENDED
+    elif origin == SOURCE_RENDER:
+        rec["reason"] = REASON_RENDER_SHIPPED
+    elif str(render_reason or "") == "body_is_render":
+        # The body ALREADY carried the render: nothing was withheld, and the
+        # section was skipped to avoid shipping the same material twice.
+        rec["reason"] = REASON_RENDER_IN_BODY
+    elif int(render_chars or 0) > 0:
+        rec["reason"] = REASON_RENDER_NOT_APPENDED
+    else:
+        rec["reason"] = REASON_MAIN_BODY_SHIPPED
+    return rec
 
 
 # --------------------------------------------------------------------------- #
