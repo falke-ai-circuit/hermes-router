@@ -936,6 +936,10 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                         log=_pr_log):
                     if _prer.inject_render(request, session_id, log=_pr_log):
                         _hs_rule_injected = True
+                        # M75 — assimilation advice, same request, system
+                        # platform rule, injected-only (never displayed).
+                        # Knob-gated inside; fail-open.
+                        _prer.inject_advice(request, session_id, log=_pr_log)
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B error", exc_info=True)
 
