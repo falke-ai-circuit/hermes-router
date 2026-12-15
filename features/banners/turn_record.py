@@ -716,20 +716,16 @@ def _body_is_lane_render(session_id: str, body: Any) -> bool:
     implemented as "no line anywhere", which cost all visibility on ordinary
     turns. Suppression is now scoped to the lane render it was about.
 
-    True when the body already carries the uncensored lane's own label, or when
-    this turn's record holds an uncensored/shadow segment. Never raises.
+    M73: suppression keys on the DELIVERED BODY alone. The record-segment
+    clause was a proxy for "the body IS the lane render", and after the swap
+    removal the delivered body is main's on every turn the lane fired — so a
+    record-only clause hid the banner on ordinary turns. The record is not
+    evidence about the body. Never raises.
     """
     try:
         txt = str(body or "")
         if "shadow-self" in txt or "(uncensored)" in txt:
             return True
-        rec = _RECORDS.get(str(session_id or ""))
-        for seg in ((rec or {}).get("segments") or []):
-            lane = str(seg.get("lane") or "").lower()
-            kind = str(seg.get("kind") or "").lower()
-            if ("uncensored" in lane or "uncensored" in kind
-                    or lane.startswith("shadow")):
-                return True
     except Exception:  # noqa: BLE001 — a guard never breaks delivery
         return False
     return False

@@ -48,6 +48,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 from typing import Any, Dict, Optional, Tuple
 
 # --------------------------------------------------------------------------
@@ -1500,7 +1501,9 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         else:
             _payload, _hist_chars, _card_chars = render_input_parts(ask, messages)
         emitted["payload_chars"] = len(str(_payload))
+        _t0 = time.monotonic()
         text, reason = render_with_ceiling(str(_payload), sid)
+        _render_latency_s = max(0.0, time.monotonic() - _t0)
         if not str(text or "").strip():
             # The money was spent and nothing came back: this turn has no
             # render, so it is not a link in the chain.
@@ -1516,6 +1519,56 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
             env["payload_chars"] = len(str(_payload))
             env["history_in_payload"] = _hist_chars
             env["card_chars"] = _card_chars
+        # M73: the PRE render registers its OWN banner segment. The only other
+        # `uncensored-render` banner producer was the POST swap path's
+        # `_debug_banner_pass`, retired with the swap machinery — so the live
+        # render path had no segment and `compose_line` returned "" for these
+        # turns. Record only, never content: the delivered render bytes and
+        # `substrate_text()` stay byte-identical. A banner never breaks a turn.
+        try:
+            from . import debug_banner as _db_b
+            if _db_b.debug_banner_enabled():
+                _model_b = ""
+                _endpoint_b = ""
+                try:
+                    from . import router as _router_b
+                    _ce = _router_b._chain_entries() or []
+                    _e0 = _ce[0] if _ce else {}
+                    _model_b = str(_e0.get("model") or "")
+                    _endpoint_b = str(_e0.get("url") or "").split("://", 1)[-1].split("/", 1)[0]
+                except Exception:  # noqa: BLE001
+                    pass
+                _ti, _to, _cost = 0, 0, 0.0
+                _task_id_b = ""
+                try:
+                    from .passes import dispatcher_pre as _dp_b
+                    _ti, _to, _cost = _dp_b._banner_tokens_from_last_write(
+                        "render", sid)
+                    _task_id_b = _dp_b._tap_task_identity(sid, _model_b)[0]
+                except Exception:  # noqa: BLE001
+                    pass
+                _trig_b = "gate_%s" % str(why or "")
+                _bt = _db_b.format_banner(
+                    lane="uncensored-render",
+                    trigger=_trig_b,
+                    model=_model_b, endpoint=_endpoint_b,
+                    tokens_in=_ti, tokens_out=_to, est_cost=_cost,
+                    latency_s=_render_latency_s, retries=0,
+                    task_id=_task_id_b, session_id=sid)
+                if _bt:
+                    from .features.banners import turn_record as _turn_b
+                    _turn_b.register(sid, _bt, lane="uncensored-render",
+                                     kind="render", edge="pre_render")
+                    _rec_b = _db_b.build_banner_record(
+                        "uncensored-render", _task_id_b, trigger=_trig_b,
+                        model=_model_b, tokens_in=_ti, tokens_out=_to,
+                        est_cost=_cost, latency_s=_render_latency_s,
+                        retries=0, session_id=sid, gate="")
+                    _rec_b["event_detail"] = "debug_banner_emitted"
+                    _rec_b["lane"] = "uncensored-render"
+                    _log("debug_banner_emitted", **_rec_b)
+        except Exception:  # noqa: BLE001 — a banner never breaks a turn
+            pass
         _log("pre_render_rendered", turn=tid, reason=reason,
              chars=len(text), origin=ORIGIN, session_id=sid,
              payload_chars=len(str(_payload)), ask_chars=len(str(ask or "")),
