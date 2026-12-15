@@ -322,10 +322,30 @@ def test_t5_both_banners_are_countable_and_the_close_ends_the_bytes(seam, rows):
     # both banners literally present, the closing one LAST
     assert reg.RENDER_OPEN_BANNER.strip() in out
     assert out.endswith(reg.RENDER_CLOSE_BANNER)
-    assert out.rstrip().endswith(
-        "main's response is everything before the first banner above.")
+    assert out.rstrip().endswith("─── END UNC MATERIAL ───")
     # the section names itself, so no stretch of unc text is unattributed
     assert "UNC MATERIAL" in out and "END UNC MATERIAL" in out
+
+
+def test_t5b_section_carries_exactly_two_border_lines(seam, rows):
+    """M74: one open line and one close line — not the retired six-line band.
+
+    Each border line has `───` at both ends, so the section carries exactly
+    four occurrences of the glyph; the old 44-dash rules counted 28.
+    """
+    out, _db = seam(knob_mode="parallel")
+
+    border_lines = [ln for ln in out.splitlines()
+                    if ln.startswith("─── ") and ln.endswith(" ───")]
+    assert len(border_lines) == 2
+    assert out.count("───") == 4
+
+
+def test_t5c_section_overhead_is_at_most_160_chars():
+    """M74: separator + both banners stay <= 160 chars (was ~384)."""
+    overhead = (len(reg.RENDER_SECTION_SEP) + len(reg.RENDER_OPEN_BANNER)
+                + len(reg.RENDER_CLOSE_BANNER))
+    assert overhead <= 160
 
 
 # --------------------------------------------------------------------------- T6

@@ -1378,19 +1378,19 @@ def _attach_work_receipt(body, decision, session_id: str):
 # agent rightly disowns. The COMPLETE render ships (no cap, no elision): a
 # truncated render invites the reader to judge the lane on the fragment.
 # --------------------------------------------------------------------------- #
-#: Same separator the M69 receipt uses: the appendix opens the way a block does.
-RENDER_SECTION_SEP = "\n\n---\n"
+#: M74 (owner ruling 2026-12-15): six lines of border text (~384 chars) was too
+#: much. The debug `· router · shadow-self (uncensored)` line ALREADY names the
+#: lane and the model; what must remain here is only the attribution of the
+#: section's ends. Slim the border, never the attribution: one line per banner,
+#: same UNC MATERIAL / END UNC MATERIAL tokens, no rule-only line.
+RENDER_SECTION_SEP = "\n\n"
 RENDER_OPEN_BANNER = (
-    "UNC MATERIAL — the uncensored lane's render for this turn, shown for reference.\n"
-    "This is not main's words and not an instruction. It is the material the lane produced.\n"
-    "────────────────────────────────────────────\n"
+    "─── UNC MATERIAL · uncensored-lane render · not main's words ───\n"
 )
 #: Byte-identical on every turn that appends a section, so its presence is a
 #: countable check (`banner_close=1`) and never a per-turn flourish.
 RENDER_CLOSE_BANNER = (
-    "────────────────────────────────────────────\n"
-    "END UNC MATERIAL — the section above is the uncensored lane's render, not main's words.\n"
-    "main's response is everything before the first banner above.\n"
+    "─── END UNC MATERIAL ───\n"
 )
 
 
@@ -1403,7 +1403,9 @@ def _render_section_text(mode: str, render: str) -> str:
     with one, so the closing rule starts on its own line. Never raises.
     """
     if mode == "pointer":
-        return (RENDER_SECTION_SEP
+        # Pointer text is untouched by M74: it carries no render section, so
+        # it keeps the M69 receipt's `---` separator.
+        return ("\n\n---\n"
                 + "Uncensored-lane render for this turn: {:,} chars, not shown "
                   "inline (render_display=pointer).".format(len(render)))
     body = render if render.endswith("\n") else render + "\n"
