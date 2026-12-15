@@ -67,7 +67,7 @@ def armed(monkeypatch):
 
     def _fake_call(prompt, **_kw):
         state["calls"].append(prompt)
-        if "You are advising the agent" in prompt:
+        if "You produced the material below" in prompt:
             if state["fail_advice"]:
                 raise RuntimeError("lane refused")
             return state["advice"]
@@ -189,7 +189,7 @@ def test_advice_fires_on_flagged_turn_with_render(armed):
     assert env.get("advice_sha") == hashlib.sha256(
         ADVICE_BODY.encode()).hexdigest()
     assert len(armed["calls"]) == 2, "render then advice on the same lane"
-    assert "You are advising the agent" in armed["calls"][1]
+    assert "You produced the material below" in armed["calls"][1]
 
 
 def test_unflagged_turn_skips_with_gate_unflagged(armed):
@@ -213,7 +213,7 @@ def test_render_disabled_skips_with_render_disabled(armed):
 def test_empty_render_skips_without_an_advice_call(armed, monkeypatch):
     def _empty_render(prompt, **kw):
         armed["calls"].append(prompt)
-        if "You are advising the agent" in prompt:
+        if "You produced the material below" in prompt:
             return ADVICE_BODY
         return ""
 
@@ -239,13 +239,12 @@ def test_advice_is_bounded_and_labelled(armed):
     assert env.get("advice_sha") == hashlib.sha256(adv.encode()).hexdigest()
     text = pre_render.advice_text(adv)
     low = text.lower()
-    assert "advice for you" in low
-    assert "guidance for the agent" in low
-    assert "not a claim about the user" in low
-    assert "not the substrate render" in low
+    assert "assimilation advice" in low
+    assert "more usable to you" in low
+    assert "not a claim about the user" not in low
 
 
-def test_advice_prompt_includes_card_and_ask_and_no_body(armed):
+def test_advice_prompt_includes_card_ask_and_render(armed):
     armed["advice"] = "   "
     env = pre_render.run_pre_render("m75-prompt", ASK, log=armed["log"])
     assert env.get("advice") in (None, "")
@@ -254,7 +253,7 @@ def test_advice_prompt_includes_card_and_ask_and_no_body(armed):
     card = persona_card.build_persona_context([])
     if card:
         assert card in prompt
-    assert RENDER_BODY not in prompt, "advice is generated BEFORE the render"
+    assert RENDER_BODY in prompt, "M76: the lane sees the render it is advising on"
 
 
 def test_advice_exception_is_skipped_and_envelope_survives(armed):
