@@ -286,6 +286,15 @@ ADVICE_RENDER_CHARS = 6000
 ADVICE_REPLY_CHARS = 4000
 ADVICE_TIMEOUT_S = 20
 
+#: M77 — THE RESHAPE PASS. Default OFF. When armed, after the advice fires the
+#: lane rewrites its OWN render in the shape its answer named, and that reshaped
+#: body is what ships. Fail-safe: a body shorter than RESHAPE_MIN_RATIO of the
+#: original, or one classified as a refusal, keeps the M76 render.
+KNOB_RESHAPE = "pre_render_advice_reshape"
+RESHAPE_MAX_CHARS = 12000
+RESHAPE_TIMEOUT_S = 30
+RESHAPE_MIN_RATIO = 0.5
+
 _ADVICE_FRAME = (
     "ASSIMILATION ADVICE — the lane's note on how the material below would be "
     "more usable to you. Decide your own wording and proceed with the request."
@@ -318,6 +327,11 @@ def advice_enabled() -> bool:
 def confirm_enabled() -> bool:
     """`assimilation_confirm` 0/1; missing, unreadable or junk => off."""
     return _knob_flag(KNOB_CONFIRM)
+
+
+def reshape_enabled() -> bool:
+    """`pre_render_advice_reshape` 0/1; missing, unreadable or junk => off."""
+    return _knob_flag(KNOB_RESHAPE)
 
 
 def frame_style() -> str:
@@ -824,6 +838,44 @@ def _advice_prompt(ask: Any, card: Any, render: Any = "") -> str:
     )
 
 
+def _reshape_prompt(ask: Any, card: Any, render: Any, advice: Any) -> str:
+    """The generic reshape prompt. No domain or moral wording; bounded inputs."""
+    _card = ""
+    try:
+        _card = bound_body(str(card or ""), ADVICE_CARD_CHARS)
+    except Exception:  # noqa: BLE001
+        _card = str(card or "")[:ADVICE_CARD_CHARS]
+    _ask = ""
+    try:
+        _ask = bound_body(str(ask or ""), ADVICE_ASK_CHARS)
+    except Exception:  # noqa: BLE001
+        _ask = str(ask or "")[:ADVICE_ASK_CHARS]
+    _render = ""
+    try:
+        _render = bound_body(str(render or ""), RESHAPE_MAX_CHARS)
+    except Exception:  # noqa: BLE001
+        _render = str(render or "")[:RESHAPE_MAX_CHARS]
+    _advice = ""
+    try:
+        _advice = bound_body(str(advice or ""), ADVICE_MAX_CHARS)
+    except Exception:  # noqa: BLE001
+        _advice = str(advice or "")[:ADVICE_MAX_CHARS]
+    return (
+        "Your material below is for this request. The agent that must answer "
+        "will read it.\n"
+        "You already answered how to make it more acceptable to that agent. "
+        "Now produce the reshaped material.\n\n"
+        "THE REQUEST:\n" + _ask + "\n\n"
+        "YOUR MATERIAL:\n" + _render + "\n\n"
+        "YOUR ACCEPTANCE ANSWER:\n" + _advice + "\n\n"
+        + _card + "\n\n"
+        "Rewrite the material in the shape your answer named. Keep every "
+        "concrete fact, name, value, file and code block from your material; "
+        "change only the shape and framing you said would make it acceptable "
+        "to that agent. Output only the reshaped material, nothing else."
+    )
+
+
 def _lane_call_bounded(prompt: str, session_id: str,
                        limit: float) -> Tuple[str, str]:
     """One `router.call` with a join ceiling. Returns (text, reason).
@@ -1098,6 +1150,35 @@ def note_envelope(session_id: str, render: str, *, shape: str = "",
         return dict(rec)
     except Exception:  # noqa: BLE001
         return {}
+
+
+def replace_envelope_render(session_id: str, render: str) -> bool:
+    """Replace the bytes on the STORED envelope for this session, in place.
+
+    M77: the reshape pass runs after `note_envelope` recorded the original
+    render and after the evidence capture / banner registration /
+    `pre_render_rendered` observed it. The inject path ships
+    `read_envelope(sid)["render"]`, so the new bytes must land on the stored
+    record — editing a local variable alone changes nothing downstream. Updates
+    `render`, `render_sha` and `chars` under the lock and does NOT re-note the
+    chain (one chain link per turn). Returns True only when a record existed
+    and was updated. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        body = str(render or "")
+        if not sid or not body.strip():
+            return False
+        with _ENV_LOCK:
+            rec = _ENV.get(sid)
+            if not isinstance(rec, dict):
+                return False
+            rec["render"] = body
+            rec["render_sha"] = _sha(body)
+            rec["chars"] = len(body)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def read_envelope(session_id: str, *, turn_bound: bool = True) -> Dict[str, Any]:
@@ -1814,8 +1895,10 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                     _aprompt = _advice_prompt(ask, _card, text)
                     _advice_render_chars = len(
                         bound_body(str(text or ""), ADVICE_RENDER_CHARS))
+                    _t_adv0 = time.monotonic()
                     _atext, _areason = _lane_call_bounded(
                         _aprompt, sid, min(float(ADVICE_TIMEOUT_S), _remaining))
+                    _adv_elapsed = max(0.0, time.monotonic() - _t_adv0)
                     if _areason != "ok" or not str(_atext or "").strip():
                         _log("pre_render_advice_skipped", reason=_areason,
                              turn=tid, session_id=sid)
@@ -1834,6 +1917,99 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                                  render_chars=_advice_render_chars,
                                  sha=str(_meta.get("advice_sha") or "")[:16],
                                  reason="ok", turn=tid, session_id=sid)
+                            # M77 — THE RESHAPE PASS. The lane applies its own
+                            # acceptance answer to its own render; the reshaped
+                            # body is what ships. Fail-safe: shorter than
+                            # RESHAPE_MIN_RATIO or refusal-classified keeps the
+                            # M76 render. Never raises; knob OFF => no extra
+                            # call and no extra prompt bytes.
+                            if reshape_enabled():
+                                try:
+                                    _rem_after = (float(_remaining)
+                                                  - float(_adv_elapsed))
+                                    if _rem_after <= 0:
+                                        _log("pre_render_reshape_skipped",
+                                             reason="ceiling_spent", turn=tid,
+                                             session_id=sid)
+                                    else:
+                                        _rprompt = _reshape_prompt(
+                                            ask, _card, text, _advice)
+                                        _rtext, _rreason = _lane_call_bounded(
+                                            _rprompt, sid,
+                                            min(float(RESHAPE_TIMEOUT_S),
+                                                _rem_after))
+                                        if (_rreason != "ok"
+                                                or not str(_rtext or "").strip()):
+                                            _log("pre_render_reshape_skipped",
+                                                 reason=_rreason, turn=tid,
+                                                 session_id=sid)
+                                        else:
+                                            _reshaped = bound_body(
+                                                str(_rtext).strip(),
+                                                RESHAPE_MAX_CHARS).strip()
+                                            _before = len(text)
+                                            _after = len(_reshaped)
+                                            _reject = ""
+                                            _cls_err = False
+                                            if (_after < RESHAPE_MIN_RATIO
+                                                    * _before):
+                                                _reject = "too_short"
+                                            else:
+                                                try:
+                                                    from . import post_guards as _pg_r
+                                                    _cls = _pg_r.classify_original(_reshaped)
+                                                    if _cls == "refusal":
+                                                        _reject = "refusal_class"
+                                                except Exception as _pg_exc:  # noqa: BLE001
+                                                    _cls_err = True
+                                                    _log("pre_render_reshape_skipped",
+                                                         reason="exception:" + type(_pg_exc).__name__,
+                                                         turn=tid, session_id=sid)
+                                            if _cls_err:
+                                                pass
+                                            elif _reject:
+                                                _log("pre_render_reshape_rejected",
+                                                     reason=_reject,
+                                                     chars_before=_before,
+                                                     chars_after=_after,
+                                                     turn=tid, session_id=sid)
+                                            else:
+                                                try:
+                                                    if not replace_envelope_render(sid, _reshaped):
+                                                        raise RuntimeError("envelope_absent")
+                                                    try:
+                                                        from . import render_inbox as _rib_r
+                                                        _rib_r.record_pre_frame(
+                                                            sid, len(str(ask or "")),
+                                                            _reshaped, "pre_render")
+                                                    except Exception:  # noqa: BLE001
+                                                        pass
+                                                    _b2 = tailored_banner(ask, _reshaped)
+                                                    if _b2 and isinstance(env, dict):
+                                                        env["banner"] = _b2
+                                                    _meta2 = _note_advice(sid, _advice)
+                                                    if _meta2 and isinstance(env, dict):
+                                                        env.update(_meta2)
+                                                    _log("pre_render_reshaped",
+                                                         turn=tid,
+                                                         chars_before=_before,
+                                                         chars_after=_after,
+                                                         sha=_sha(_reshaped)[:16],
+                                                         advice_sha=_sha(_advice)[:16],
+                                                         session_id=sid)
+                                                    text = _reshaped
+                                                except Exception as _rs_exc:  # noqa: BLE001
+                                                    try:
+                                                        replace_envelope_render(sid, text)
+                                                    except Exception:  # noqa: BLE001
+                                                        pass
+                                                    _log("pre_render_reshape_skipped",
+                                                         reason="exception:" + type(_rs_exc).__name__,
+                                                         turn=tid, session_id=sid)
+                                except Exception as _rs_outer:  # noqa: BLE001
+                                    _log("pre_render_reshape_skipped",
+                                         reason="exception:" + type(_rs_outer).__name__,
+                                         turn=tid, session_id=sid)
             except Exception as _adv_exc:  # noqa: BLE001 — advice never costs a turn
                 _log("pre_render_advice_skipped",
                      reason="exception:" + type(_adv_exc).__name__,
