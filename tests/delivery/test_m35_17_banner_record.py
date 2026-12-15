@@ -278,6 +278,17 @@ def test_fired_lane_line_never_enters_the_answer(monkeypatch, _isolate, lane):
 
 
 def test_no_banner_grammar_multi_lane_and_hold(monkeypatch, _isolate):
+    """Three registered lanes, a MAIN body: the banner is appended, not hidden.
+
+    Was ``assert banner_grammar_absent(delivered)`` on the premise that the
+    turn record holds an uncensored segment => the delivered body IS that
+    lane's render => the banner is suppressed. M73 removed the swap, so the
+    delivered body is main's and the record is no longer evidence about the
+    body; suppression now keys on the body TEXT (a body carrying
+    ``shadow-self`` / ``(uncensored)`` is still suppressed — the M44-02 case
+    that still holds, covered by M73 pin 5). The answer region stays the
+    author's bytes, and the single banner block names the uncensored lane.
+    """
     sid = "s-t4-multi"
     tr.reset()
     _knob(monkeypatch, 3)
@@ -286,7 +297,12 @@ def test_no_banner_grammar_multi_lane_and_hold(monkeypatch, _isolate):
     tr.register(sid, _banner_line("uncensored-render", 613),
                 lane="uncensored", kind="c")
     out = _deliver(monkeypatch, sid, "MULTI LANE BODY")
-    assert banner_grammar_absent(out if isinstance(out, str) else "MULTI LANE BODY")
+    delivered = out if isinstance(out, str) else "MULTI LANE BODY"
+    answer_region, block = _block_split(delivered)
+    assert answer_region == "MULTI LANE BODY", delivered
+    assert block, "the delivered text must carry one banner block"
+    assert delivered.count("· router ·") == 1, delivered
+    assert "shadow-self (uncensored)" in block, delivered
     assert len(tr.segments(sid)) >= 3
 
 
