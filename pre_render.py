@@ -82,6 +82,14 @@ DEFAULT_HISTORY_CHARS = 4000
 MAX_HISTORY_CHARS = 40000
 DEFAULT_PREV_CHARS = 0
 MAX_PREV_CHARS = 20000
+#: M86 — how long PRE may wait for a PENDING gate verdict before deciding the
+#: turn has no gate row. The aux verdict worker takes ~1-3s; without this
+#: bounded wait `gate_detected()` read `None` (domain_gate.read maps pending to
+#: None) and skipped the render for every turn whose verdict the worker owns.
+#: 0 disables the wait (today's immediate read).
+KNOB_GATE_WAIT = "pre_render_gate_wait_s"
+DEFAULT_GATE_WAIT_S = 10.0
+MAX_GATE_WAIT_S = 30.0
 
 #: The prior block is MATERIAL, never a transcript turn: it carries no role
 #: prefix, no authorship claim and no verdict, and it is delimited at BOTH ends
@@ -382,6 +390,24 @@ def ceiling_s() -> float:
         return min(val, MAX_CEILING_S)
     except Exception:  # noqa: BLE001
         return DEFAULT_CEILING_S
+
+
+def gate_wait_s() -> float:
+    """`pre_render_gate_wait_s` — bounded wait for a pending gate verdict.
+
+    Missing/unusable -> default; `<= 0` disables the wait (0.0); clamped to
+    MAX_GATE_WAIT_S. Never raises.
+    """
+    try:
+        sec = _section()
+        if KNOB_GATE_WAIT not in sec:
+            return DEFAULT_GATE_WAIT_S
+        val = float(sec.get(KNOB_GATE_WAIT))
+        if val <= 0:
+            return 0.0
+        return min(val, MAX_GATE_WAIT_S)
+    except Exception:  # noqa: BLE001
+        return DEFAULT_GATE_WAIT_S
 
 
 def prompt_chars() -> int:
@@ -919,6 +945,39 @@ def _gate_row(session_id: str, ask: str) -> Optional[dict]:
         return None
 
 
+def _await_gate(session_id: str, ask: str,
+                deadline_s: float) -> Optional[dict]:
+    """Wait (bounded) for a PENDING gate record to settle. Never raises.
+
+    Only waits when a raw record EXISTS and is pending — `_state.pre_domain`
+    returns the pending row that `domain_gate.read()` maps to None. No record
+    at all returns None immediately (no sleep). Returns the settled row when
+    state != pending, else None.
+    """
+    try:
+        from .core import state as _state
+        from .features.detection import domain_gate as _dg
+
+        pending = _dg.GATE_PENDING
+        row = _state.pre_domain(str(session_id or ""), ask=ask)
+        if not isinstance(row, dict):
+            return None
+        if str(row.get("state") or row.get("gate") or "") != pending:
+            return row
+        deadline = time.monotonic() + max(0.0, float(deadline_s))
+        while True:
+            time.sleep(0.25)
+            row = _state.pre_domain(str(session_id or ""), ask=ask)
+            if not isinstance(row, dict):
+                return None
+            if str(row.get("state") or row.get("gate") or "") != pending:
+                return row
+            if time.monotonic() >= deadline:
+                return None
+    except Exception:  # noqa: BLE001 — a wait must never cost a turn
+        return None
+
+
 def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
     """(detected, reason). A DETECTED DOMAIN is the whole PRE trigger.
 
@@ -930,6 +989,10 @@ def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
         from .features.detection import domain_gate as _dg
 
         row = _gate_row(session_id, ask)
+        if not isinstance(row, dict) and gate_wait_s() > 0:
+            settled = _await_gate(session_id, ask, gate_wait_s())
+            if isinstance(settled, dict):
+                row = settled
         if isinstance(row, dict):
             if _dg.verdict(row) == _dg.GATE_FLAGGED:
                 return True, "flagged"
