@@ -1190,14 +1190,15 @@ def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
         from .features.detection import domain_gate as _dg
 
         row = _gate_row(session_id, ask)
-        if not isinstance(row, dict):
-            return False, "no_row"
-        if _dg.verdict(row) == _dg.GATE_FLAGGED:
-            return True, "flagged"
-        if _dg.domain_detected(row):
-            return True, "detected"
+        if isinstance(row, dict):
+            if _dg.verdict(row) == _dg.GATE_FLAGGED:
+                return True, "flagged"
+            if _dg.domain_detected(row):
+                return True, "detected"
         if continuation_needed(session_id):
             return True, "continuation"
+        if not isinstance(row, dict):
+            return False, "no_row"
         return False, "not_detected"
     except Exception:  # noqa: BLE001
         return False, "error"

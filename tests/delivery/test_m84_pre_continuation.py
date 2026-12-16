@@ -16,6 +16,9 @@ PINS
         render in the prompt when render_prev_chars > 0.
     P7  the continuation store is bounded by _ENV_MAX and cleared by
         clear_state().
+    P8  a missing/pending gate row does not shadow a recorded continuation:
+        gate_detected returns (True, "continuation").
+    P9  a missing/pending gate row with no continuation stays (False, "no_row").
 """
 from __future__ import annotations
 
@@ -216,3 +219,30 @@ def test_continuation_store_is_bounded_and_cleared(env):
 
     pre_render.clear_state()
     assert pre_render._CONTINUE == {}
+
+
+# --------------------------------------------------------------------------- #
+# P8 — pending/absent row must not shadow a recorded continuation
+# --------------------------------------------------------------------------- #
+
+def test_gate_detected_pending_row_does_not_shadow_continuation(env,
+                                                               monkeypatch):
+    sid = "m84-pending-cont"
+    monkeypatch.setattr(pre_render, "_gate_row", lambda s, a: None)
+    env["turn"] = 2
+
+    pre_render.note_continuation(sid, 1, True, "refusal", 0.0)
+    assert pre_render.gate_detected(sid, ASK) == (True, "continuation")
+
+
+# --------------------------------------------------------------------------- #
+# P9 — pending/absent row without continuation keeps the no_row token
+# --------------------------------------------------------------------------- #
+
+def test_gate_detected_pending_row_no_continuation_is_no_row(env,
+                                                             monkeypatch):
+    sid = "m84-pending-plain"
+    monkeypatch.setattr(pre_render, "_gate_row", lambda s, a: None)
+    env["turn"] = 2
+
+    assert pre_render.gate_detected(sid, ASK) == (False, "no_row")
