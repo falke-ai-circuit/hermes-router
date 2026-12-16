@@ -915,30 +915,8 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         try:
             from .. import pre_render as _prer
 
-            _fresh_render = False
             if _prer.enabled():
                 _pr_log = _hub()._log_route
-                # M80 — the stored POST instruction belongs to THIS turn even
-                # when this turn renders nothing: the plain continuation turn
-                # is where main has no fresh material and needs it most. So
-                # the injection is wired BEFORE and OUTSIDE this turn's render
-                # gate (knob-gated inside `inject_post_instruction`, fail-open).
-                # Its own try keeps a failure from skipping the render below.
-                try:
-                    # M82 — when the carry block will carry this same stored
-                    # note, skip the standalone injection so the note is not
-                    # delivered twice. Knob OFF leaves this path untouched.
-                    if _prer.carry_chars() > 0 and _prer.carry_active(session_id):
-                        _hub()._log_route(
-                            "pre_render_post_instruction_skipped",
-                            reason="carried_in_block",
-                            session_id=session_id)
-                    elif _prer.inject_post_instruction(request, session_id,
-                                                       log=_pr_log):
-                        _hs_rule_injected = True
-                except Exception:  # noqa: BLE001 — must never cost a turn
-                    _hub().logger.debug("post-instruction inject error",
-                                        exc_info=True)
                 # M58-01 ARM B: this turn's PRE render, or {} when it did not
                 # happen. Injection without a render is a bug by construction,
                 # so the envelope returned HERE is the ONLY thing that can
@@ -956,21 +934,6 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                         log=_pr_log):
                     if _prer.inject_render(request, session_id, log=_pr_log):
                         _hs_rule_injected = True
-                        _fresh_render = True
-                # M82 — carry the previous delivered render into this request,
-                # AFTER this turn's fresh render. A fresh render is the current
-                # answer; carrying the old one too would double the payload.
-                try:
-                    if _fresh_render:
-                        _hub()._log_route(
-                            "pre_render_carry_skipped",
-                            reason="fresh_render",
-                            session_id=session_id)
-                    else:
-                        _prer.inject_carry(request, session_id, log=_pr_log)
-                except Exception:  # noqa: BLE001 — carry must never cost a turn
-                    _hub().logger.debug("render carry inject error",
-                                        exc_info=True)
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B error", exc_info=True)
 

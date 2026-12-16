@@ -112,9 +112,6 @@ _V1_KEYS: Tuple[Key, ...] = (
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
     _k("render_history_chars", int, 4000),
-    # M82 — carry the previous delivered render + POST note into the next
-    # request as one bounded system block. 0 = OFF (today's bytes).
-    _k("render_carry_chars", int, 0),
     # M83 Part F: parallel material display for the decision / frontier lanes.
     # Same vocabulary as render_display (off|pointer|parallel), default off.
     _k("decision_advisory_display", str, "off"),

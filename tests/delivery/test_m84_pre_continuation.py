@@ -49,7 +49,6 @@ def _cfg(**over):
             "pre_render_ceiling_s": 45,
             "pre_render_prompt_chars": 12000,
             "persona_card_chars": 2500,
-            "pre_render_post_instruction": False,
             "render_prev_chars": 0}
     base.update(over)
     return base
