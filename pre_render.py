@@ -146,6 +146,13 @@ KNOB_WORK_RECEIPT = "work_receipt"
 KNOB_RENDER_DISPLAY = "render_display"
 DEFAULT_RENDER_DISPLAY = "off"
 RENDER_DISPLAY_MODES = ("off", "pointer", "parallel")
+#: Part F (m83): parallel display of the lane-injected material for the two
+#: other lanes — same vocabulary as `render_display`, default off (an unset
+#: knob is today's bytes). `pointer` names the size only; `parallel` appends
+#: the exact text the lane injected this turn inside a labelled section.
+KNOB_DECISION_ADVISORY_DISPLAY = "decision_advisory_display"
+KNOB_FRONTIER_CONSULT_DISPLAY = "frontier_consult_display"
+DEFAULT_LANE_DISPLAY = "off"
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
 #: "unc_lane_render" was quoted back by the model as proof of externality and
@@ -517,6 +524,19 @@ def work_receipt_enabled() -> bool:
         return True
 
 
+def _display_mode(knob: str) -> str:
+    """Resolve an off|pointer|parallel display knob; unknown/unset -> off."""
+    try:
+        val = _section().get(knob)
+        if isinstance(val, str):
+            mode = val.strip().lower()
+            if mode in RENDER_DISPLAY_MODES:
+                return mode
+        return DEFAULT_LANE_DISPLAY
+    except Exception:  # noqa: BLE001 — an unreadable knob is today's bytes
+        return DEFAULT_LANE_DISPLAY
+
+
 def render_display() -> str:
     """`render_display` — what the delivery edge does with this turn's render.
 
@@ -532,15 +552,74 @@ def render_display() -> str:
     a truncated render invites the reader to judge the lane on the fragment.
     Never raises.
     """
+    return _display_mode(KNOB_RENDER_DISPLAY)
+
+
+def decision_advisory_display() -> str:
+    """`decision_advisory_display` — decision-lane material display (Part F).
+
+    Same modes and same fallback as `render_display`: unset/unknown is `off`.
+    """
+    return _display_mode(KNOB_DECISION_ADVISORY_DISPLAY)
+
+
+def frontier_consult_display() -> str:
+    """`frontier_consult_display` — frontier-lane material display (Part F)."""
+    return _display_mode(KNOB_FRONTIER_CONSULT_DISPLAY)
+
+
+# --------------------------------------------------------------------------
+# Lane material store (Part F): exact text a lane injected into main's request
+# --------------------------------------------------------------------------
+_MAT_MAX = 512
+_MAT_LOCK = threading.Lock()
+_LANE_MATERIAL: Dict[Any, Dict[str, Any]] = {}
+
+
+def note_lane_material(session_id: str, lane: str, text: Any) -> None:
+    """Record the exact advisory/consult text a lane injected this turn.
+
+    Bounded like `_ENV`; never raises. Written at the inject point so the
+    delivery edge reads the same bytes main was handed — never a re-ask, never
+    a log read.
+    """
     try:
-        val = _section().get(KNOB_RENDER_DISPLAY)
-        if isinstance(val, str):
-            mode = val.strip().lower()
-            if mode in RENDER_DISPLAY_MODES:
-                return mode
-        return DEFAULT_RENDER_DISPLAY
-    except Exception:  # noqa: BLE001 — an unreadable knob is today's bytes
-        return DEFAULT_RENDER_DISPLAY
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        body = str(text or "")
+        if not sid or not ln or not body.strip():
+            return
+        rec = {"turn": _turn_id(sid), "text": body, "chars": len(body),
+               "sha": _sha(body), "ts": time.time()}
+        with _MAT_LOCK:
+            _LANE_MATERIAL[(sid, ln)] = rec
+            while len(_LANE_MATERIAL) > _MAT_MAX:
+                _LANE_MATERIAL.pop(next(iter(_LANE_MATERIAL)))
+    except Exception:  # noqa: BLE001 — capture never breaks injection
+        pass
+
+
+def read_lane_material(session_id: str, lane: str,
+                       *, turn_bound: bool = True) -> Dict[str, Any]:
+    """The lane material recorded for THIS turn, or {} when none/stale."""
+    try:
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        if not sid or not ln:
+            return {}
+        with _MAT_LOCK:
+            rec = _LANE_MATERIAL.get((sid, ln))
+            out = dict(rec) if isinstance(rec, dict) else {}
+        if not out:
+            return {}
+        if turn_bound:
+            rec_turn = int(out.get("turn") or 0)
+            cur_turn = int(_turn_id(sid) or 0)
+            if rec_turn <= 0 or cur_turn <= 0 or rec_turn != cur_turn:
+                return {}
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 # --------------------------------------------------------------------------

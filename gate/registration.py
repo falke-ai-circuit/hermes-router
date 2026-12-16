@@ -867,6 +867,27 @@ def on_transform_llm_output_guarded(**kwargs):
             final = str(_rd_base or "") + _render_section
         except Exception:  # noqa: BLE001 — a display never costs a turn
             pass
+    # Part F (m83): decision/frontier material display joins AFTER the M70
+    # section, one section per lane, still before the record emit point. Each
+    # knob unset -> its pick returns section "", so today's bytes are unchanged.
+    _lane_sections = ""
+    for _lane_name in ("decision", "frontier"):
+        try:
+            _ld = _lane_display_for(
+                (str(final or "") if isinstance(final, str) and final.strip()
+                 else _original), _decision,
+                str(kwargs.get("session_id") or ""), _lane_name)
+            if isinstance(_ld.get("section"), str) and _ld.get("section"):
+                _lane_sections += str(_ld["section"])
+        except Exception:  # noqa: BLE001 — a display never costs a turn
+            pass
+    if _lane_sections:
+        try:
+            _ld_base = (final if isinstance(final, str) and final.strip()
+                        else _original)
+            final = str(_ld_base or "") + _lane_sections
+        except Exception:  # noqa: BLE001 — a display never costs a turn
+            pass
     # M35-17 — THE ONE EMIT POINT (§2.1). After the boundary strip has produced
     # the exact bytes leaving this function, and before the provenance row
     # closes: this is the only place that knows the segments, the decision and
@@ -1517,6 +1538,134 @@ def _render_display_row(picked: Dict[str, object], session_id: str,
            session_id=str(session_id or ""))
     except Exception:  # noqa: BLE001 — telemetry never breaks delivery
         pass
+
+
+#: Part F (m83) — the two lane-material sections, same contract as M70's
+#: uncensored render section: appended AFTER the settled body, never edits it.
+LANE_DISPLAY_SPECS = {
+    "decision": {
+        "knob": "decision_advisory_display",
+        "reader": "decision_advisory_display",
+        "event": "decision_display",
+        "open": ("─── DECISION MATERIAL · impulse (decision) · "
+                 "advisory, not main's words ───\n"),
+        "close": "─── END DECISION MATERIAL ───\n",
+        "label": "Decision-lane material",
+    },
+    "frontier": {
+        "knob": "frontier_consult_display",
+        "reader": "frontier_consult_display",
+        "event": "frontier_display",
+        "open": ("─── FRONTIER MATERIAL · higher-self (frontier) · "
+                 "consult, not main's words ───\n"),
+        "close": "─── END FRONTIER MATERIAL ───\n",
+        "label": "Frontier-lane consult",
+    },
+}
+
+
+def _lane_section_text(mode: str, material: str, spec: Dict[str, str]) -> str:
+    """Exact bytes for a lane-material display section. Never truncates."""
+    if mode == "pointer":
+        return ("\n\n---\n" + "{label} for this turn: {n:,} chars, not shown "
+                "inline ({knob}=pointer).".format(label=spec["label"],
+                                                  n=len(material),
+                                                  knob=spec["knob"]))
+    body = material if material.endswith("\n") else material + "\n"
+    return "\n\n" + spec["open"] + body + spec["close"]
+
+
+def _lane_display_pick(body, decision, session_id: str, lane: str) -> Dict[str, object]:
+    """Part F pick — same contract and skip reasons as `_render_display_pick`.
+
+    reasons: "" | appended | knob_off | body_empty | no_material |
+             body_is_material | exception
+    Material is the EXACT text the lane injected this turn, read turn-bound
+    from pre_render's bounded store. Never edits the body. Never raises.
+    """
+    spec = LANE_DISPLAY_SPECS[lane]
+    picked: Dict[str, object] = {
+        "reason": "", "section": "", "mode": "off", "shown_mode": "off",
+        "material_chars": 0, "shown_chars": 0, "material_sha": "",
+        "banner_open": 0, "banner_close": 0, "lane": lane,
+    }
+    try:
+        from .. import pre_render as _prer_l
+        mode = str(getattr(_prer_l, spec["reader"])() or "off")
+        picked["mode"] = mode
+        if mode == "off":
+            picked["reason"] = "knob_off"
+            return picked
+        text = str(body or "")
+        if decision is None:
+            picked["reason"] = "exception"
+            return picked
+        if not text.strip():
+            picked["reason"] = "body_empty"
+            return picked
+        rec = {}
+        try:
+            rec = _prer_l.read_lane_material(str(session_id or ""), lane) or {}
+        except Exception:  # noqa: BLE001 — no store read => no material
+            rec = {}
+        material = str(rec.get("text") or "")
+        if not material.strip():
+            picked["reason"] = "no_material"
+            return picked
+        picked["material_chars"] = len(material)
+        picked["material_sha"] = hashlib.sha256(
+            material.encode("utf-8", "replace")).hexdigest()
+        if material.strip() in text:
+            picked["reason"] = "body_is_material"
+            return picked
+        picked["section"] = _lane_section_text(mode, material, spec)
+        picked["reason"] = "appended"
+        picked["shown_mode"] = mode
+        picked["shown_chars"] = len(material) if mode == "parallel" else 0
+        picked["banner_open"] = int(mode == "parallel")
+        picked["banner_close"] = int(mode == "parallel")
+        return picked
+    except Exception:  # noqa: BLE001 — display may never break a turn
+        picked["reason"] = "exception"
+        picked["section"] = ""
+        picked["shown_mode"] = "off"
+        return picked
+
+
+def _lane_display_row(picked: Dict[str, object], session_id: str,
+                      body_chars: int = 0) -> None:
+    """One log row per turn per lane (`decision_display` / `frontier_display`)."""
+    try:
+        lg = _hub_log_route()
+        if lg is None:
+            return
+        picked = picked or {}
+        lane = str(picked.get("lane") or "decision")
+        event = LANE_DISPLAY_SPECS.get(lane, {}).get("event", "decision_display")
+        lg("POST", event_detail=event,
+           mode=str(picked.get("mode") or ""),
+           shown=int(bool(str(picked.get("section") or ""))),
+           reason=str(picked.get("reason") or ""),
+           material_chars=int(picked.get("material_chars") or 0),
+           shown_chars=int(picked.get("shown_chars") or 0),
+           material_sha=str(picked.get("material_sha") or ""),
+           banner_open=int(picked.get("banner_open") or 0),
+           banner_close=int(picked.get("banner_close") or 0),
+           body_chars=int(body_chars or 0),
+           session_id=str(session_id or ""))
+    except Exception:  # noqa: BLE001 — telemetry never breaks delivery
+        pass
+
+
+def _lane_display_for(body, decision, session_id: str, lane: str) -> Dict[str, object]:
+    """Part F — pick, log one row, return what the seam joins. Never raises."""
+    try:
+        picked = _lane_display_pick(body, decision, session_id, lane)
+        _lane_display_row(picked, session_id, body_chars=len(str(body or "")))
+        return picked
+    except Exception:  # noqa: BLE001 — a display never costs a turn
+        return {"reason": "exception", "section": "", "mode": "off",
+                "shown_mode": "off", "material_chars": 0, "lane": lane}
 
 
 def _render_display_for(body, decision, session_id: str) -> Dict[str, object]:

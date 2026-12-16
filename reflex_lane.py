@@ -1187,11 +1187,11 @@ def _park_summary(session_id: str, acc: Dict[str, Any], cfg: Dict[str, Any]) -> 
             return ""  # nothing honest to name -> no banner, never a "?"
 
         if cost > 0.0:
-            cost_s = "$%.5f" % cost
+            cost_s = _db.format_cost_cell(cost, False)
         elif ti > 0 or to > 0:
-            cost_s = "$0.00000*"   # unpriced provider: zero is not a price
+            cost_s = _db.format_cost_cell(0.0, True)  # unpriced: zero is not a price
         else:
-            cost_s = "$0.00000"
+            cost_s = _db.format_cost_cell(0.0, False)
 
         row_s = ("row %d" % first) if (n == 1 or last <= first) else ("row %d-%d" % (first, last))
 
@@ -1205,7 +1205,7 @@ def _park_summary(session_id: str, acc: Dict[str, Any], cfg: Dict[str, Any]) -> 
         if not gate:
             return ""
 
-        out = " | ".join((head, field2, model_part, "%d/%d tok" % (ti, to), cost_s, row_s))
+        out = " | ".join((head, field2, model_part, "tok %d/%d" % (ti, to), cost_s, row_s))
         cap = int(getattr(_db, "MAX_BANNER_CHARS", 700) or 700)
         if len(out) > min(140, cap):
             # size is a hard requirement, not a target: shorten the two name
@@ -1214,7 +1214,7 @@ def _park_summary(session_id: str, acc: Dict[str, Any], cfg: Dict[str, Any]) -> 
             short_host = host_s[:10]
             model_part = ("%s @ %s" % (short_model, short_host)) if (short_model and short_host) \
                 else (short_model or short_host)
-            out = " | ".join((head, field2, model_part or "-", "%d/%d tok" % (ti, to),
+            out = " | ".join((head, field2, model_part or "-", "tok %d/%d" % (ti, to),
                               cost_s, row_s))
         return out if len(out) <= min(140, cap) else ""
     except Exception:  # noqa: BLE001 — a render must never break delivery

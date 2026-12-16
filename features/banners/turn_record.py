@@ -334,10 +334,87 @@ def reset(session_id: str = "") -> None:
 # M46-03 escape hatch (no code change to silence) and restores M35-17/M38-07
 # (the chokepoint never composes record text onto a body).
 _KNOB = "banner_in_body"
-_TOK_CELL_RE = re.compile(r"^tok\s+(\d+)\s*/\s*(\d+)$")
+_TOK_CELL_RE = re.compile(
+    r"^(?:tok\s+(\d+)\s*/\s*(\d+)|(\d+)\s*/\s*(\d+)\s+tok)$")
 _COST_CELL_RE = re.compile(r"^\$([0-9]*\.?[0-9]+)(\*?)$")
+_ROW_CELL_RE = re.compile(r"^row\s*=?\s*(\d+(?:\s*[-,]\s*\d+)?)\s*\u00b7?$")
 _TRIG_ALIASES = {"consult": "pre-check", "orientation": "pre-check",
                  "completion_audit": "post-check", "audit": "post-check"}
+
+
+def _cost_cell(cost: Any, star: bool = False) -> str:
+    """Part B cost cell: 5 decimals under $0.001, 4 otherwise, `*` kept.
+
+    Kept identical to debug_banner.format_cost_cell; this local copy exists
+    only so the bare-root import path (tests importing `features.*`) works
+    without the plugin package. Never raises.
+    """
+    try:
+        c = max(0.0, float(cost or 0.0))
+    except Exception:  # noqa: BLE001
+        c = 0.0
+    if c > 0.0 and c < 0.001:
+        out = "$%.5f" % c
+    else:
+        out = "$%.4f" % c
+    return out + ("*" if star else "")
+
+
+def _shim_role(label: str) -> str:
+    """Shim role for a banner label: unc / frontier / decision, else ''."""
+    try:
+        from ...core import shim_identity as _si
+        return _si.role_for_lane(label)
+    except Exception:  # noqa: BLE001
+        s = str(label or "").lower()
+        if "uncensored" in s or "shadow" in s:
+            return "unc"
+        if "frontier" in s or "higher-self" in s:
+            return "frontier"
+        if "decision" in s or "impulse" in s or "reflex" in s:
+            return "decision"
+        return ""
+
+
+def _is_shim_host(host: str) -> bool:
+    try:
+        from ...core import shim_identity as _si
+        return bool(_si.is_local_shim_endpoint(host))
+    except Exception:  # noqa: BLE001
+        h = str(host or "").strip().lower()
+        if "://" in h:
+            h = h.split("://", 1)[1]
+        h = h.split("/", 1)[0]
+        return h.endswith(":8680") or h.split(":", 1)[0] in (
+            "127.0.0.1", "localhost", "::1", "0.0.0.0")
+
+
+def _render_model_cell(model_cell: str, label: str,
+                       shim_model: str = "", shim_provider: str = "") -> str:
+    """Rewrite a stored `model @ provider` cell for the shim (Part D).
+
+    A local-shim provider address renders `shim/<role>` (role from the lane
+    label; bare `shim` when unknown). Explicit X-Shim-Model / X-Shim-Provider
+    values override the model/provider cells. Non-shim hosts are unchanged.
+    Never raises.
+    """
+    try:
+        raw = str(model_cell or "").strip()
+        model_name, _, provider = raw.partition(" @ ")
+        model_name = model_name.strip()
+        provider = provider.strip()
+        if shim_model:
+            model_name = str(shim_model).strip()
+        if shim_provider:
+            provider = str(shim_provider).strip()
+        elif provider and _is_shim_host(provider):
+            role = _shim_role(label)
+            provider = ("shim/" + role) if role else "shim"
+        if model_name and provider:
+            return "%s @ %s" % (model_name, provider)
+        return model_name or provider
+    except Exception:  # noqa: BLE001
+        return str(model_cell or "")
 
 
 def deliver_in_body_enabled() -> bool:
@@ -443,20 +520,40 @@ def _parse(seg: str) -> List[Dict[str, Any]]:
                 continue
             cell: Dict[str, Any] = {"label": cells[0], "trigger": "",
                                     "model": "", "ti": 0, "to": 0,
-                                    "cost": 0.0, "star": False, "extra": []}
+                                    "cost": 0.0, "star": False, "extra": [],
+                                    "detail": "", "shim_model": "",
+                                    "shim_provider": ""}
             if len(cells) > 1:
                 t = cells[1].strip().lower()
                 cell["trigger"] = _TRIG_ALIASES.get(t, t)
             for c in cells[2:]:
                 m = _TOK_CELL_RE.match(c)
                 if m:
-                    cell["ti"] += int(m.group(1))
-                    cell["to"] += int(m.group(2))
+                    # Part A: both orders accepted — `tok IN/OUT` and the
+                    # legacy reflex `IN/OUT tok` — returned as in/out.
+                    if m.group(1) is not None:
+                        cell["ti"] += int(m.group(1))
+                        cell["to"] += int(m.group(2))
+                    else:
+                        cell["ti"] += int(m.group(3))
+                        cell["to"] += int(m.group(4))
                     continue
                 cm = _COST_CELL_RE.match(c)
                 if cm:
                     cell["cost"] += float(cm.group(1))
                     cell["star"] = cell["star"] or bool(cm.group(2))
+                    continue
+                rm = _ROW_CELL_RE.match(c)
+                if rm:
+                    cell["detail"] = "row " + re.sub(r"\s+", "",
+                                                     rm.group(1))
+                    continue
+                low = c.lower()
+                if low.startswith(("x-shim-model=", "shim_model=")):
+                    cell["shim_model"] = c.split("=", 1)[1].strip()
+                    continue
+                if low.startswith(("x-shim-provider=", "shim_provider=")):
+                    cell["shim_provider"] = c.split("=", 1)[1].strip()
                     continue
                 if c.startswith(("initiator=", "provider=")):
                     if c not in cell["extra"]:
@@ -508,7 +605,8 @@ def _merge(parsed: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     base = dict(parsed[0])
     base.update({"ti": 0, "to": 0, "cost": 0.0, "star": False, "extra": [],
-                 "actions": 0})
+                 "actions": 0, "detail": "", "shim_model": "",
+                 "shim_provider": ""})
     trigs: List[str] = []
     models: List[str] = []
     legs: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
@@ -543,6 +641,12 @@ def _merge(parsed: List[Dict[str, Any]]) -> Dict[str, Any]:
             base["to"] += int(p["to"])
             base["cost"] += float(p["cost"])
             base["star"] = base["star"] or bool(p["star"])
+            if p.get("detail") and not base.get("detail"):
+                base["detail"] = p.get("detail")
+            if p.get("shim_model") and not base.get("shim_model"):
+                base["shim_model"] = p.get("shim_model")
+            if p.get("shim_provider") and not base.get("shim_provider"):
+                base["shim_provider"] = p.get("shim_provider")
             if p["trigger"] and p["trigger"] not in trigs:
                 trigs.append(p["trigger"])
             if p["model"] and p["model"] not in models:
@@ -583,11 +687,19 @@ def _priced_cost(m: Dict[str, Any]) -> Tuple[float, bool]:
         raw = str(m.get("model") or "").split("@")[0].strip()
         if not raw:
             return 0.0, False
+        # D8: never price an alias as if it were a served model id.
+        try:
+            from ...core import shim_identity as _si
+            if _si.is_alias_model(raw):
+                return 0.0, True
+        except Exception:  # noqa: BLE001
+            if raw.strip().lower() in ("frontier", "jev", "jev-latest"):
+                return 0.0, True
         from ...core import usage_ledger as _ul
 
         row, _key, _src = _ul._price_row(raw)
         if not isinstance(row, dict):
-            return 0.0, False
+            return 0.0, True
         est = ((ti / 1000000.0) * float(row.get("input_per_1m") or 0.0)
                + (to / 1000000.0) * float(row.get("output_per_1m") or 0.0))
         return max(0.0, est), True
@@ -604,11 +716,16 @@ def _render_cells(m: Dict[str, Any]) -> str:
     if actions > 1:
         cells.append("\u00d7%d" % actions)
     if m["model"]:
-        cells.append(str(m["model"]))
+        cells.append(_render_model_cell(
+            str(m["model"]), str(m["label"] or ""),
+            shim_model=str(m.get("shim_model") or ""),
+            shim_provider=str(m.get("shim_provider") or "")))
     cells.append("tok %d/%d" % (int(m["ti"]), int(m["to"])))
     cost, estimated = _priced_cost(m)
-    cells.append(("$%.4f" % cost) + ("*" if (m["star"] or estimated) else ""))
+    cells.append(_cost_cell(cost, star=bool(m["star"] or estimated)))
     cells.extend(m["extra"])
+    if m.get("detail"):
+        cells.append(str(m["detail"]))
     return " | ".join(cells)
 
 

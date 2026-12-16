@@ -115,6 +115,10 @@ _V1_KEYS: Tuple[Key, ...] = (
     # M82 — carry the previous delivered render + POST note into the next
     # request as one bounded system block. 0 = OFF (today's bytes).
     _k("render_carry_chars", int, 0),
+    # M83 Part F: parallel material display for the decision / frontier lanes.
+    # Same vocabulary as render_display (off|pointer|parallel), default off.
+    _k("decision_advisory_display", str, "off"),
+    _k("frontier_consult_display", str, "off"),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),

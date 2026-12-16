@@ -4707,6 +4707,15 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                             session_id=str(session_id or ""),
                             dedupe="call"):
                         _n = len(_envs)
+                        # Part F: remember the EXACT text main was handed so
+                        # the delivery edge can display it if the knob is on.
+                        try:
+                            from .. import pre_render as _prer_mt
+                            _prer_mt.note_lane_material(
+                                str(session_id or ""), "decision",
+                                "\n\n".join(_envs))
+                        except Exception:  # noqa: BLE001
+                            pass
                     # Delivery was previously invisible: flush() had already
                     # cleared the queue, so an advisory that never got appended
                     # left no trace anywhere and the lane looked like it had
@@ -4910,6 +4919,13 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _frames.inject_platform_rule(
                 modified, _frames.HS_ADVISORY_RULE_ID, advisory,
                 session_id=str(session_id or ""), dedupe="call")
+            # Part F: record the exact consult text injected into main.
+            try:
+                from .. import pre_render as _prer_hs
+                _prer_hs.note_lane_material(str(session_id or ""),
+                                            "frontier", advisory)
+            except Exception:  # noqa: BLE001
+                pass
             # (2026-09-09) Seam instruction - mirror of the uncensored render seam:
             # after the advisory envelope, explicitly instruct the main model to
             # PROCEED with the task. Higher-self produced the data; the main model
@@ -4935,6 +4951,13 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                     modified, _frames_am.MIDTURN_ADVISORY_RULE_ID,
                     "\n\n".join(_envs_a), session_id=str(session_id or ""),
                     dedupe="call")
+                try:
+                    from .. import pre_render as _prer_am
+                    _prer_am.note_lane_material(str(session_id or ""),
+                                                "decision",
+                                                "\n\n".join(_envs_a))
+                except Exception:  # noqa: BLE001
+                    pass
         # v3.3.1: anchored SUCCESS clears the failure-backoff entry for this
         # (session, task) — after envelope delivery, before next_call.
         _hub().router_core.clear_anchor_backoff(session_id, str(rec.get("task_id") or ""))

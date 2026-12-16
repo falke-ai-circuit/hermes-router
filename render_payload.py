@@ -258,7 +258,11 @@ def render_decision_banner(trigger: str, model: str, meta: Dict[str, Any],
         # R76-P1-U2e: the ONE billing-id resolver. The dispatched id is the only
         # key; '' (no model reported) prices 0.0 + the honest unpriced marker.
         # `model` is the dispatched name cell, never a cfg/default substitute.
-        _price_key = usage_ledger.price_key(meta, str(model or ""))
+        # Part C: the model/provider the shim REPORTS take precedence for the
+        # name cell and the pricing key; nothing reported keeps today's value.
+        _shown_model = str(meta.get("resolved_model") or model or "")
+        _price = meta.get("price_model") or _shown_model
+        _price_key = usage_ledger.price_key(meta, str(_price or ""))
         # Fail-open (R76-P1-U2d): the price lookup is a receipt nicety — an
         # exception in it must never swallow or alter the banner. Unpriceable
         # renders as the honest 0.0 marker.
@@ -277,11 +281,23 @@ def render_decision_banner(trigger: str, model: str, meta: Dict[str, Any],
                 break
         else:
             ep = "" if ("/" in ep and ep.startswith("http")) else ep
+        # Part D: the local shim is named shim/<role>, never its raw address;
+        # an explicit response provider header (Part C) wins over both.
+        _bp = str(meta.get("banner_provider") or "")
+        if _bp:
+            ep = _bp
+        elif ep:
+            try:
+                from .core import shim_identity as _si
+                if _si.is_local_shim_endpoint(ep):
+                    ep = _si.shim_label(_si.role_for_lane("decision"))
+            except Exception:  # noqa: BLE001
+                pass
         _out = debug_banner.format_banner(
             lane="decision", trigger=str(trigger or "none"),
             # R76-P1-U2e (D2): no fabricated id. An unreported dispatch names
             # the lane (endpoint cell) instead of inventing a model id.
-            model=str(model or ep or "?"), endpoint=ep,
+            model=str(_shown_model or ep or "?"), endpoint=ep,
             tokens_in=ti, tokens_out=to, est_cost=cost,
             latency_s=meta.get("latency_s"),
             initiator=str(initiator or "user"))

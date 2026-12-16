@@ -181,6 +181,36 @@ def lane_label(lane: str) -> str:
         return ""
 
 
+def format_cost_cell(cost: Any, star: bool = False) -> str:
+    """The ONE cost cell format for every banner emitter and renderer.
+
+    < 0.001 renders 5 decimals so a sub-mill cost keeps its significant
+    digits ($0.00005, not the 2x-rounded $0.0001); everything else renders
+    4 decimals. Zero keeps the $0.0000 shape; `star` appends the honest
+    unpriced/estimated marker. Never raises.
+    """
+    try:
+        c = max(0.0, float(cost or 0.0))
+    except Exception:  # noqa: BLE001
+        c = 0.0
+    if c > 0.0 and c < 0.001:
+        out = "$%.5f" % c
+    else:
+        out = "$%.4f" % c
+    return out + ("*" if star else "")
+
+
+def _shim_provider_for(lane: str, endpoint: str) -> str:
+    """`shim/<role>` when the endpoint is the local shim, else ''. Never raises."""
+    try:
+        from .core import shim_identity as _si
+        if not _si.is_local_shim_endpoint(endpoint):
+            return ""
+        return _si.shim_label(_si.role_for_lane(lane))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def format_banner(lane: str, trigger: str, model: str, endpoint: str,
                   tokens_in: Optional[int], tokens_out: Optional[int],
                   est_cost: Optional[float], latency_s: Optional[float],
@@ -252,12 +282,7 @@ def format_banner(lane: str, trigger: str, model: str, endpoint: str,
         # model is absent from the pricing table (abliteration.ai, venice)
         # record tokens but cost 0.0 — render "$0.0000*" so zero is never
         # presented as a true price. Priced calls render the real figure.
-        if cost > 0.0:
-            cost_s = "$%.6f" % cost
-        elif ti > 0 or to > 0:
-            cost_s = "$0.0000*"
-        else:
-            cost_s = "$0.0000"
+        cost_s = format_cost_cell(cost, star=(cost <= 0.0 and (ti > 0 or to > 0)))
         # Goran 09-14 framing: the uncensored/shadow lane is the agent's own
         # SHADOW SELF (part of her model, not an external route); the
         # frontier lane is her HIGHER SELF. Banner labels reflect identity,
@@ -277,6 +302,10 @@ def format_banner(lane: str, trigger: str, model: str, endpoint: str,
         if metadata_only:
             return "%s %s | %s | %s %s" % (BANNER_HEAD, _lane_label, trig_s,
                                            model_s, BANNER_TAIL)
+        # Part D: the local shim is named by role, never by its raw address.
+        _shim_prov = _shim_provider_for(lane, ep_s)
+        if _shim_prov:
+            ep_s = _shim_prov
         # R19 v3: an empty endpoint renders model-only (decision lane has no
         # remote host to name); initiator provenance rides the L1 line.
         model_part = ("%s @ %s" % (model_s, ep_s)) if ep_s else model_s

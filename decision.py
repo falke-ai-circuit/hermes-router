@@ -3693,6 +3693,43 @@ def validate_verdict(body: str, envelope: Dict[str, Any]
 # ---------------------------------------------------------------------------
 
 _HTTP_ERROR_CODE: Optional[int] = None  # last HTTPError status (LEG 3 mapping)
+_HTTP_RESPONSE_META = threading.local()
+
+
+def _set_last_response_meta(model: Any = "", headers: Optional[Dict[str, Any]] = None) -> None:
+    """Remember the resolved response identity of the last POST (Part C)."""
+    try:
+        hdrs = {}
+        for k, v in (headers or {}).items():
+            hdrs[str(k).strip().lower()] = str(v or "").strip()
+        _HTTP_RESPONSE_META.model = str(model or "").strip()
+        _HTTP_RESPONSE_META.headers = hdrs
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def last_response_meta() -> Dict[str, Any]:
+    """{model, headers} of this thread's last HTTP response ({} when none)."""
+    try:
+        return {"model": str(getattr(_HTTP_RESPONSE_META, "model", "") or ""),
+                "headers": dict(getattr(_HTTP_RESPONSE_META, "headers", {}) or {})}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _fold_response_identity(meta: Dict[str, Any], endpoint: Any,
+                            lane: str = "decision") -> Dict[str, Any]:
+    """Part C: record resolver identity (model/provider/price key) when the
+    response reported one; otherwise leave `meta` untouched. Never raises."""
+    try:
+        from .core import shim_identity as _si
+
+        resp = last_response_meta() or {}
+        meta.setdefault("response_model", str(resp.get("model") or ""))
+        meta.setdefault("response_headers", dict(resp.get("headers") or {}))
+        return _si.response_identity_meta(meta, endpoint, lane=lane)
+    except Exception:  # noqa: BLE001
+        return meta
 
 
 def _http_reason() -> str:
@@ -3719,6 +3756,7 @@ def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any],
     HTTPError status codes recorded for _http_reason() (LEG 3)."""
     global _HTTP_ERROR_CODE
     _HTTP_ERROR_CODE = None
+    _set_last_response_meta("", {})
     try:
         import urllib.error
         import urllib.request
@@ -3729,7 +3767,16 @@ def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any],
             method="POST")
         try:
             with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
-                return json.loads(resp.read().decode("utf-8", "replace"))
+                raw = resp.read().decode("utf-8", "replace")
+                data = json.loads(raw)
+                try:
+                    _rh = {k.lower(): v for k, v in (resp.headers or {}).items()
+                           if k.lower() in ("x-shim-model", "x-shim-provider")}
+                except Exception:  # noqa: BLE001
+                    _rh = {}
+                _rmodel = data.get("model") if isinstance(data, dict) else ""
+                _set_last_response_meta(_rmodel, _rh)
+                return data
         except urllib.error.HTTPError as e:  # noqa: BLE001 — status mapped, not swallowed
             try:
                 _HTTP_ERROR_CODE = int(e.code)
@@ -4328,6 +4375,12 @@ def _call_jev_host(envelope: Dict[str, Any], prompt: str,
                 _sc._usage_from_response(data)
         except Exception:  # noqa: BLE001
             pass
+        # Part C: the response may report the model the shim actually served.
+        try:
+            meta["response_model"] = str((data or {}).get("model") or "")
+        except Exception:  # noqa: BLE001
+            pass
+        meta = _fold_response_identity(meta, meta.get("endpoint"), lane="decision")
         content = None
         try:
             content = _sc._extract_content(data)
@@ -4383,6 +4436,7 @@ def _call_jev(envelope: Dict[str, Any], prompt: str, cfg: Dict[str, Any],
                     latency_s=round(time.time() - t0, 2))
         if not isinstance(data, dict):
             return None, meta, _http_reason()
+        meta = _fold_response_identity(meta, endpoint, lane="decision")
         try:
             meta["tokens_in"] = (data.get("usage") or {}).get("prompt_tokens")
             meta["tokens_out"] = (data.get("usage") or {}).get("completion_tokens")
@@ -4585,6 +4639,7 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
             content = _systemone_verdict_content(data, envelope)
             if not content:
                 return None, meta, REASON_PARSE_FAIL
+            meta = _fold_response_identity(meta, endpoint, lane="decision")
             try:
                 usage = data.get("usage") or {}
                 meta["tokens_in"] = (usage.get("prompt_tokens")
@@ -5991,7 +6046,9 @@ def _v3_worker(envelope: Dict[str, Any], ids: Dict[str, str],
         # model column is the same dispatched id — never a cfg/default substitute.
         try:
             from . import usage_ledger as _ul_pk
-            _price_key = _ul_pk.price_key(meta, base_row["model"])
+            _price_key = _ul_pk.price_key(
+                meta, meta.get("price_model") or meta.get("resolved_model")
+                or base_row["model"])
         except Exception:  # noqa: BLE001 — unresolvable id prices as unknown
             _price_key = ""
         tokens_claimed = ti is not None or to is not None
