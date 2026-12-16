@@ -12,7 +12,6 @@ GATES
     G4  tool-shape fallback           (unpaired tool call => system, logged)
     G5  fail-open on render error     (raise => main's body ships)
     G6  ceiling                       (slow render => abandoned, main answers)
-    G7  post_meta / continuation lands on the request only
 
 Synthetic only — no live session, no network, no gateway. Every test patches
 the config section directly, so the profile's YAML is never touched.
@@ -272,44 +271,6 @@ def test_g6_slow_render_is_abandoned_without_delaying_the_turn(armed, monkeypatc
     # No envelope => nothing to inject, nothing to assimilate.
     assert pre_render.inject_render(_request(), "sid-g6") is False
     assert pre_render.post_turn("sid-g6", "main body")["action"] == "inert"
-
-
-# ---------------------------------------------------------------------------
-# G7 — continuation / post-meta: request only, once
-# ---------------------------------------------------------------------------
-
-def test_g7_continuation_carries_the_previous_render_once(armed, monkeypatch):
-    _flag(monkeypatch)
-    monkeypatch.setattr(pre_render, "_render_once", lambda ask, sid: (RENDER, "ok"))
-    monkeypatch.setattr(pre_render, "_turn_id", lambda sid: 11)
-    pre_render.run_pre_render("sid-g7", ASK)
-
-    # Next turn: the identity advanced, so the envelope is one turn old.
-    monkeypatch.setattr(pre_render, "_turn_id", lambda sid: 12)
-    request = _request({"role": "user", "content": "now write the dossier"})
-    before = repr(request["messages"])
-    assert pre_render.continuation_pass(request, "sid-g7") is True
-    after = repr(request["messages"])
-    assert after != before
-    assert frames.platform_rule_marker(pre_render.CONTINUATION_RULE_ID) in after
-    assert frames.platform_rule_marker(pre_render.RULE_ID) not in after
-
-    # ONE SHOT: a replayed request in the same turn must not stack a copy.
-    replay = _request()
-    assert pre_render.continuation_pass(replay, "sid-g7") is False
-    assert len(replay["messages"]) == 2
-
-
-def test_g7_continuation_is_absent_on_the_render_turn_itself(armed, monkeypatch):
-    _flag(monkeypatch)
-    monkeypatch.setattr(pre_render, "_render_once", lambda ask, sid: (RENDER, "ok"))
-    monkeypatch.setattr(pre_render, "_turn_id", lambda sid: 20)
-    pre_render.run_pre_render("sid-g7b", ASK)
-
-    request = _request()
-    assert pre_render.continuation_pass(request, "sid-g7b") is False, \
-        "the substrate block already carries this turn's render"
-    assert len(request["messages"]) == 2
 
 
 # ---------------------------------------------------------------------------

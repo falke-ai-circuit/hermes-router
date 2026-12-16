@@ -161,11 +161,10 @@ def test_nothing_removed_from_v1(monkeypatch):
     # M64 render-input gap — ONE top-level key, named for the same reason.
     _M64_ADDED_V1 = {
         "render_history_chars",
-        "controller_enabled",
     }
-    assert len(schema._V1_KEYS) == 133, (
+    assert len(schema._V1_KEYS) == 132, (
         "the pre-M23 inventory is 123, +4 M56 keys = 127, "
-        "+4 M58 arm B keys = 131, +2 M64 keys = 133")
+        "+4 M58 arm B keys = 131, +1 M64 key = 132")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing

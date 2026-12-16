@@ -86,7 +86,6 @@ def rows(monkeypatch):
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
 
     monkeypatch.setattr(plugin, "_cfg", _cfg)
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
@@ -106,7 +105,6 @@ def rows(monkeypatch):
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
 
 
 def _events(rows, name):
@@ -148,7 +146,6 @@ def test_emit_envelope_derives_the_token_from_the_render(monkeypatch):
         return real(session_id, acceptance, **kw)
 
     monkeypatch.setattr(assimilation, "report_delivery", _capture)
-    assimilation.clear_marks()
     state.clear()
 
     emitted = att.emit_envelope(session_id=sid, kind="unclassified",
@@ -176,7 +173,6 @@ def test_emit_envelope_without_render_or_acceptance_records_nothing(monkeypatch)
     rows_ = []
     monkeypatch.setattr(plugin, "_log_route",
                         lambda event, **f: rows_.append((event, f)))
-    assimilation.clear_marks()
     state.clear()
 
     emitted = att.emit_envelope(session_id=sid, kind="unclassified",

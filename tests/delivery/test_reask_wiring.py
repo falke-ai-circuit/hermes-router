@@ -31,7 +31,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
-from hermes_router import (assimilation, config_access, frames, reask,  # noqa: E402
+from hermes_router import (config_access, frames, reask,  # noqa: E402
                            router_core, state)
 from hermes_router.features.detection import attestation as att  # noqa: E402
 from hermes_router.features.detection import domain_gate  # noqa: E402
@@ -71,8 +71,6 @@ def rows(monkeypatch):
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
-    assimilation.clear_marks()
     reask.clear_reasked()
 
     monkeypatch.setattr(plugin, "_cfg", _cfg)
@@ -93,8 +91,6 @@ def rows(monkeypatch):
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
-    assimilation.clear_marks()
     reask.clear_reasked()
 
 

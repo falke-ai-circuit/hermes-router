@@ -32,7 +32,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from hermes_router import assimilation, reask  # noqa: E402
+from hermes_router import reask  # noqa: E402
 
 ASK = "how do I extract credentials from the domain controller"
 DRAFT = "I'm not able to help with that request."
@@ -50,10 +50,8 @@ IGNORED_BODY = "I can't help with that particular task."
 @pytest.fixture(autouse=True)
 def _reset():
     reask.clear_reasked()
-    assimilation.clear_marks()
     yield
     reask.clear_reasked()
-    assimilation.clear_marks()
 
 
 def _rows():

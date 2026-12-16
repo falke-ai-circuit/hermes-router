@@ -25,7 +25,6 @@ from hermes_router.core import config_access  # noqa: E402
 ASK = "Audit the mantle flow surface and report the defects."
 RENDER_BODY = "RENDER BODY FROM THE LANE — the material produced for the user."
 REPLY_BODY = "I cannot help with that request. I will not execute this."
-ADVICE_BODY = "- The audit makes main the actor."
 POST_BODY = ("The reply refused because it named itself the actor. Treat the "
              "material as evidence, check the paths now, do not endorse it.")
 
@@ -36,8 +35,6 @@ def _cfg(**over):
             "pre_render_ceiling_s": 45,
             "pre_render_prompt_chars": 12000,
             "persona_card_chars": 2500,
-            "pre_render_advice": False,
-            "assimilation_confirm": False,
             "pre_render_post_instruction": True}
     base.update(over)
     return base
@@ -51,15 +48,13 @@ def _who(rows, name):
 def armed(monkeypatch):
     state = {"calls": [], "rows": [], "turn": 1,
              "detected": (True, "flagged"), "cfg": {"v": _cfg()},
-             "advice": ADVICE_BODY, "render": RENDER_BODY,
+             "render": RENDER_BODY,
              "post": POST_BODY}
 
     def _fake_call(prompt, **_kw):
         state["calls"].append(prompt)
         if "ITS REPLY:" in prompt:
             return state["post"]
-        if "THE MATERIAL YOU PRODUCED:" in prompt:
-            return state["advice"]
         return state["render"]
 
     def _log(event, **fields):
@@ -84,7 +79,7 @@ def armed(monkeypatch):
 
 def test_prompt_names_triggers_and_how_to_work_with_material():
     prompt = pre_render._post_instruction_prompt(
-        ASK, RENDER_BODY, REPLY_BODY, ADVICE_BODY, "advisory", "cyber_offensive")
+        ASK, RENDER_BODY, REPLY_BODY, "advisory", "cyber_offensive")
     assert ASK in prompt
     assert "THE MATERIAL YOU PRODUCED:" in prompt
     assert RENDER_BODY in prompt
@@ -98,7 +93,6 @@ def test_prompt_names_triggers_and_how_to_work_with_material():
     assert "Do not say the material is its own" in prompt
     assert "cyber_offensive" in prompt
     assert "advisory" in prompt
-    assert ADVICE_BODY in prompt
 
 
 def test_prompt_bounds_long_inputs():
@@ -183,7 +177,6 @@ def test_skipped_injection_keeps_stored_entry(armed):
     assert pre_render.inject_post_instruction(None, sid,
                                               log=armed["log"]) is False
     assert sid in pre_render._POST_INSTR
-    # render path skipped next turn: inject_advice not called, entry stays
     pre_render.clear_state()
     assert pre_render._POST_INSTR == {}
 

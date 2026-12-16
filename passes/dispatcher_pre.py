@@ -173,13 +173,6 @@ def _hs_inject_pass(request: Any, session_id: str = "") -> bool:
             injected = len((request or {}).get("messages") or []) > _before
     except Exception:  # noqa: BLE001 - identity frame must never break routing
         logger.debug("higher-self rule injection error", exc_info=True)
-    try:
-        from .. import assimilation as _assim
-
-        if _assim.inject_frame(request, str(session_id or "")):
-            injected = True
-    except Exception:  # noqa: BLE001 — the frame must never break routing
-        logger.debug("assimilation frame injection error", exc_info=True)
     return injected
 
 

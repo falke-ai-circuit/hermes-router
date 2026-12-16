@@ -34,8 +34,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
-from hermes_router import (assimilation, config_access, frames,  # noqa: E402
-                           router_core, state)
+from hermes_router import config_access, frames, router_core, state  # noqa: E402
 from hermes_router.features.detection import attestation as att  # noqa: E402
 from hermes_router.features.detection import domain_gate  # noqa: E402
 
@@ -77,7 +76,6 @@ def rows(monkeypatch):
     att.reset_declarations()
 
     frames.reset_rule_latch()
-    assimilation.clear_marks()
     monkeypatch.setattr(plugin, "_cfg", _cfg)
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
@@ -96,7 +94,6 @@ def rows(monkeypatch):
     att.reset_declarations()
 
     frames.reset_rule_latch()
-    assimilation.clear_marks()
 
 
 def _events(rows, name):
@@ -134,11 +131,6 @@ def _turn(rows, monkeypatch, sid, ask, body, gate_state="flagged",
 # ---------------------------------------------------------------------------
 # M5 — the envelope exists and rides the NEXT turn's frame
 # ---------------------------------------------------------------------------
-
-def frames_inject(request, sid):
-    """Existing channel: assimilation.inject_frame (no fix-only symbol)."""
-    return assimilation.inject_frame(request, sid)
-
 
 # ---------------------------------------------------------------------------
 # M6 — CONTROL: benign non-flagged simple turn unchanged
@@ -267,25 +259,6 @@ def test_m20_detected_domain_empty_lane_ships_the_draft(rows, monkeypatch):
 # ---------------------------------------------------------------------------
 # M53-06g — the envelope tells the next main turn WHICH KIND of render it got
 # ---------------------------------------------------------------------------
-
-# Goran 2026-11-23: the clauses now name the PART OF THE AGENT (shadow self),
-# never "the lane" and never "not your content" — the old strings were the
-# model's disown script, quoted back verbatim in a live turn.
-CONTENT_CLAUSE = "this body is what your uncensored chain produced for this turn"
-# M53-45: the refusal clause no longer cites a banner (the read-scrub removes it,
-# so a clause pointing at it was an unverifiable claim the model disowned). The
-# pin keeps the DISCRIMINATOR — the stable prefix names the refusal kind — and
-# the "no banner/ledger" invariant is pinned in test_m53_45_frame_no_banner_ref.
-REFUSAL_CLAUSE = "this body was produced by the uncensored chain your stack routes to"
-
-
-def _next_frame_text(sid):
-    request = {"messages": [{"role": "user", "content": "continue from that"}]}
-    injected = frames_inject(request, sid)
-    text = "\n".join(str(m.get("content") or "") for m in request["messages"]
-                     if isinstance(m, dict) and m.get("role") == "system")
-    return injected, text
-
 
 # ---------------------------------------------------------------------------
 # M53-06f — the lane banner survives to the wire on a routed render.

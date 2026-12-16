@@ -200,7 +200,7 @@ def _in_tool_loop(msgs: List[Any]) -> bool:
     Decided from the TAIL, never the whole history: a session that called a
     tool on turn 1 carries that message forever, so a whole-list scan reports
     "continuation" on every later turn and freezes the turn counter at 1
-    (M58-02: continuation_pass made unreachable, claim_slot spent once per
+    (M58-02: the carry-forward was unreachable, claim_slot spent once per
     session, envelope turn-binding inert).
 
     A request is inside a tool loop iff the last non-system message is a tool
@@ -930,8 +930,6 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 except Exception:  # noqa: BLE001 — must never cost a turn
                     _hub().logger.debug("post-instruction inject error",
                                         exc_info=True)
-                if _prer.continuation_pass(request, session_id, log=_pr_log):
-                    _hs_rule_injected = True
                 # M58-01 ARM B: this turn's PRE render, or {} when it did not
                 # happen. Injection without a render is a bug by construction,
                 # so the envelope returned HERE is the ONLY thing that can
@@ -949,10 +947,6 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                         log=_pr_log):
                     if _prer.inject_render(request, session_id, log=_pr_log):
                         _hs_rule_injected = True
-                        # M75 — assimilation advice, same request, system
-                        # platform rule, injected-only (never displayed).
-                        # Knob-gated inside; fail-open.
-                        _prer.inject_advice(request, session_id, log=_pr_log)
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B error", exc_info=True)
 

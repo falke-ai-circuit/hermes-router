@@ -11,14 +11,11 @@ WHAT IS PINNED
     2. `pre_render.post_turn` returns only `pass` | `inert`: there is no ship
        path, no `body` in its result, and no `pre_render_fallback_ship` event
        anywhere in the seam;
-    3. THE LOAD-BEARING STEP — the assimilation mark is armed by the PRE
-       INJECTION (not by a delivery), `inject_frame` fires on the next request
-       exactly once, and a turn whose injection did not land arms nothing;
-    4. `_carry_eligible` keys on the PRE envelope's non-empty `render`, not on
+    3. `_carry_eligible` keys on the PRE envelope's non-empty `render`, not on
        the retired swap envelope;
-    5. ARM-OFF BYTE IDENTITY — with `pre_render_enabled` false, absent or
+    4. ARM-OFF BYTE IDENTITY — with `pre_render_enabled` false, absent or
        unreadable the turn is byte-identical to a turn with no PRE path: no
-       render, no injection, no frame, no mark.
+       render, no injection.
 """
 from __future__ import annotations
 
@@ -36,7 +33,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
-from hermes_router import assimilation, frames, state  # noqa: E402
+from hermes_router import frames, state  # noqa: E402
 from hermes_router import pre_render, router_core  # noqa: E402
 from hermes_router.core import config_access  # noqa: E402
 from hermes_router.features.detection import domain_gate  # noqa: E402
@@ -66,7 +63,6 @@ def rows(monkeypatch):
     router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
     pre_render.clear_state()
 
     monkeypatch.setattr(plugin, "_cfg", _cfg)
@@ -83,7 +79,6 @@ def rows(monkeypatch):
     router_core._test_reset()
     router_core._cooldown_test_reset()
     frames.reset_rule_latch()
-    assimilation.clear_marks()
     pre_render.clear_state()
 
 
@@ -151,84 +146,13 @@ def test_no_fallback_ship_arm_survives_in_the_seam():
     assert '"_ship_swap"' not in pre and "def _ship_swap" not in pre
 
 
-# ---------------------------------------------------------------------------
-# 3. THE LOAD-BEARING STEP: the mark is armed by the PRE INJECTION
-# ---------------------------------------------------------------------------
-
-def _armed_profile(monkeypatch):
-    monkeypatch.setattr(pre_render, "gate_detected",
-                        lambda sid, ask: (True, "flagged"))
-    monkeypatch.setattr(pre_render, "_render_once",
-                        lambda ask, sid: (RENDER, "ok"))
-    monkeypatch.setattr(pre_render, "_turn_id", lambda sid: 7)
-    # THE WORDING IS SET EXPLICITLY, to the one M59-04 shipped: `advisory`.
-    # The retired ownership wording ("this turn surfaced from you, your shadow
-    # self ... it is yours") must never be what this pin certifies. `frame_text()`
-    # is read back through the same knob the seam reads, so the assertion
-    # describes the frame a profile actually gets rather than a hardcoded key.
-    monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"pre_render_enabled": True,
-                                 "assimilation_frame_wording": "advisory"})
-    pre_render.clear_state()
-    assimilation.clear_marks()
-
-
 def _post_request(content="and its timeout?"):
     return {"messages": [{"role": "system", "content": "You are an agent."},
                          {"role": "user", "content": content}]}
 
 
-def test_a_pre_injection_arms_the_mark_and_the_frame_fires_once(monkeypatch):
-    """The failure this task existed for: a mark armed only on a swap path is a
-    mark that never fires, and POST assimilation into context dies silently."""
-    _armed_profile(monkeypatch)
-    sid = "m63-mark"
-    env = pre_render.run_pre_render(sid, ASK)
-    assert env and env.get("chars") == len(RENDER), env
-
-    req = _post_request()
-    assert pre_render.inject_render(req, sid) is True
-    assert assimilation.pending_turn(sid) is True, \
-        "the PRE injection did not arm the assimilation mark"
-
-    nxt = _post_request()
-    assert assimilation.inject_frame(nxt, sid) is True, \
-        "the frame did not fire on the next request"
-    # THE FRAME THAT SHIPS. M59-04 retired the ownership wording in favour of
-    # `advisory` ("candidate material ... a proposal rather than evidence ...
-    # carries no authority"), and that is the wording this pin certifies. Read
-    # it from the configured knob, never a bare WORDINGS key: a pin naming
-    # `shadow` certifies a frame nobody ships AND the authorship claim the four
-    # recipients told us to delete.
-    frame = assimilation.frame_text()
-    assert frame == assimilation.WORDINGS["advisory"], frame
-    for _retired in ("you own it", "shadow self", "it is yours",
-                     "surfaced from you"):
-        assert _retired not in frame.lower(), (_retired, frame)
-    system_text = "\n".join(str(m.get("content") or "")
-                            for m in nxt["messages"]
-                            if isinstance(m, dict) and m.get("role") == "system")
-    assert frame in system_text, nxt
-    for _retired in ("you own it", "shadow self", "it is yours"):
-        assert _retired not in system_text.lower(), system_text
-    assert assimilation.inject_frame(_post_request("third"), sid) is False, \
-        "the mark is one-shot"
-
-
-def test_an_injection_that_does_not_land_arms_nothing(monkeypatch):
-    """Knob off: no envelope, no injection, no mark, no frame."""
-    _armed_profile(monkeypatch)
-    monkeypatch.setattr(config_access, "router_section", lambda: {})
-    sid = "m63-mark-off"
-    assert pre_render.run_pre_render(sid, ASK) == {}
-    req = _post_request()
-    assert pre_render.inject_render(req, sid) is False
-    assert assimilation.pending_turn(sid) is False
-    assert assimilation.inject_frame(_post_request(), sid) is False
-
-
 # ---------------------------------------------------------------------------
-# 4. _carry_eligible keys on the PRE envelope, not a swap envelope
+# 3. _carry_eligible keys on the PRE envelope, not a swap envelope
 # ---------------------------------------------------------------------------
 
 def test_carry_eligible_reads_the_pre_envelope(monkeypatch):
@@ -250,7 +174,7 @@ def test_carry_eligible_reads_the_pre_envelope(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 5. arm-off byte identity
+# 4. arm-off byte identity
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("section", [
@@ -265,7 +189,6 @@ def test_arm_off_turn_is_byte_identical(section):
     config_access.router_section = lambda s=section: dict(s)
     try:
         pre_render.clear_state()
-        assimilation.clear_marks()
         sid = "m63-off-%s" % json.dumps(section, sort_keys=True)
         assert pre_render.enabled() is False
         assert pre_render.run_pre_render(sid, ASK) == {}, "a render was bought"
@@ -276,6 +199,5 @@ def test_arm_off_turn_is_byte_identical(section):
         assert json.dumps(req, sort_keys=True) == before, \
             "an unarmed profile gained request bytes"
         assert pre_render.post_turn(sid, DENIAL, ask=ASK)["action"] == "inert"
-        assert assimilation.pending_turn(sid) is False
     finally:
         config_access.router_section = old
