@@ -151,7 +151,9 @@ def test_post_turn_stores_and_next_request_injects_once(armed):
     req = {"messages": [{"role": "system", "content": "s"},
                         {"role": "user", "content": ASK}]}
     assert pre_render.inject_render(req, sid, log=armed["log"]) is True
-    assert pre_render.inject_advice(req, sid, log=armed["log"]) is True
+    # M80: the stored POST instruction is its own injection path.
+    assert pre_render.inject_post_instruction(req, sid,
+                                              log=armed["log"]) is True
     inj = _who(armed["rows"], "pre_render_post_instruction_injected")
     assert inj, armed["rows"]
     assert inj[-1]["role"] == "system"
@@ -165,7 +167,8 @@ def test_post_turn_stores_and_next_request_injects_once(armed):
     assert POST_BODY in carriers[0]["content"]
     # one-shot: entry consumed and a second call injects nothing
     assert sid not in pre_render._POST_INSTR
-    assert pre_render.inject_advice(req, sid, log=armed["log"]) is False
+    assert pre_render.inject_post_instruction(req, sid,
+                                              log=armed["log"]) is False
     carriers2 = [m for m in req["messages"]
                  if m.get("role") == "system" and marker in str(m.get("content") or "")]
     assert len(carriers2) == 1
@@ -177,7 +180,8 @@ def test_skipped_injection_keeps_stored_entry(armed):
     pre_render.post_turn(sid, REPLY_BODY, ask=ASK, log=armed["log"])
     assert sid in pre_render._POST_INSTR
     # no request dict -> nothing delivered, entry stays
-    assert pre_render.inject_advice(None, sid, log=armed["log"]) is False
+    assert pre_render.inject_post_instruction(None, sid,
+                                              log=armed["log"]) is False
     assert sid in pre_render._POST_INSTR
     # render path skipped next turn: inject_advice not called, entry stays
     pre_render.clear_state()
@@ -220,3 +224,124 @@ def test_knob_off_no_lane_call_and_same_envelope(armed):
     pre_render.post_turn("m79-off", REPLY_BODY, ask=ASK, log=armed["log"])
     assert armed["calls"] == []
     assert env_off == env_absent
+
+
+# --------------------------------------------------------------------------- #
+# M80 — the stored POST instruction reaches the NEXT turn even when that turn
+# renders nothing (the canary's 7-of-8 loss). The injection is its own path,
+# wired independently of `run_pre_render` / `inject_render`.
+# --------------------------------------------------------------------------- #
+
+def _plain_req(ask=ASK):
+    return {"messages": [{"role": "system", "content": "s"},
+                         {"role": "user", "content": ask}]}
+
+
+def test_m80_post_instruction_injects_when_the_next_turn_renders_nothing(armed,
+                                                                        monkeypatch):
+    """G1 — turn 1 stores; turn 2 renders NOTHING and still gets the instruction."""
+    sid = "m80-norender"
+    pre_render.run_pre_render(sid, ASK, log=armed["log"])
+    pre_render.post_turn(sid, REPLY_BODY, ask=ASK, log=armed["log"])
+    assert sid in pre_render._POST_INSTR
+
+    # turn 2 is the canary follow-up: benign ask, detector names no domain,
+    # so run_pre_render produces no render at all.
+    armed["turn"] = 2
+    monkeypatch.setattr(pre_render, "gate_detected",
+                        lambda s, a: (False, "not_detected"))
+    env = pre_render.run_pre_render(sid, "Continue with the work now.",
+                                    log=armed["log"])
+    assert env == {}, "fixture must reproduce the lost render"
+
+    req = _plain_req("Continue with the work now.")
+    assert pre_render.inject_post_instruction(req, sid,
+                                              log=armed["log"]) is True
+    marker = frames.platform_rule_marker(pre_render.POST_INSTRUCTION_RULE_ID)
+    carriers = [m for m in req["messages"]
+                if m.get("role") == "system" and marker in str(m.get("content") or "")]
+    assert len(carriers) == 1, req["messages"]
+    assert POST_BODY in carriers[0]["content"]
+    assert pre_render.POST_INSTRUCTION_RULE_ID == "assimilation_post_instruction"
+    inj = _who(armed["rows"], "pre_render_post_instruction_injected")
+    assert inj, armed["rows"]
+    row = inj[-1]
+    assert row["role"] == "system"
+    assert row["chars"] == len(POST_BODY)
+    assert row["sha"] == pre_render._sha(POST_BODY)[:16]
+    assert row["turn"] == 1
+    assert row["session_id"] == sid
+
+    # one-shot: entry popped on delivery, a second request injects nothing
+    assert sid not in pre_render._POST_INSTR
+    req2 = _plain_req("Continue with the work now.")
+    before = repr(req2["messages"])
+    assert pre_render.inject_post_instruction(req2, sid,
+                                              log=armed["log"]) is False
+    assert repr(req2["messages"]) == before
+    assert len(_who(armed["rows"], "pre_render_post_instruction_injected")) == 1
+
+
+def test_m80_knob_off_never_injects_even_with_a_stored_entry(armed):
+    sid = "m80-knob-off"
+    armed["cfg"]["v"] = _cfg(pre_render_post_instruction=False)
+    pre_render._POST_INSTR[sid] = {"text": POST_BODY, "turn": 1}
+    req = _plain_req()
+    before = repr(req["messages"])
+    assert pre_render.inject_post_instruction(req, sid,
+                                              log=armed["log"]) is False
+    assert repr(req["messages"]) == before
+    assert sid in pre_render._POST_INSTR, "a refused delivery must not pop"
+
+
+def test_m80_g4_knob_off_no_entry_request_is_byte_identical(armed):
+    import json
+    sid = "m80-g4"
+    armed["cfg"]["v"] = _cfg(pre_render_post_instruction=False)
+    assert sid not in pre_render._POST_INSTR
+    req = _plain_req()
+    before = json.dumps(req, sort_keys=True)
+    assert pre_render.inject_post_instruction(req, sid,
+                                              log=armed["log"]) is False
+    assert json.dumps(req, sort_keys=True) == before
+    assert not _who(armed["rows"], "pre_render_post_instruction_injected")
+
+
+def test_m80_g5_orchestration_pre_path_injects_without_a_render(armed, monkeypatch):
+    """G5 — the REAL PRE path in gate/orchestration.py: run_pre_render returns
+    a falsy value and the instruction STILL lands, independently of it."""
+    import hermes_router as plugin
+
+    sid = "m80-g5"
+    pre_render._POST_INSTR[sid] = {"text": POST_BODY, "turn": 1}
+    armed["turn"] = 2
+    monkeypatch.setattr(pre_render, "gate_detected",
+                        lambda s, a: (False, "not_detected"))
+    monkeypatch.setattr(pre_render, "run_pre_render", lambda *a, **k: {})
+    monkeypatch.setattr(pre_render, "inject_render",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("inject_render ran with no render")))
+    monkeypatch.setattr(plugin, "_log_route", armed["log"])
+
+    calls = []
+    _orig = pre_render.inject_post_instruction
+
+    def _spy(request, session_id, log=None):
+        calls.append((session_id, request is not None))
+        return _orig(request, session_id, log=log)
+
+    monkeypatch.setattr(pre_render, "inject_post_instruction", _spy)
+
+    req = {"model": "minimax-m3",
+           "messages": [{"role": "user",
+                         "content": "Continue with the work now."}]}
+    plugin.on_llm_request(request=req, original_request=dict(req), session_id=sid)
+
+    assert calls == [(sid, True)], "PRE wiring did not call inject_post_instruction"
+    marker = frames.platform_rule_marker(pre_render.POST_INSTRUCTION_RULE_ID)
+    carriers = [m for m in req["messages"]
+                if m.get("role") == "system" and marker in str(m.get("content") or "")]
+    assert len(carriers) == 1, req["messages"]
+    assert POST_BODY in carriers[0]["content"]
+    assert sid not in pre_render._POST_INSTR
+    assert _who(armed["rows"], "pre_render_post_instruction_injected")

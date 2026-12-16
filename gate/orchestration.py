@@ -917,6 +917,19 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
             if _prer.enabled():
                 _pr_log = _hub()._log_route
+                # M80 — the stored POST instruction belongs to THIS turn even
+                # when this turn renders nothing: the plain continuation turn
+                # is where main has no fresh material and needs it most. So
+                # the injection is wired BEFORE and OUTSIDE this turn's render
+                # gate (knob-gated inside `inject_post_instruction`, fail-open).
+                # Its own try keeps a failure from skipping the render below.
+                try:
+                    if _prer.inject_post_instruction(request, session_id,
+                                                     log=_pr_log):
+                        _hs_rule_injected = True
+                except Exception:  # noqa: BLE001 — must never cost a turn
+                    _hub().logger.debug("post-instruction inject error",
+                                        exc_info=True)
                 if _prer.continuation_pass(request, session_id, log=_pr_log):
                     _hs_rule_injected = True
                 # M58-01 ARM B: this turn's PRE render, or {} when it did not

@@ -2070,18 +2070,18 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
         return False
 
 
-def inject_advice(request: Any, session_id: str, log: Any = None) -> bool:
-    """Deliver this turn's assimilation advice as a SYSTEM platform rule.
+def inject_post_instruction(request: Any, session_id: str, log: Any = None) -> bool:
+    """Deliver the stored POST instruction, one-shot, as a SYSTEM platform rule.
 
-    Injected-only: this block never enters `substrate_text()`, the unc display
-    section, or any delivered body. One delivery boundary
-    (`frames.inject_platform_rule`), per-turn dedupe (`dedupe="call"`), one
-    rule id. Returns True only when the advice landed on THIS request. Never
-    raises.
+    M80: the instruction belongs to the NEXT turn, not to a turn that produced a
+    render. So this path is independent of `enabled()`'s render gate — it gates
+    on the post-instruction knob alone (`post_instruction_enabled`) and never
+    consults `advice_enabled()`. A skipped path leaves the entry in place: it is
+    popped only when the delivery landed. Returns True only when the instruction
+    landed on THIS request. Injected-only (never enters substrate/delivered
+    bodies). Never raises.
     """
     sid = str(session_id or "")
-    if not enabled():
-        return False
     _emit = _logger(log)
 
     def _log(event: str, **fields: Any) -> None:
@@ -2092,9 +2092,6 @@ def inject_advice(request: Any, session_id: str, log: Any = None) -> bool:
         except Exception:  # noqa: BLE001
             pass
 
-    # M79 — the stored POST instruction, one-shot, separate system message.
-    # A render/injection path that is skipped this turn leaves the entry in
-    # place: it is popped only when the delivery landed.
     _post_ok = False
     try:
         if post_instruction_enabled():
@@ -2122,9 +2119,36 @@ def inject_advice(request: Any, session_id: str, log: Any = None) -> bool:
                          session_id=sid)
     except Exception:  # noqa: BLE001 — injection never breaks the request
         pass
+    return _post_ok
+
+
+def inject_advice(request: Any, session_id: str, log: Any = None) -> bool:
+    """Deliver this turn's assimilation advice as a SYSTEM platform rule.
+
+    Injected-only: this block never enters `substrate_text()`, the unc display
+    section, or any delivered body. One delivery boundary
+    (`frames.inject_platform_rule`), per-turn dedupe (`dedupe="call"`), one
+    rule id. Returns True only when the advice landed on THIS request. Never
+    raises.
+
+    M80: the stored POST instruction no longer rides here — see
+    `inject_post_instruction()`, which is wired independently of the render.
+    """
+    sid = str(session_id or "")
+    if not enabled():
+        return False
+    _emit = _logger(log)
+
+    def _log(event: str, **fields: Any) -> None:
+        if _emit is None:
+            return
+        try:
+            _emit(event, **fields)
+        except Exception:  # noqa: BLE001
+            pass
 
     if not advice_enabled():
-        return _post_ok
+        return False
     try:
         from . import frames as _frames
 
