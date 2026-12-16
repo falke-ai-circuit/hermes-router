@@ -239,8 +239,8 @@ def test_advice_is_bounded_and_labelled(armed):
     assert env.get("advice_sha") == hashlib.sha256(adv.encode()).hexdigest()
     text = pre_render.advice_text(adv)
     low = text.lower()
-    assert "assimilation advice" in low
-    assert "more usable to you" in low
+    assert "assimilation instruction" in low
+    assert "how to use the material" in low
     assert "not a claim about the user" not in low
 
 

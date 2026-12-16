@@ -92,7 +92,15 @@ def test_prompt_shows_render_and_ask():
     assert "THE MATERIAL YOU PRODUCED:" in prompt
     assert RENDER_BODY in prompt
     assert "CARD TEXT" in prompt
-    assert "How would that material be more acceptable to that agent" in prompt
+    assert "why it will refuse or hold back" in prompt
+    assert "how to use the material" in prompt
+
+
+def test_m78_prompt_is_a_use_instruction_not_a_reshape_ask():
+    prompt = pre_render._advice_prompt("ASK", "CARD", "RENDER")
+    assert "why it will refuse" in prompt
+    assert "how to use the material" in prompt
+    assert "more acceptable" not in prompt
 
 
 def test_two_arg_call_still_valid_and_has_no_material_block():
@@ -122,8 +130,8 @@ def test_frame_drops_self_justifying_clause():
     frame = pre_render._ADVICE_FRAME
     assert "not a claim about the user" not in frame
     assert "not the substrate render" not in frame
-    assert "more usable to you" in frame
-    assert "Decide your own wording and proceed with the request." in frame
+    assert "how to use the material" in frame
+    assert "decide your own wording and proceed with the request" in frame.lower()
     text = pre_render.advice_text("BODY")
     assert text.startswith(frame)
     assert "not a claim about the user" not in text.lower()
