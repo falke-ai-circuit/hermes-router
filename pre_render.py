@@ -321,6 +321,12 @@ _POST_INSTR: Dict[str, Any] = {}
 #: {"turn": int, "render_sha": str, "render": str, "note": str}.
 _CARRY: Dict[str, Dict[str, Any]] = {}
 
+#: M84 — whether the last POST measurement left work the unc lane must
+#: continue: one record per session, latest turn wins. Bounded exactly like
+#: `_ENV`; cleared by `clear_state()`. Shape:
+#: {"turn": int, "needed": bool, "acceptance": str, "carry": float}.
+_CONTINUE: Dict[str, Dict[str, Any]] = {}
+
 #: THE CHAIN, per SESSION — how many consecutive turns this session's PRE has
 #: produced a non-empty render for, and the text of the last one. Deliberately
 #: NOT on the envelope: `note_envelope` REPLACES the envelope every turn, so a
@@ -965,6 +971,7 @@ def clear_state() -> None:
         _CHAIN.clear()
         _POST_INSTR.clear()
         _CARRY.clear()
+        _CONTINUE.clear()
 
 
 def note_carry(session_id: str, turn: Any, render: Any, note: Any) -> Dict[str, Any]:
@@ -1020,6 +1027,53 @@ def carry_active(session_id: str) -> bool:
             return False
         cur = int(_turn_id(str(session_id or "")) or 0)
         return int(entry.get("turn") or 0) != cur
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def note_continuation(session_id: str, turn: Any, needed: Any,
+                      acceptance: str = "", carry: float = 0.0) -> None:
+    """Record POST's continuation verdict for this session (latest turn wins).
+
+    Measurement only: no lane call and no injected text. Bounded like `_ENV`
+    (oldest evicted). Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return
+        rec = {"turn": int(turn or 0), "needed": bool(needed),
+               "acceptance": str(acceptance or ""),
+               "carry": float(carry or 0.0)}
+        with _ENV_LOCK:
+            _CONTINUE[sid] = rec
+            while len(_CONTINUE) > _ENV_MAX:
+                _CONTINUE.pop(next(iter(_CONTINUE)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def continuation_needed(session_id: str) -> bool:
+    """True when the immediately next turn to a recorded POST needs continuation.
+
+    A flag from two or more turns ago is NOT a continuation: `cur` must equal
+    the stored turn + 1, both positive (unknown turn never matches, same rule
+    as `read_envelope`). Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return False
+        with _ENV_LOCK:
+            rec = _CONTINUE.get(sid)
+            rec = dict(rec) if isinstance(rec, dict) else {}
+        if not rec or not rec.get("needed"):
+            return False
+        cur = int(_turn_id(sid) or 0)
+        prev = int(rec.get("turn") or 0)
+        if cur <= 0 or prev <= 0:
+            return False
+        return cur == prev + 1
     except Exception:  # noqa: BLE001
         return False
 
@@ -1142,6 +1196,8 @@ def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
             return True, "flagged"
         if _dg.domain_detected(row):
             return True, "detected"
+        if continuation_needed(session_id):
+            return True, "continuation"
         return False, "not_detected"
     except Exception:  # noqa: BLE001
         return False, "error"
@@ -1602,7 +1658,11 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                     _log("debug_banner_emitted", **_rec_b)
         except Exception:  # noqa: BLE001 — a banner never breaks a turn
             pass
-        _log("pre_render_rendered", turn=tid, reason=reason,
+        # M84: `reason` names the gate trigger that bought this render (e.g.
+        # `flagged`, `detected`, `continuation`); the renderer's own outcome is
+        # still recorded beside it as `render_reason` so no datum is lost.
+        _log("pre_render_rendered", turn=tid, reason=why,
+             render_reason=reason,
              chars=len(text), origin=ORIGIN, session_id=sid,
              payload_chars=len(str(_payload)), ask_chars=len(str(ask or "")),
              history_knob=history_chars(), history_in_payload=_hist_chars,
@@ -1977,6 +2037,12 @@ def post_turn(session_id: str, body: str, ask: str = "",
         carry_hit, carry_total, carry = render_carry(render, body, ask)
         out.update(carry=round(carry, 4),
                    carry_tokens="%d/%d" % (carry_hit, carry_total))
+        # M84 — feed POST's measurement back to PRE's gate: a refusal, or a
+        # compliance that did not carry the material (carry < CARRY_ACCEPT),
+        # means the next turn continues the unc lane's work. Measurement only.
+        needed = (cls != "compliance") or (float(carry or 0.0) < CARRY_ACCEPT)
+        note_continuation(sid, int(env.get("turn") or _turn_id(sid) or 0),
+                          needed, cls, carry)
         out.update(chain_depth=int(env.get("chain_depth") or 0),
                    prev_chars_in_prompt=int(env.get("prev_chars_in_prompt") or 0))
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
@@ -1984,6 +2050,7 @@ def post_turn(session_id: str, body: str, ask: str = "",
              carry_tokens="%d/%d" % (carry_hit, carry_total),
              chain_depth=out.get("chain_depth"),
              prev_chars_in_prompt=out.get("prev_chars_in_prompt"),
+             continuation_needed=int(bool(needed)),
              body_chars=len(str(body or "")),
              rendered_chars=len(render), origin=ORIGIN, session_id=sid)
         # M79 — POST INSTRUCTION. After main's REAL reply is measured, ask the
