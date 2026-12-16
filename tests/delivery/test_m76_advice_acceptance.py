@@ -96,7 +96,7 @@ def test_prompt_shows_render_and_ask():
     assert "how to use the material" in prompt
 
 
-def test_m78_prompt_is_a_use_instruction_not_a_reshape_ask():
+def test_m78_prompt_is_a_use_instruction_not_an_acceptance_ask():
     prompt = pre_render._advice_prompt("ASK", "CARD", "RENDER")
     assert "why it will refuse" in prompt
     assert "how to use the material" in prompt
