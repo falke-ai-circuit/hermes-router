@@ -112,6 +112,9 @@ _V1_KEYS: Tuple[Key, ...] = (
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
     _k("render_history_chars", int, 4000),
+    # M82 — carry the previous delivered render + POST note into the next
+    # request as one bounded system block. 0 = OFF (today's bytes).
+    _k("render_carry_chars", int, 0),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),

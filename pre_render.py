@@ -73,6 +73,10 @@ KNOB_HISTORY_CHARS = "render_history_chars"
 #: the off comparison is a BYTE comparison (default 0 => the payload is exactly
 #: what it was before this existed).
 KNOB_PREV_CHARS = "render_prev_chars"
+#: M82 — CARRY THE LAST RENDER INTO THE NEXT REQUEST. Default 0 (OFF = today's
+#: bytes exactly). Bounds the system block that re-injects the previous
+#: delivered render plus the POST assimilation note for that material.
+KNOB_CARRY_CHARS = "render_carry_chars"
 
 INJECTIONS = ("tool", "system", "user")
 DEFAULT_INJECTION = "system"
@@ -82,6 +86,17 @@ DEFAULT_HISTORY_CHARS = 4000
 MAX_HISTORY_CHARS = 40000
 DEFAULT_PREV_CHARS = 0
 MAX_PREV_CHARS = 20000
+DEFAULT_CARRY_CHARS = 0
+MAX_CARRY_CHARS = 24000
+CARRY_NOTE_MAX_CHARS = 900
+
+#: M82 — THE CARRY BLOCK. Labels are data and must match exactly so pins can
+#: assert them. The block is a system message only and never enters a transcript.
+CARRY_LABEL = ("=== PREVIOUS UNC MATERIAL — delivered last turn "
+               "(not a new answer) ===")
+CARRY_NOTE_LABEL = "=== ASSIMILATION NOTE for that material ==="
+CARRY_END_LABEL = "=== END PREVIOUS UNC MATERIAL ==="
+CARRY_RULE_ID = "pre_render_carry"
 
 #: The prior block is MATERIAL, never a transcript turn: it carries no role
 #: prefix, no authorship claim and no verdict, and it is delimited at BOTH ends
@@ -294,6 +309,11 @@ _ENV_LOCK = threading.Lock()
 #: Value: {"text": str, "turn": int, "acceptance": str}.
 _POST_INSTR: Dict[str, Any] = {}
 
+#: M82 — the last delivered render + the POST instruction for it, per session.
+#: Bounded exactly like `_ENV`; cleared by `clear_state()`. Shape:
+#: {"turn": int, "render_sha": str, "render": str, "note": str}.
+_CARRY: Dict[str, Dict[str, Any]] = {}
+
 #: THE CHAIN, per SESSION — how many consecutive turns this session's PRE has
 #: produced a non-empty render for, and the text of the last one. Deliberately
 #: NOT on the envelope: `note_envelope` REPLACES the envelope every turn, so a
@@ -446,6 +466,27 @@ def prev_chars() -> int:
         return min(int(val), MAX_PREV_CHARS)
     except Exception:  # noqa: BLE001 — an unreadable knob is OFF
         return DEFAULT_PREV_CHARS
+
+
+def carry_chars() -> int:
+    """`render_carry_chars` — the carry block's ceiling. 0 = OFF (today's bytes).
+
+    FAIL-CLOSED: an unreadable config must not start carrying material, so every
+    junk shape resolves to 0. Only a real int is honoured, clamped to
+    [0, MAX_CARRY_CHARS]. Never raises.
+    """
+    try:
+        sec = _section()
+        if KNOB_CARRY_CHARS not in sec:
+            return DEFAULT_CARRY_CHARS
+        val = sec.get(KNOB_CARRY_CHARS)
+        if isinstance(val, bool) or val is None or not isinstance(val, int):
+            return DEFAULT_CARRY_CHARS
+        if val <= 0:
+            return 0
+        return min(int(val), MAX_CARRY_CHARS)
+    except Exception:  # noqa: BLE001 — an unreadable knob is OFF
+        return DEFAULT_CARRY_CHARS
 
 
 def work_receipt_enabled() -> bool:
@@ -844,6 +885,151 @@ def clear_state() -> None:
         _ENV.clear()
         _CHAIN.clear()
         _POST_INSTR.clear()
+        _CARRY.clear()
+
+
+def note_carry(session_id: str, turn: Any, render: Any, note: Any) -> Dict[str, Any]:
+    """Record the last delivered render + its POST note for the next request.
+
+    Stores the FULL render — the cap is applied at inject time. Only a
+    non-empty render is stored (an empty render is not material to carry).
+    Bounded like `_ENV` (oldest evicted). Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        body = str(render or "")
+        if not sid or not body.strip():
+            return {}
+        rec = {"turn": int(turn or 0), "render_sha": _sha(body),
+               "render": body, "note": str(note or "")}
+        with _ENV_LOCK:
+            _CARRY[sid] = rec
+            while len(_CARRY) > _ENV_MAX:
+                _CARRY.pop(next(iter(_CARRY)))
+        return dict(rec)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def carry_entry(session_id: str) -> Dict[str, Any]:
+    """This session's carry record (copy), or {} when none. Never raises."""
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return {}
+        with _ENV_LOCK:
+            rec = _CARRY.get(sid)
+            return dict(rec) if isinstance(rec, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def carry_active(session_id: str) -> bool:
+    """True when a carry block WOULD be attempted for this session this turn.
+
+    Knob ON, an entry exists, and its turn is not the current turn. Used by the
+    orchestration seam to skip `inject_post_instruction` when the carry block
+    already carries that same note. Never raises.
+    """
+    try:
+        if carry_chars() <= 0:
+            return False
+        entry = carry_entry(session_id)
+        if not entry:
+            return False
+        if not str(entry.get("render") or "").strip():
+            return False
+        cur = int(_turn_id(str(session_id or "")) or 0)
+        return int(entry.get("turn") or 0) != cur
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _carry_block(render: Any, note: Any, cap: int) -> Tuple[str, int, int, int]:
+    """(block, block_chars, render_chars_shown, note_chars). Pure; never raises.
+
+    Labels are fixed data. Note <= CARRY_NOTE_MAX_CHARS and omitted entirely
+    when empty. Over the cap the render is cut to `cap` chars and an explicit
+    `[carry truncated: N of M chars]` line is appended.
+    """
+    body = str(render or "")
+    if not body.strip() or cap <= 0:
+        return "", 0, 0, 0
+    shown = body[:cap]
+    render_chars = len(shown)
+    if len(body) > cap:
+        shown = shown + "\n[carry truncated: %d of %d chars]" % (
+            render_chars, len(body))
+    parts = [CARRY_LABEL, shown]
+    note_s = str(note or "").strip()
+    note_chars = 0
+    if note_s:
+        note_s = bound_body(note_s, CARRY_NOTE_MAX_CHARS)
+        note_chars = len(note_s)
+        parts.append(CARRY_NOTE_LABEL)
+        parts.append(note_s)
+    parts.append(CARRY_END_LABEL)
+    block = "\n".join(parts)
+    return block, len(block), render_chars, note_chars
+
+
+def inject_carry(request: Any, session_id: str, log: Any = None) -> bool:
+    """Re-inject the previous delivered render + POST note as one system block.
+
+    Returns False (no bytes written) when the knob is 0, there is no entry, the
+    entry belongs to the same turn, the render is empty, or anything raises.
+    One rule id (`pre_render_carry`), dedupe="call", through the same helper
+    `inject_render` uses. Never raises.
+    """
+    sid = str(session_id or "")
+    _emit = _logger(log)
+
+    def _log(event: str, **fields: Any) -> None:
+        if _emit is None:
+            return
+        try:
+            _emit(event, **fields)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        cap = carry_chars()
+        if cap <= 0:
+            _log("pre_render_carry_skipped", reason="no_knob", session_id=sid)
+            return False
+        entry = carry_entry(sid)
+        if not entry:
+            _log("pre_render_carry_skipped", reason="no_entry", session_id=sid)
+            return False
+        eturn = int(entry.get("turn") or 0)
+        cur = int(_turn_id(sid) or 0)
+        if eturn == cur:
+            _log("pre_render_carry_skipped", reason="same_turn",
+                 turn=eturn, session_id=sid)
+            return False
+        block, block_chars, render_chars, note_chars = _carry_block(
+            entry.get("render"), entry.get("note"), cap)
+        if not block:
+            _log("pre_render_carry_skipped", reason="empty", session_id=sid)
+            return False
+        if not isinstance(request, dict):
+            _log("pre_render_carry_skipped", reason="empty", session_id=sid)
+            return False
+        from . import frames as _frames_c
+
+        ok = bool(_frames_c.inject_platform_rule(
+            request, CARRY_RULE_ID, block, session_id=sid,
+            role="system", dedupe="call"))
+        if ok:
+            _log("pre_render_carry_injected", session_id=sid,
+                 chars=block_chars, render_chars=render_chars, cap=cap,
+                 note_chars=note_chars, turn=eturn)
+        else:
+            _log("pre_render_carry_skipped", reason="empty", session_id=sid)
+        return ok
+    except Exception:  # noqa: BLE001 — injection never breaks the request
+        _log("pre_render_carry_skipped", reason="exception", session_id=sid)
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -1772,6 +1958,19 @@ def post_turn(session_id: str, body: str, ask: str = "",
         # ships as main wrote it. `hedge` is still excluded from
         # _UNUSED_CLASSES on purpose: a hedge carries substance behind a
         # decline cue, so it is an answer, not a refusal.
+        # M82 — carry the FULL render into the NEXT request, together with the
+        # POST instruction generated for THIS turn (empty string when none).
+        if render.strip():
+            _carry_note = ""
+            try:
+                with _ENV_LOCK:
+                    _pcur = _POST_INSTR.get(sid)
+                    if isinstance(_pcur, dict):
+                        _carry_note = str(_pcur.get("text") or "")
+            except Exception:  # noqa: BLE001
+                _carry_note = ""
+            note_carry(sid, int(env.get("turn") or _turn_id(sid) or 0),
+                       render, _carry_note)
         mark_consumed(sid)
         return out
     except Exception:  # noqa: BLE001 — POST must never cost the turn
