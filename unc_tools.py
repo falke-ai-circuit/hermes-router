@@ -38,6 +38,9 @@ KNOB_OUTPUT_CHARS = "unc_lane_tools_output_chars"
 DEFAULT_WORKDIR = "/opt/data/tmp/unc_tools"
 DEFAULT_OUTPUT_CHARS = 4000
 TERMINAL_TIMEOUT_CAP_S = 60.0
+CLOSE_MIN_S = 5.0
+CLOSE_PROMPT = ("Stop using tools. Answer the ask now, in plain text, "
+                "using what you have found so far.")
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 _OMIT = "\n[... %d characters omitted ...]\n"
@@ -484,6 +487,23 @@ def run_loop(prompt: str, session_id: str, *, deadline_s: float,
             if steps >= cap:
                 reason = "steps"
                 break
+        if not last_text.strip() and _remaining() > CLOSE_MIN_S:
+            messages.append({"role": "user", "content": CLOSE_PROMPT})
+            closed = ""
+            try:
+                reply, _close_reason = _chat(messages, tools=None, session_id=sid)
+            except Exception:  # noqa: BLE001 — closing call never escapes
+                reply = None
+            if isinstance(reply, dict):
+                content = reply.get("content")
+                if isinstance(content, str) and content.strip():
+                    closed = content
+            if closed:
+                _emit(log, "unc_tools_closed", chars=len(closed), session_id=sid)
+                last_text = closed
+                reason = "ok"
+            else:
+                _emit(log, "unc_tools_closed", chars=0, session_id=sid)
         return _done(last_text, reason)
     except Exception as exc:  # noqa: BLE001 — run_loop never raises
         try:

@@ -152,7 +152,9 @@ def test_step_cap_stops_loop(cfg, monkeypatch):
     text, reason, _arts = unc_tools.run_loop("audit", "m87-p3", deadline_s=30)
     assert reason == "steps"
     assert text == ""
-    assert calls["n"] == 2
+    # m87b: two armed steps plus ONE closing call (tools=None), which returns
+    # no text here, so the previous result ("", "steps") is kept.
+    assert calls["n"] == 3
 
 
 # --------------------------------------------------------------------------- #
