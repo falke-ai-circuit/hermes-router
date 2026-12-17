@@ -1260,11 +1260,35 @@ def render_input(ask: str, messages: Any = None) -> str:
     return render_input_parts(ask, messages)[0]
 
 
+#: M87 — margin kept back from the render ceiling so the tool loop returns on
+#: its own deadline before `render_with_ceiling` abandons the worker thread.
+UNC_TOOLS_MARGIN_S = 1.0
+
+
 def _render_once(ask: str, session_id: str) -> Tuple[str, str]:
-    """One bounded `router.call`. Returns (text, reason). Never raises."""
+    """One bounded render. Returns (text, reason). Never raises.
+
+    M87: when `unc_lane_tools` > 0 the unc lane gets a bounded tool loop
+    (`unc_tools.run_loop`) inside the same render ceiling. Non-empty text
+    wins as today; an empty result falls back to the existing plain
+    `router.call` path, and with the knob off nothing on this path changes
+    by a byte.
+    """
     try:
         from . import router
 
+        try:
+            from . import unc_tools
+
+            if unc_tools.enabled() > 0:
+                deadline = max(0.0, float(ceiling_s()) - UNC_TOOLS_MARGIN_S)
+                text, _why, _arts = unc_tools.run_loop(
+                    str(ask or ""), str(session_id or ""),
+                    deadline_s=deadline)
+                if str(text or "").strip():
+                    return str(text), "ok"
+        except Exception:  # noqa: BLE001 — a broken loop falls back to arm A
+            pass
         text = router.call(str(ask or ""), session_id=str(session_id or ""))
         if not str(text or "").strip():
             return "", "empty"

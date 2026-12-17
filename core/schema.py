@@ -101,6 +101,11 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("routing_daily_cap_usd", float, 0.0, nullable=True),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
+    # M87 — unc lane bounded tool loop. `unc_lane_tools` is the max loop STEPS;
+    # 0 = OFF and byte-identical to the plain router.call render path.
+    _k("unc_lane_tools", int, 0),
+    _k("unc_lane_tools_workdir", str, "/opt/data/tmp/unc_tools"),
+    _k("unc_lane_tools_output_chars", int, 4000),
     # M58 arm B (owner directive 2026-12-11): PRE render + POST assimilation.
     # DARK BY DEFAULT — `false` is byte-identical to HEAD feb76dd, and every
     # invalid or unreadable value resolves to that same default.

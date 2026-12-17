@@ -270,23 +270,12 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
         temperature if temperature is not None else entry.get("temperature", DEFAULT_TEMPERATURE),
         DEFAULT_TEMPERATURE,
     )
-    try:
-        timeout = _as_int(entry.get("timeout", DEFAULT_TIMEOUT), DEFAULT_TIMEOUT)
-    except Exception:  # noqa: BLE001
-        timeout = DEFAULT_TIMEOUT
-
-    api_key = _read_key(key_file, str(entry.get("key_env") or ""))
-    if not api_key:
-        reason = "key_unconfigured" if not (key_file or entry.get("key_env")) else "key_unreadable"
-        logger.error("route_failed reason=%s model=%s", reason, model)
-        return "", reason
-
     messages = [{"role": "user", "content": prompt}]
     if system_prompt and system_prompt.strip():
         # Persona card precedes the ask (2026-09-02): renderer speaks in the
         # loading agent's voice, holds its authorial lines, continues its scene.
         messages = [{"role": "system", "content": system_prompt}] + messages
-    payload = {
+    payload: Dict[str, Any] = {
         "model": model,
         "messages": messages,
         "max_tokens": effective_max_tokens,
@@ -297,6 +286,47 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
     extra_body = entry.get("extra_body")
     if isinstance(extra_body, dict):
         payload.update(extra_body)
+
+    data, fail_reason = _entry_http(
+        entry, payload, url=url, model=model, session_id=session_id,
+        stats=stats, retry_5xx=retry_5xx, key_file=key_file,
+    )
+    if fail_reason:
+        return "", fail_reason
+    content = _extract_content(data)
+    if content:
+        return content, ""
+    logger.error("route_failed reason=empty_response body_chars=%d model=%s",
+                 len(json.dumps(data)), model)
+    return "", "empty_response"
+
+
+def _entry_http(entry: Dict[str, Any], payload: Dict[str, Any], *, url: str,
+                model: str, session_id: str = "",
+                stats: Optional[Dict[str, Any]] = None,
+                retry_5xx: bool = True, key_file: str = "",
+                ) -> Tuple[Dict[str, Any], str]:
+    """POST `payload` to one chain entry. Returns (data, fail_reason).
+
+    The shared per-entry wire routine: key read, curl-config POST, timeout /
+    connect / exit / JSON / status handling, 5xx retry-once, usage ledger, and
+    every `route_failed` log line. `data` is the parsed provider body on
+    success and fail_reason is "" — the caller extracts content or the message
+    dict. Failures return ({}, <reason>) and never raise.
+
+    Factored out of `_model_attempt` for M87 `chat()` so the tool-loop call
+    carries exactly the same discipline as the render call; `call()`'s wire
+    bytes are unchanged.
+    """
+    api_key = _read_key(key_file, str(entry.get("key_env") or ""))
+    if not api_key:
+        reason = "key_unconfigured" if not (key_file or entry.get("key_env")) else "key_unreadable"
+        logger.error("route_failed reason=%s model=%s", reason, model)
+        return {}, reason
+    try:
+        timeout = _as_int(entry.get("timeout", DEFAULT_TIMEOUT), DEFAULT_TIMEOUT)
+    except Exception:  # noqa: BLE001
+        timeout = DEFAULT_TIMEOUT
     payload_json = json.dumps(payload)
 
     attempt = 0
@@ -314,48 +344,40 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
             exit_code = completed.returncode
         except subprocess.TimeoutExpired:
             logger.error("route_failed reason=curl_timeout status_code=0 url=%s model=%s", url, model)
-            return "", "curl_timeout"
+            return {}, "curl_timeout"
         except OSError as exc:
             logger.error("route_failed reason=connect_error status_code=0 detail=%s model=%s", exc, model)
-            return "", "connect_error"
+            return {}, "connect_error"
         finally:
             _cleanup(tmp_dir)
 
         if exit_code != 0:
             reason = "connect_error" if exit_code in (7, 35, 56, 28) else "curl_error"
             logger.error("route_failed reason=%s curl_exit=%d detail=%s model=%s", reason, exit_code, curl_err[:300], model)
-            return "", reason
+            return {}, reason
 
         try:
             data = json.loads(body)
         except json.JSONDecodeError:
             logger.error("route_failed reason=invalid_json body_bytes=%d model=%s", len(body), model)
-            return "", "invalid_json"
+            return {}, "invalid_json"
 
         if not isinstance(data, dict):
             logger.error("route_failed reason=invalid_json body_chars=%d model=%s", len(body), model)
-            return "", "invalid_json"
+            return {}, "invalid_json"
 
         status = _status_from_response(data, body)
 
         if status is None:
             if "error" in data:
                 logger.error("route_failed reason=api_error detail=%s model=%s", str(data.get("error"))[:300], model)
-                return "", "api_error"
+                return {}, "api_error"
             _record_usage("render", entry, data, session_id, "route_fired")
-            content = _extract_content(data)
-            if content:
-                return content, ""
-            logger.error("route_failed reason=empty_response body_chars=%d model=%s", len(body), model)
-            return "", "empty_response"
+            return data, ""
 
         if status == 200:
             _record_usage("render", entry, data, session_id, "route_fired")
-            content = _extract_content(data)
-            if content:
-                return content, ""
-            logger.error("route_failed reason=empty_response status_code=200 model=%s", model)
-            return "", "empty_response"
+            return data, ""
 
         if status in RETRYABLE_5XX:
             if attempt < 1 and retry_5xx:
@@ -366,14 +388,14 @@ def _model_attempt(entry: Dict[str, Any], prompt: str, *, max_tokens: Optional[i
                 time.sleep(RETRY_BACKOFF_SECONDS)
                 continue
             logger.error("route_failed reason=upstream_%d status_code=%d retries=1 model=%s", status, status, model)
-            return "", f"upstream_{status}"
+            return {}, f"upstream_{status}"
 
         if status in STATUS_REASONS:
             logger.error("route_failed reason=%s status_code=%d model=%s", STATUS_REASONS[status], status, model)
-            return "", STATUS_REASONS[status]
+            return {}, STATUS_REASONS[status]
 
         logger.error("route_failed reason=http_%d status_code=%d model=%s", status, status, model)
-        return "", f"http_{status}"
+        return {}, f"http_{status}"
 
 
 #: G (M53-03): the last chain report, so exhaustion by REFUSAL is
@@ -541,6 +563,114 @@ def call(prompt: str, *, max_tokens: Optional[int] = None, temperature: Optional
     logger.error("route_failed reason=chain_exhausted models=%d last_fail=%s rejected=%d",
                  len(chain), last_reason, len(_report["rejected"]))
     return ""
+
+
+def chat(messages: List[Dict[str, Any]], *, tools: Optional[List[Dict[str, Any]]] = None,
+         session_id: str = "", max_tokens: Optional[int] = None,
+         ) -> Tuple[Dict[str, Any], str]:
+    """Send a chat `messages` list through the uncensored chain (M87).
+
+    Same chain walk, fallback, retry and fail-reason discipline as `call()`;
+    the first entry that succeeds wins. Returns (assistant_message_dict, reason)
+    where assistant_message is the raw `choices[0].message` (keys `content`,
+    `tool_calls`), or ({}, reason) on failure. `tools` is attached to the
+    payload ONLY when non-empty, together with `tool_choice: "auto"` — a
+    text-only call sends exactly today's payload shape. Never raises.
+    """
+    try:
+        if not isinstance(messages, list) or not messages:
+            logger.info("route_failed reason=empty_messages")
+            return {}, "empty_messages"
+        chain = _chain_entries()
+        if not chain:
+            _why = "endpoint_config_missing"
+            logger.error("route_failed reason=%s hint=set hermes_router.chain (or "
+                         "hermes_router.endpoint) in the profile config", _why)
+            _LAST_CHAIN_REPORT.update({"entry": "", "index": -1, "rejected": [],
+                                       "refusal_exhausted": False, "retries_5xx": 0,
+                                       "config_missing": _why})
+            return {}, _why
+        _stats: Dict[str, Any] = {}
+        _report: Dict[str, Any] = {"entry": "", "index": -1, "rejected": [],
+                                   "refusal_exhausted": False, "retries_5xx": 0}
+        last_reason = "no_models"
+        use_tools = bool(tools)
+        for idx, entry in enumerate(chain):
+            name = str(entry.get("name") or entry.get("model") or f"model_{idx}")
+            entry.setdefault("_chain_index", idx)
+            url = str(entry.get("url") or "").strip()
+            model = str(entry.get("model") or "").strip()
+            fail_reason = ""
+            if not url:
+                logger.error("route_failed reason=endpoint_config_missing chain_index=%s", idx)
+                fail_reason = "endpoint_config_missing"
+            elif not model:
+                logger.error("route_failed reason=model_config_missing chain_index=%s", idx)
+                fail_reason = "model_config_missing"
+            else:
+                key_file = str(entry.get("key_file") or DEFAULT_KEY_FILE)
+                effective_max_tokens = _as_int(
+                    max_tokens if max_tokens is not None else entry.get("max_tokens", DEFAULT_MAX_TOKENS),
+                    DEFAULT_MAX_TOKENS, floor=MIN_MAX_TOKENS,
+                )
+                effective_temperature = _as_float(
+                    entry.get("temperature", DEFAULT_TEMPERATURE),
+                    DEFAULT_TEMPERATURE,
+                )
+                payload: Dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "max_tokens": effective_max_tokens,
+                    "temperature": effective_temperature,
+                }
+                extra_body = entry.get("extra_body")
+                if isinstance(extra_body, dict):
+                    payload.update(extra_body)
+                if use_tools:
+                    payload["tools"] = tools
+                    payload["tool_choice"] = "auto"
+                data, fail_reason = _entry_http(
+                    entry, payload, url=url, model=model,
+                    session_id=session_id, stats=_stats, retry_5xx=True,
+                    key_file=key_file,
+                )
+                if not fail_reason:
+                    msg = _extract_message(data)
+                    if msg and (str(msg.get("content") or "").strip()
+                                or msg.get("tool_calls")):
+                        _report.update(entry=name, index=idx)
+                        if idx > 0:
+                            logger.warning("route_fallback used_model=%s chain_index=%d after_fail=%s",
+                                           name, idx, last_reason)
+                        _LAST_CHAIN_REPORT.update(_report)
+                        return msg, "ok"
+                    fail_reason = "empty_response"
+            last_reason = fail_reason
+            if idx < len(chain) - 1:
+                logger.warning("route_fallback from=%s reason=%s next=%s",
+                               name, fail_reason,
+                               str(chain[idx + 1].get("name")
+                                   or chain[idx + 1].get("model") or f"model_{idx+1}"))
+        _report["retries_5xx"] = int(_stats.get("retries_5xx") or 0)
+        _LAST_CHAIN_REPORT.update(_report)
+        logger.error("route_failed reason=chain_exhausted models=%d last_fail=%s rejected=0",
+                     len(chain), last_reason)
+        return {}, last_reason
+    except Exception as exc:  # noqa: BLE001 — a chat call must never raise here
+        logger.error("route_failed reason=exception detail=%s", str(exc)[:200])
+        return {}, "exception:" + type(exc).__name__
+
+
+def _extract_message(data: Dict[str, Any]) -> Dict[str, Any]:
+    """The raw `choices[0].message` dict, or {} when absent/unusable."""
+    try:
+        choices = data.get("choices") or []
+        if not choices:
+            return {}
+        message = (choices[0] or {}).get("message") or {}
+        return dict(message) if isinstance(message, dict) else {}
+    except (AttributeError, IndexError, TypeError):
+        return {}
 
 
 def _extract_content(data: Dict[str, Any]) -> str:
