@@ -39,6 +39,9 @@ DEFAULT_WORKDIR = "/opt/data/tmp/unc_tools"
 DEFAULT_OUTPUT_CHARS = 4000
 TERMINAL_TIMEOUT_CAP_S = 60.0
 CLOSE_MIN_S = 5.0
+# A stub shorter than this at the cap still gets the closing call: the loop's
+# last_text there is progress narration between tool calls, not an answer.
+SHORT_TEXT_MIN = 600
 CLOSE_PROMPT = ("Stop using tools. Answer the ask now, in plain text, "
                 "using what you have found so far.")
 
@@ -487,7 +490,7 @@ def run_loop(prompt: str, session_id: str, *, deadline_s: float,
             if steps >= cap:
                 reason = "steps"
                 break
-        if not last_text.strip() and _remaining() > CLOSE_MIN_S:
+        if len(last_text.strip()) < SHORT_TEXT_MIN and _remaining() > CLOSE_MIN_S:
             messages.append({"role": "user", "content": CLOSE_PROMPT})
             closed = ""
             try:

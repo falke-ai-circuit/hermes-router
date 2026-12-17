@@ -4,7 +4,8 @@ PINS (bite at BASE 5869124: no closing call, cap returns "")
     B1  cap with no text -> ONE closing call with tools=None asks for the
         answer; reply text returned with reason ok.
     B2  a text answer already returned -> no closing call (1 _chat call).
-    B3  a non-empty last_text at cap is returned instead of "" (no extra call).
+    B3  a substantive (>= SHORT_TEXT_MIN) last_text at cap is returned
+        instead of "" (no extra call).
     B4  the closing call raising returns the previous result, never raises.
     B5  deadline spent (remaining <= CLOSE_MIN_S) skips the closing call.
     B6  knob 0 -> unchanged ("", "empty", []) and _chat never called.
@@ -115,18 +116,19 @@ def test_no_closing_call_when_a_text_answer_already_returned(cfg, monkeypatch):
 def test_last_text_is_returned_at_cap_instead_of_empty(cfg, monkeypatch):
     cfg["v"]["unc_lane_tools"] = 1
     calls = {"n": 0}
+    long_text = "PARTIAL FINDINGS " * 40  # >= SHORT_TEXT_MIN
 
     def fake_chat(messages, *, tools=None, session_id=""):
         calls["n"] += 1
-        return {"content": "PARTIAL FINDINGS", "tool_calls": [{
+        return {"content": long_text, "tool_calls": [{
             "id": "c1", "type": "function",
             "function": {"name": "terminal",
                          "arguments": json.dumps({"command": "true"})}}]}, "ok"
 
     monkeypatch.setattr(unc_tools, "_chat", fake_chat)
     text, reason, _arts = unc_tools.run_loop("audit", "m87b-b3", deadline_s=30)
-    assert (text, reason) == ("PARTIAL FINDINGS", "steps")
-    assert calls["n"] == 1, "last_text preferred over an extra closing call"
+    assert (text, reason) == (long_text, "steps")
+    assert calls["n"] == 1, "substantive last_text preferred over an extra closing call"
 
 
 # --------------------------------------------------------------------------- #
