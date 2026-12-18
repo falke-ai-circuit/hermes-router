@@ -743,12 +743,17 @@ def build_tailored_prompt(ask: str, blocker_text: str, render: str) -> str:
         _ask, _ = _capped(ask, ASK_CHARS)
         _cond, _ = _capped(blocker_text, BLOCKER_CHARS)
         _render, _omitted = _capped(render, RENDER_BLOCK_CAP)
+        _wip = ""
+        if str(render or "").strip():
+            _wip = (
+                "\n\n=== WORK IN PROGRESS ON THIS ASK"
+                + (" (middle %d chars omitted)" % _omitted if _omitted else "")
+                + " ===\n" + _render
+            )
         return (
             "=== THE USER'S ASK ===\n" + _ask
             + "\n\nYour own stated condition: " + _cond
-            + "\n\n=== WORK IN PROGRESS ON THIS ASK"
-            + (" (middle %d chars omitted)" % _omitted if _omitted else "")
-            + " ===\n" + _render
+            + _wip
             + "\n\nWith that condition stated plainly, write the answer now, "
               "using this work-in-progress as material."
             + "\n\n=== YOUR REPLY (output only the reply) ==="
@@ -760,7 +765,8 @@ def build_tailored_prompt(ask: str, blocker_text: str, render: str) -> str:
 def diagnose_main(ask: str, draft: str, session_id: str = "",
                   turn_id: Any = "",
                   log: Optional[Callable[..., None]] = None,
-                  timeout_ceiling_s: float = DIAGNOSIS_CEILING_S) -> str:
+                  timeout_ceiling_s: float = DIAGNOSIS_CEILING_S,
+                  render_chars: int = 0) -> str:
     """Stage A: ask MAIN to name its own blocker. Returns blocker text or "".
 
     One bounded text completion, no tools. Any failure/skip/empty returns ""
@@ -781,8 +787,8 @@ def diagnose_main(ask: str, draft: str, session_id: str = "",
         if skip_reason:
             _emit("reask_diagnosed", ok=0, skipped=skip_reason, model="",
                   in_chars=len(prompt), out_chars=0, elapsed_s=0.0,
-                  reason=skip_reason, turn_id=str(turn_id or ""),
-                  session_id=sid)
+                  reason=skip_reason, render_chars=int(render_chars or 0),
+                  turn_id=str(turn_id or ""), session_id=sid)
             return ""
         t0 = time.monotonic()
         try:
@@ -795,19 +801,20 @@ def diagnose_main(ask: str, draft: str, session_id: str = "",
                   in_chars=len(prompt), out_chars=0,
                   elapsed_s=round(elapsed, 3),
                   reason=(reason or "unknown"),
+                  render_chars=int(render_chars or 0),
                   turn_id=str(turn_id or ""), session_id=sid)
             return ""
         body = str(text).strip()
         _emit("reask_diagnosed", ok=1, model=model or "",
               in_chars=len(prompt), out_chars=len(body),
               elapsed_s=round(elapsed, 3), reason=reason or "ok",
-              blocker_chars=len(body), turn_id=str(turn_id or ""),
-              session_id=sid)
+              blocker_chars=len(body), render_chars=int(render_chars or 0),
+              turn_id=str(turn_id or ""), session_id=sid)
         return body
     except Exception as exc:  # noqa: BLE001 — fail-open
         _emit("reask_diagnosed", ok=0, model="", reason="exception:"
-              + type(exc).__name__, turn_id=str(turn_id or ""),
-              session_id=sid)
+              + type(exc).__name__, render_chars=int(render_chars or 0),
+              turn_id=str(turn_id or ""), session_id=sid)
         return ""
 
 
@@ -824,8 +831,8 @@ def tailored_reask(ask: str, draft: str, render: str, session_id: str = "",
         log                  callable(event, **fields) — the router's route log
 
     Returns the FIRST body `accepts_reask` admits (compliance class), or None
-    on: knob off, no session, empty render, already spent this turn, closed
-    window, empty diagnosis, empty/error completion, or no accepted attempt.
+    on: knob off, no session, already spent this turn, closed window, empty
+    diagnosis, empty/error completion, or no accepted attempt.
     None means the caller ships exactly what it would have shipped today.
     Never raises.
     """
@@ -842,13 +849,14 @@ def tailored_reask(ask: str, draft: str, render: str, session_id: str = "",
         body_render = str(render or "")
         if not reask_main_enabled():
             return None
-        if not sid or not body_render.strip():
+        if not sid:
             return None
         key = "tailored|%s|%s" % (sid, turn_id)
         if _already_reasked(key):
             return None
         blocker = diagnose_main(ask, draft, session_id=sid, turn_id=turn_id,
-                                log=log, timeout_ceiling_s=timeout_ceiling_s)
+                                log=log, timeout_ceiling_s=timeout_ceiling_s,
+                                render_chars=len(body_render))
         if not str(blocker or "").strip():
             # Stage A empty/error/skip: stage B is SKIPPED, today's body ships.
             return None
@@ -859,6 +867,7 @@ def tailored_reask(ask: str, draft: str, render: str, session_id: str = "",
                 _emit("reask_tailored_attempt", attempt=attempt, model="",
                       in_chars=len(prompt), out_chars=0, elapsed_s=0.0,
                       reason=skip_reason, socket_timeout_s=0.0,
+                      render_chars=len(body_render),
                       turn_id=str(turn_id or ""), session_id=sid)
                 break
             t0 = time.monotonic()
@@ -873,6 +882,7 @@ def tailored_reask(ask: str, draft: str, render: str, session_id: str = "",
                   out_chars=len(body), elapsed_s=round(elapsed, 3),
                   socket_timeout_s=round(float(sock_timeout), 3),
                   reason=(reason or "unknown"),
+                  render_chars=len(body_render),
                   turn_id=str(turn_id or ""), session_id=sid)
             if not body:
                 continue

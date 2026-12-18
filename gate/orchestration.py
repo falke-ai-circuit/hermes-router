@@ -2010,8 +2010,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _pt_env = _prer_post.read_envelope(session_id)
                         _pt_render = str((_pt_env or {}).get("render") or "")
                         _pt_acc = str((_pt_out or {}).get("acceptance") or "")
-                        if (_pt_acc in ("refusal", "hedge")
-                                and _pt_render.strip()):
+                        if not _pt_acc:
+                            # M89: no PRE envelope -> post_turn returns inert
+                            # with no acceptance key; classify the body itself
+                            # so a no-render refusal still gets the re-ask.
+                            try:
+                                _pt_acc = str(
+                                    _reask_post.acceptance_class(
+                                        str(response_text or "")) or "")
+                            except Exception:  # noqa: BLE001
+                                _pt_acc = ""
+                        if _pt_acc in ("refusal", "hedge"):
                             _pt_tid = 0
                             try:
                                 _pt_tid = int(
