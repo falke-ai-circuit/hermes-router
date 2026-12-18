@@ -1,3 +1,40 @@
+## 6.20.0 — 2026-12-18 (M57–M88: render assimilation → tailored re-ask, unc tool loop)
+
+Seventy-eight commits since 6.19.4 (c5a01b3). Headline behaviour, newest first:
+
+- **M88 (98913dd)** — POST denial diagnosis + tailored re-ask: when the turn has a
+  render envelope and the body is a refusal/hedge, ask main to state its own blocker,
+  then re-ask with that blocker named and the render as work-in-progress. Accepted
+  bodies ship as `reask_delivered`; every failure falls back byte-identically.
+  Knob `reask_main` (default OFF).
+- **M87 / M87b / M87c (5869124, 05e8cef, 360c43f)** — the unc lane gets a bounded
+  tool loop in the PRE render (knob off by default), closes with an answer at the
+  cap, and a short `last_text` at the cap no longer blocks the closing call.
+- **M86 (c79fe3d)** — PRE waits (bounded) for a pending gate verdict instead of
+  skipping the turn.
+- **M85 (ffab9b5)** — delete the two POST-origin levers (carry block, post
+  instruction) that measured zero events on the M84 shape.
+- **M84 / M84b (ffa7cb1, 51e2795)** — PRE continuation detection: a benign follow-up
+  after a refused/hedged render stays in the unc lane; a pending gate row no longer
+  shadows it.
+- **M83 (b289ca8)** — banner cells tell the truth (token order, cost precision, shim
+  identity, one grammar, lane material display).
+- **M81 (85b055a)** — delete dead advice / resupply / banner / assimilation-frame
+  levers.
+- **M74–M70 (34ad3f0, 40d7309, 1c384ce, c65d326, 507ce4a)** — slimmer render-section
+  banners, render shown beside main's body, chained render sees the render before it,
+  work receipt rides the delivery.
+- **M63–M58 (e80cc9b, fe61c31, 530838f, 1c7978e)** — delete the swap machinery (the
+  render is material, never the body); advisory frame; PRE render + POST assimilation
+  dark behind `pre_render_enabled`.
+- **M57 (7ae9bf1, e98672f, f662d25 …)** — the render was being amputated
+  (`RENDER_BLOCK_CAP` 5000 → 32000), acceptance became a category
+  (`acceptance_class`), work outranks a render, own-artifact carve-out loses to the
+  act judgement.
+
+Suite state at HEAD (98913dd), `tests/delivery`: 11 failed / 551 passed / 1 skipped —
+the same 11 failures as base 360c43f (NEW 0, CLEARED 0). The 11 are pre-existing.
+
 ## Unreleased — M50-24 (declared claim survives the staging handoff)
 
 Measured (11 profiles, uncensored-router.log aggregate): `request_routing_executed
