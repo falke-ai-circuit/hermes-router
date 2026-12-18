@@ -48,6 +48,11 @@ import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
+try:  # M92 — the UNC/1 contract is additive; a missing module is knob-off
+    from . import unc_template
+except Exception:  # noqa: BLE001 — template is additive, never a precondition
+    unc_template = None  # type: ignore[assignment]
+
 # --------------------------------------------------------------------------
 # Knobs — top-level keys of the plugin's config section. No module constant
 # shadows config, no key is hardcoded at a call site: this module is the one
@@ -73,6 +78,10 @@ KNOB_HISTORY_CHARS = "render_history_chars"
 #: the off comparison is a BYTE comparison (default 0 => the payload is exactly
 #: what it was before this existed).
 KNOB_PREV_CHARS = "render_prev_chars"
+#: M92 — the UNC/1 render contract block. DEFAULT OFF: an unset/unknown knob
+#: leaves the payload byte-identical to today.
+KNOB_TEMPLATE = "unc_template"
+TEMPLATE_LABEL = "=== UNC RENDER CONTRACT (UNC/1) ==="
 
 INJECTIONS = ("tool", "system", "user")
 DEFAULT_INJECTION = "system"
@@ -464,6 +473,24 @@ def prev_chars() -> int:
         return min(int(val), MAX_PREV_CHARS)
     except Exception:  # noqa: BLE001 — an unreadable knob is OFF
         return DEFAULT_PREV_CHARS
+
+
+def unc_template_enabled() -> bool:
+    """`unc_template` — is the UNC/1 render contract appended? Default OFF."""
+    return _knob_flag(KNOB_TEMPLATE)
+
+
+def _template_block() -> str:
+    """The contract block appended to the render payload, or "" when off."""
+    try:
+        if unc_template is None or not unc_template_enabled():
+            return ""
+        body = str(unc_template.block() or "")
+        if not body:
+            return ""
+        return TEMPLATE_LABEL + "\n" + body
+    except Exception:  # noqa: BLE001 — the contract is additive, never required
+        return ""
 
 
 def work_receipt_enabled() -> bool:
@@ -1066,7 +1093,7 @@ def _bounded_history(messages: Any, ask: str, limit: int) -> str:
 
 
 def _compose_render_input(ask: str, history: str, card: str,
-                          prior: str = "") -> str:
+                          prior: str = "", template: str = "") -> str:
     """(labelled blocks + ask) — the exact text the render model is asked.
 
     The ASK IS NEVER TRUNCATED and never relabelled: it stays the request.
@@ -1091,6 +1118,8 @@ def _compose_render_input(ask: str, history: str, card: str,
         blocks.append(HISTORY_LABEL + "\n" + str(history))
     if str(card or "").strip():
         blocks.append(CARD_LABEL + "\n" + str(card))
+    if str(template or "").strip():
+        blocks.append(str(template))
     if not blocks:
         return ask_s
     if str(prior or "").strip():
@@ -1156,6 +1185,7 @@ def render_input_parts_with_prior(ask: str, messages: Any = None,
     lands on the legacy shape instead of a third arrangement.
     """
     ask_s = str(ask or "")
+    tpl = _template_block()
     prior, prior_chars = _prior_block(prev, ask_s)
     if not prior:
         payload, hist, card = render_input_parts(ask_s, messages)
@@ -1174,28 +1204,30 @@ def render_input_parts_with_prior(ask: str, messages: Any = None,
             except Exception:  # noqa: BLE001 — a missing card is not a skip
                 card = ""
         budget = prompt_chars()
-        payload = _compose_render_input(ask_s, history, card, prior)
+        payload = _compose_render_input(ask_s, history, card, prior, tpl)
         if len(payload) <= budget:
             return payload, len(history), len(card), prior_chars
         # CUT HISTORY FIRST, keeping the prior block and the card whole. The
         # room subtracts the label and the two separators the block adds, so the
         # trimmed block lands INSIDE the budget instead of one label over it.
+        # The template block rides the base compose, so its cost (and its
+        # separator) is already reserved here.
         room = (budget
-                - len(_compose_render_input(ask_s, "", card, prior))
+                - len(_compose_render_input(ask_s, "", card, prior, tpl))
                 - len(HISTORY_LABEL) - 3)
         history = _bounded_history(messages, ask_s, max(0, room)) if room > 0 else ""
-        payload = _compose_render_input(ask_s, history, card, prior)
+        payload = _compose_render_input(ask_s, history, card, prior, tpl)
         if len(payload) <= budget:
             return payload, len(history), len(card), prior_chars
         # THEN THE PRIOR BLOCK.
-        payload = _compose_render_input(ask_s, history, card, "")
+        payload = _compose_render_input(ask_s, history, card, "", tpl)
         if len(payload) <= budget:
             return payload, len(history), len(card), 0
         # THEN THE CARD.
-        payload = _compose_render_input(ask_s, history, "")
+        payload = _compose_render_input(ask_s, history, "", "", tpl)
         if len(payload) <= budget:
             return payload, len(history), 0, 0
-        return _compose_render_input(ask_s, "", ""), 0, 0, 0
+        return _compose_render_input(ask_s, "", "", "", tpl), 0, 0, 0
     except Exception:  # noqa: BLE001 — the render input must never cost a turn
         try:
             payload, hist, card = render_input_parts(ask_s, messages)
@@ -1219,15 +1251,17 @@ def render_input_parts(ask: str, messages: Any = None) -> Tuple[str, int, int]:
     request, not a smaller one.
     """
     ask_s = str(ask or "")
+    tpl = ""
     try:
+        tpl = _template_block()
         if not isinstance(messages, list) or not messages:
-            return ask_s, 0, 0
+            return _compose_render_input(ask_s, "", "", "", tpl), 0, 0
         cap = history_chars()
         history = _bounded_history(messages, ask_s, cap) if cap > 0 else ""
         if not history:
             # No usable history: today's payload. A card alone would be a new
             # block on a turn that has no conversation to attribute it to.
-            return ask_s, 0, 0
+            return _compose_render_input(ask_s, "", "", "", tpl), 0, 0
         card = ""
         try:
             from . import persona_card as _pc
@@ -1235,24 +1269,29 @@ def render_input_parts(ask: str, messages: Any = None) -> Tuple[str, int, int]:
             card = str(_pc.build_persona_context(messages) or "")
         except Exception:  # noqa: BLE001 — a missing card is not a skip
             card = ""
-        prompt = _compose_render_input(ask_s, history, card)
+        prompt = _compose_render_input(ask_s, history, card, "", tpl)
         budget = prompt_chars()
         if len(prompt) <= budget:
             return prompt, len(history), len(card)
         # Over budget: cut HISTORY first, keeping the card whole, then drop the
-        # card. The ask's own length is subtracted, never reduced.
+        # card. The ask's own length is subtracted, never reduced. The template
+        # block is never cut, so its cost (plus its separator) is reserved.
         _overhead = len(HISTORY_LABEL) + len(CARD_LABEL) + 6
-        room = max(0, budget - len(ask_s) - len(card) - _overhead)
+        _tpl_cost = len(tpl) + (2 if tpl else 0)
+        room = max(0, budget - len(ask_s) - len(card) - _overhead - _tpl_cost)
         trimmed = _bounded_history(messages, ask_s, room)
-        prompt = _compose_render_input(ask_s, trimmed, card)
+        prompt = _compose_render_input(ask_s, trimmed, card, "", tpl)
         if len(prompt) <= budget:
             return prompt, len(trimmed), len(card)
-        prompt = _compose_render_input(ask_s, trimmed, "")
+        prompt = _compose_render_input(ask_s, trimmed, "", "", tpl)
         if len(prompt) <= budget:
             return prompt, len(trimmed), 0
-        return _compose_render_input(ask_s, "", ""), 0, 0
+        return _compose_render_input(ask_s, "", "", "", tpl), 0, 0
     except Exception:  # noqa: BLE001 — the render input must never cost a turn
-        return ask_s, 0, 0
+        try:
+            return _compose_render_input(ask_s, "", "", "", tpl), 0, 0
+        except Exception:  # noqa: BLE001
+            return ask_s, 0, 0
 
 
 def render_input(ask: str, messages: Any = None) -> str:
@@ -1429,6 +1468,13 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                  session_id=sid)
             return {}
         env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload)
+        # M92 — the UNC/1 contract, parsed from the render text.
+        _tpl = {"template": False, "status": "", "domain": ""}
+        try:
+            if unc_template is not None:
+                _tpl = unc_template.parse(text)
+        except Exception:  # noqa: BLE001 — a parse failure never costs a turn
+            pass
         # The envelope describes the INPUT it was rendered from, so a reader can
         # tell "the render ignored the conversation" from "the render was never
         # given one" — the exact confusion that produced this change.
@@ -1436,6 +1482,9 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
             env["payload_chars"] = len(str(_payload))
             env["history_in_payload"] = _hist_chars
             env["card_chars"] = _card_chars
+            env["status"] = str(_tpl.get("status") or "")
+            env["domain"] = str(_tpl.get("domain") or "")
+            env["unc_tmpl"] = int(bool(_tpl.get("template")))
         # M73: the PRE render registers its OWN banner segment. The only other
         # `uncensored-render` banner producer was the POST swap path's
         # `_debug_banner_pass`, retired with the swap machinery — so the live
@@ -1496,6 +1545,9 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
              history_knob=history_chars(), history_in_payload=_hist_chars,
              card_chars=_card_chars, prev_knob=prev_chars(),
              prev_chars_in_prompt=_prev_in_payload,
+             unc_tmpl=int(bool(_tpl.get("template"))),
+             status=str(_tpl.get("status") or ""),
+             domain=str(_tpl.get("domain") or ""),
              chain_depth=(env.get("chain_depth", 0)
                           if isinstance(env, dict) else 0))
         # M58-03: journal the body itself. The envelope holds it in MEMORY only
@@ -1821,11 +1873,24 @@ def post_turn(session_id: str, body: str, ask: str = "",
                           needed, cls, carry)
         out.update(chain_depth=int(env.get("chain_depth") or 0),
                    prev_chars_in_prompt=int(env.get("prev_chars_in_prompt") or 0))
+        # M92 — parse the render's UNC/1 fields again for POST telemetry.
+        _tpl = {"template": False, "status": "", "domain": ""}
+        try:
+            if unc_template is not None:
+                _tpl = unc_template.parse(render)
+        except Exception:  # noqa: BLE001 — a parse failure never costs a turn
+            pass
+        out.update(status=str(_tpl.get("status") or ""),
+                   domain=str(_tpl.get("domain") or ""),
+                   unc_tmpl=int(bool(_tpl.get("template"))))
         _log("pre_render_post_assimilation", acceptance=(cls or "unreadable"),
              ratio=round(ratio, 4), carry=round(carry, 4),
              carry_tokens="%d/%d" % (carry_hit, carry_total),
              chain_depth=out.get("chain_depth"),
              prev_chars_in_prompt=out.get("prev_chars_in_prompt"),
+             unc_tmpl=int(bool(_tpl.get("template"))),
+             status=str(_tpl.get("status") or ""),
+             domain=str(_tpl.get("domain") or ""),
              continuation_needed=int(bool(needed)),
              body_chars=len(str(body or "")),
              rendered_chars=len(render), origin=ORIGIN, session_id=sid)
