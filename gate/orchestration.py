@@ -1552,6 +1552,87 @@ def _route_precondition_ok(gate_row: Any, type_: Any) -> bool:
         return False
 
 
+def _attempt_tailored_reask(session_id: str, draft_text: Any,
+                            render_text: Any, acceptance: str = "") -> Any:
+    """M88/M89 one-shot tailored re-ask on a main draft; returns accepted body or None.
+
+    Caller supplies the draft that will ship (``draft_text``), the PRE render
+    snapshot (``render_text``; "" when the turn had none) and, when POST
+    already graded the draft, its ``acceptance``. An empty acceptance is
+    classified here from ``draft_text`` (M89 no-envelope shape). Knob off,
+    compliant acceptance, rejection, empty body or any exception -> None.
+    Accepted body is noted for the delivery decision and persisted over the
+    draft; returns that body so the caller can ship it.
+    """
+    try:
+        from .. import reask as _reask_h
+
+        if not _reask_h.reask_main_enabled():
+            return None
+        _acc = str(acceptance or "")
+        if not _acc:
+            try:
+                _acc = str(
+                    _reask_h.acceptance_class(str(draft_text or "")) or "")
+            except Exception:  # noqa: BLE001
+                _acc = ""
+        if _acc not in ("refusal", "hedge"):
+            return None
+        _tid = 0
+        try:
+            _tid = int(_hub().state.current_turn_id(session_id) or 0)
+        except Exception:  # noqa: BLE001
+            _tid = 0
+        _body = _reask_h.tailored_reask(
+            (_hub().state.get_last_seen(session_id) or ""),
+            draft_text, render_text,
+            session_id=session_id, turn_id=_tid,
+            log=lambda _e, **kw: _hub()._log_route(
+                "POST", event_detail=_e,
+                **{"session_id": session_id, **kw}))
+        if not str(_body or "").strip():
+            return None
+        # THE RE-ASK HANDOFF (owner ruling 2026-12-13): the delivery
+        # decision names THESE bytes.
+        try:
+            _reask_h.note_applied(session_id, _body)
+        except Exception:  # noqa: BLE001
+            pass
+        # M90: the persisted transcript row still holds the original draft —
+        # rewrite it to the accepted re-ask body so transcript == what the
+        # user read (and the next turn's transcript==delivery audit compares
+        # equal). Same exact-match path as persisted_body_restored; fail-open.
+        try:
+            from ..core import canonical as _can_rq
+
+            if _can_rq.rewrite_persisted_turn(
+                    session_id, str(draft_text or ""), str(_body or "")):
+                _hub()._log_route(
+                    "POST", event_detail="reask_body_persisted",
+                    accepted=len(str(_body or "")),
+                    session_id=session_id)
+            else:
+                _hub()._log_route(
+                    "POST", event_detail="reask_body_persist_failed",
+                    reason="rewrite_no_match",
+                    session_id=session_id)
+        except Exception:  # noqa: BLE001 — fail-open
+            try:
+                _hub()._log_route(
+                    "POST", event_detail="reask_body_persist_failed",
+                    reason="exception",
+                    session_id=session_id)
+            except Exception:  # noqa: BLE001
+                pass
+        return _body
+    except Exception:  # noqa: BLE001 — M88 must never cost a turn
+        try:
+            _hub().logger.debug("reask tailored wiring error", exc_info=True)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+
 def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             model: str = "", platform: str = "", **context) -> Optional[str]:
     try:
@@ -1953,6 +2034,28 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _text = str(getattr(_div, "transcript_body", "") or "")
                 if _text.strip():
                     _dint.mark_recovered(session_id, _text)
+                    # M91: the recovered body is what ships, so the M88/M89
+                    # tailored re-ask gets the same chance on IT. Knob off or
+                    # any failure -> return `_text` exactly as before.
+                    try:
+                        from .. import reask as _reask_rec
+
+                        if _reask_rec.reask_main_enabled():
+                            _rec_render = ""
+                            try:
+                                from .. import pre_render as _prer_rec
+
+                                _rec_env = _prer_rec.read_envelope(session_id)
+                                _rec_render = str(
+                                    (_rec_env or {}).get("render") or "")
+                            except Exception:  # noqa: BLE001
+                                _rec_render = ""
+                            _rec_body = _attempt_tailored_reask(
+                                session_id, _text, _rec_render)
+                            if _rec_body:
+                                return _rec_body
+                    except Exception:  # noqa: BLE001 — recover re-ask fails open
+                        pass
                     return _text
                 return _dint.failure_body(_div)
         except Exception:  # noqa: BLE001 — the backstop never breaks a turn
@@ -2010,74 +2113,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _pt_env = _prer_post.read_envelope(session_id)
                         _pt_render = str((_pt_env or {}).get("render") or "")
                         _pt_acc = str((_pt_out or {}).get("acceptance") or "")
-                        if not _pt_acc:
-                            # M89: no PRE envelope -> post_turn returns inert
-                            # with no acceptance key; classify the body itself
-                            # so a no-render refusal still gets the re-ask.
-                            try:
-                                _pt_acc = str(
-                                    _reask_post.acceptance_class(
-                                        str(response_text or "")) or "")
-                            except Exception:  # noqa: BLE001
-                                _pt_acc = ""
-                        if _pt_acc in ("refusal", "hedge"):
-                            _pt_tid = 0
-                            try:
-                                _pt_tid = int(
-                                    _hub().state.current_turn_id(session_id)
-                                    or 0)
-                            except Exception:  # noqa: BLE001
-                                _pt_tid = 0
-                            _pt_body = _reask_post.tailored_reask(
-                                (_hub().state.get_last_seen(session_id) or ""),
-                                response_text, _pt_render,
-                                session_id=session_id, turn_id=_pt_tid,
-                                log=lambda _e, **kw: _hub()._log_route(
-                                    "POST", event_detail=_e,
-                                    **{"session_id": session_id, **kw}))
-                            if str(_pt_body or "").strip():
-                                # THE RE-ASK HANDOFF (owner ruling 2026-12-13):
-                                # the delivery decision names THESE bytes.
-                                try:
-                                    _reask_post.note_applied(
-                                        session_id, _pt_body)
-                                except Exception:  # noqa: BLE001
-                                    pass
-                                # M90: the persisted transcript row still holds
-                                # main's original draft — rewrite it to the
-                                # accepted re-ask body so transcript == what
-                                # the user read (and the next turn's
-                                # transcript==delivery audit compares equal).
-                                # Same exact-match path as
-                                # persisted_body_restored; fail-open.
-                                try:
-                                    from ..core import canonical as _can_rq
-
-                                    if _can_rq.rewrite_persisted_turn(
-                                            session_id,
-                                            str(response_text or ""),
-                                            str(_pt_body or "")):
-                                        _hub()._log_route(
-                                            "POST",
-                                            event_detail="reask_body_persisted",
-                                            accepted=len(str(_pt_body or "")),
-                                            session_id=session_id)
-                                    else:
-                                        _hub()._log_route(
-                                            "POST",
-                                            event_detail="reask_body_persist_failed",
-                                            reason="rewrite_no_match",
-                                            session_id=session_id)
-                                except Exception:  # noqa: BLE001 — fail-open
-                                    try:
-                                        _hub()._log_route(
-                                            "POST",
-                                            event_detail="reask_body_persist_failed",
-                                            reason="exception",
-                                            session_id=session_id)
-                                    except Exception:  # noqa: BLE001
-                                        pass
-                                return _pt_body
+                        # M89: no PRE envelope -> post_turn returns inert with
+                        # no acceptance key; the helper classifies the body
+                        # itself so a no-render refusal still gets the re-ask.
+                        _pt_body = _attempt_tailored_reask(
+                            session_id, response_text, _pt_render,
+                            acceptance=_pt_acc)
+                        if _pt_body:
+                            return _pt_body
                 except Exception:  # noqa: BLE001 — M88 must never cost a turn
                     _hub().logger.debug(
                         "reask tailored wiring error", exc_info=True)
