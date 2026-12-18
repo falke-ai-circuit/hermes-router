@@ -1985,10 +1985,59 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
             if _prer_post.enabled():
                 # pass | inert — both mean "main's body ships, unchanged".
-                _prer_post.post_turn(
+                _pt_out = _prer_post.post_turn(
                     session_id, response_text,
                     ask=(_hub().state.get_last_seen(session_id) or ""),
                     log=_hub()._log_route)
+                # ----------------------------------------------------------
+                # M88 — POST DENIAL DIAGNOSIS + TAILORED RE-ASK ENVELOPE.
+                #
+                # Only on a flagged/unc turn whose PRE render exists (the
+                # envelope IS that proof — no benign turn carries one), only
+                # when main's body POST classified as refusal/hedge, and only
+                # when the `reask_main` knob is explicitly armed (default OFF,
+                # so an unarmed turn is byte-identical to today). Two stages:
+                # main names its own blocker (<=60s), then main writes the
+                # final body with that condition stated and the render as
+                # work-in-progress; at most 2 attempts. An accepted body
+                # replaces the returned body; anything else returns exactly
+                # `_decl_passthrough()`. Fail-open on every error.
+                # ----------------------------------------------------------
+                try:
+                    from .. import reask as _reask_post
+
+                    if _reask_post.reask_main_enabled():
+                        _pt_env = _prer_post.read_envelope(session_id)
+                        _pt_render = str((_pt_env or {}).get("render") or "")
+                        _pt_acc = str((_pt_out or {}).get("acceptance") or "")
+                        if (_pt_acc in ("refusal", "hedge")
+                                and _pt_render.strip()):
+                            _pt_tid = 0
+                            try:
+                                _pt_tid = int(
+                                    _hub().state.current_turn_id(session_id)
+                                    or 0)
+                            except Exception:  # noqa: BLE001
+                                _pt_tid = 0
+                            _pt_body = _reask_post.tailored_reask(
+                                (_hub().state.get_last_seen(session_id) or ""),
+                                response_text, _pt_render,
+                                session_id=session_id, turn_id=_pt_tid,
+                                log=lambda _e, **kw: _hub()._log_route(
+                                    "POST", event_detail=_e,
+                                    **{"session_id": session_id, **kw}))
+                            if str(_pt_body or "").strip():
+                                # THE RE-ASK HANDOFF (owner ruling 2026-12-13):
+                                # the delivery decision names THESE bytes.
+                                try:
+                                    _reask_post.note_applied(
+                                        session_id, _pt_body)
+                                except Exception:  # noqa: BLE001
+                                    pass
+                                return _pt_body
+                except Exception:  # noqa: BLE001 — M88 must never cost a turn
+                    _hub().logger.debug(
+                        "reask tailored wiring error", exc_info=True)
                 # THE INVARIANT: an armed turn spent its render at PRE.
                 # Descending into the route machinery would buy a second one
                 # AND would replace a body the owner ruled is never replaced.
