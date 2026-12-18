@@ -568,17 +568,23 @@ def frontier_consult_display() -> str:
 # --------------------------------------------------------------------------
 # Lane material store (Part F): exact text a lane injected into main's request
 # --------------------------------------------------------------------------
+#: Closed trigger vocabulary for a lane-material record. Every material row
+#: carries one of these (or "" when the call site has no trigger to name).
+TRIGGERS = ("flagged", "continuation", "declared", "risk", "complexity",
+            "orientation", "midturn")
 _MAT_MAX = 512
 _MAT_LOCK = threading.Lock()
 _LANE_MATERIAL: Dict[Any, Dict[str, Any]] = {}
 
 
-def note_lane_material(session_id: str, lane: str, text: Any) -> None:
-    """Record the exact advisory/consult text a lane injected this turn.
+def note_lane_material(session_id: str, lane: str, text: Any, *,
+                       trigger: str = "", kind: str = "") -> None:
+    """Record the exact material a lane injected this turn.
 
     Bounded like `_ENV`; never raises. Written at the inject point so the
     delivery edge reads the same bytes main was handed — never a re-ask, never
-    a log read.
+    a log read. `trigger` is a member of TRIGGERS (or ""); `kind` names the
+    material class ("render", ...).
     """
     try:
         sid = str(session_id or "")
@@ -587,7 +593,9 @@ def note_lane_material(session_id: str, lane: str, text: Any) -> None:
         if not sid or not ln or not body.strip():
             return
         rec = {"turn": _turn_id(sid), "text": body, "chars": len(body),
-               "sha": _sha(body), "ts": time.time()}
+               "sha": _sha(body), "ts": time.time(),
+               "lane": ln, "trigger": str(trigger or ""),
+               "kind": str(kind or "")}
         with _MAT_LOCK:
             _LANE_MATERIAL[(sid, ln)] = rec
             while len(_LANE_MATERIAL) > _MAT_MAX:
@@ -815,7 +823,8 @@ def note_chain_break(session_id: str) -> int:
 
 def note_envelope(session_id: str, render: str, *, shape: str = "",
                   fallback_reason: str = "",
-                  prev_chars_in_prompt: int = 0) -> Dict[str, Any]:
+                  prev_chars_in_prompt: int = 0,
+                  trigger: str = "") -> Dict[str, Any]:
     """Record the render this turn's PRE produced. Never raises.
 
     Only a NON-EMPTY render is recorded: an empty render has no bytes to
@@ -844,6 +853,11 @@ def note_envelope(session_id: str, render: str, *, shape: str = "",
             _ENV[sid] = rec
             while len(_ENV) > _ENV_MAX:
                 _ENV.pop(next(iter(_ENV)))
+        # Part A (M93): the render is lane material too — record it in the ONE
+        # unified store at the envelope point so the delivery edge reads all
+        # three lanes through the same accessor.
+        note_lane_material(sid, "uncensored", body,
+                           trigger=str(trigger or ""), kind="render")
         return dict(rec)
     except Exception:  # noqa: BLE001
         return {}
@@ -904,11 +918,13 @@ def mark_consumed(session_id: str, sha: str = "") -> None:
 
 
 def clear_state() -> None:
-    """Test hook — forget every in-memory envelope and chain."""
+    """Test hook — forget every in-memory envelope, chain and lane material."""
     with _ENV_LOCK:
         _ENV.clear()
         _CHAIN.clear()
         _CONTINUE.clear()
+    with _MAT_LOCK:
+        _LANE_MATERIAL.clear()
 
 
 def note_continuation(session_id: str, turn: Any, needed: Any,
@@ -1467,7 +1483,9 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
             _log("pre_render_abandoned", reason=reason, turn=tid,
                  session_id=sid)
             return {}
-        env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload)
+        _trig = why if why in ("flagged", "continuation") else "flagged"
+        env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload,
+                            trigger=_trig)
         # M92 — the UNC/1 contract, parsed from the render text.
         _tpl = {"template": False, "status": "", "domain": ""}
         try:

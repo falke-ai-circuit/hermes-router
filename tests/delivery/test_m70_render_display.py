@@ -18,9 +18,9 @@ WHAT THESE PINS HOLD
     T4  NO TRUNCATION: a 23,175-char render ships whole; shown_chars ==
         render_chars on the row
     T5  both banners are countable and the closing banner ENDS the bytes
-    T6  body already is the render -> skipped, reason=body_is_render
+    T6  body already is the render -> skipped, reason=body_is_material
     T7  empty body -> skipped, reason=body_empty
-    T8  no render this turn -> skipped, reason=no_render, nothing appended
+    T8  no render this turn -> skipped, reason=no_material, nothing appended
     T9  an exception in the section builder -> body unchanged, reason=exception
     T10 the persisted assistant row stores main's body only (section absent)
     T11 delivered_source=main+render when appended; pointer keeps the source
@@ -120,12 +120,12 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(pre_render, "_section", lambda: {})
     monkeypatch.setattr(pre_render, "_turn_id", lambda _sid: 4)
     try:
-        pre_render._ENV.clear()
+        pre_render.clear_state()
     except Exception:  # noqa: BLE001
         pass
     yield
     try:
-        pre_render._ENV.clear()
+        pre_render.clear_state()
     except Exception:  # noqa: BLE001
         pass
 
@@ -182,7 +182,7 @@ def seam(monkeypatch, tmp_path, rows):
                             lambda: str(tmp_path / "decisions.jsonl"))
         state_mod.clear()
         reg.reset_decided_for_tests()
-        pre_render._ENV.clear()
+        pre_render.clear_state()
         render = kw.get("render", RENDER)
         if render:
             pre_render.note_envelope(SESSION, render)
@@ -217,7 +217,7 @@ def test_t1_off_unset_and_junk_ship_todays_bytes(monkeypatch, seam, rows):
         got = _render_rows(rows)
         assert len(got) == 1, (mode, got)
         assert got[0]["event_detail"] == "render_display_skipped"
-        assert got[0]["reason"] in ("knob_off", "no_render")
+        assert got[0]["reason"] in ("knob_off", "no_material")
 
 
 def test_t1b_junk_values_never_arm_the_display(monkeypatch):
@@ -358,7 +358,7 @@ def test_t6_body_is_already_the_render_is_skipped(knob, rows):
     got = _render_rows(rows)
     assert len(got) == 1
     assert got[0]["event_detail"] == "render_display_skipped"
-    assert got[0]["reason"] == "body_is_render"
+    assert got[0]["reason"] == "body_is_material"
 
 
 def test_t6b_a_lane_body_carrying_the_render_plus_a_banner_is_skipped(knob, rows):
@@ -368,7 +368,7 @@ def test_t6b_a_lane_body_carrying_the_render_plus_a_banner_is_skipped(knob, rows
     picked = reg._render_display_for(body, _decision(body), SESSION)
 
     assert picked["section"] == ""
-    assert _render_rows(rows)[-1]["reason"] == "body_is_render"
+    assert _render_rows(rows)[-1]["reason"] == "body_is_material"
 
 
 # --------------------------------------------------------------------------- T7
@@ -390,7 +390,7 @@ def test_t8_no_render_this_turn_is_skipped_and_appends_nothing(seam, rows):
     got = _render_rows(rows)
     assert len(got) == 1
     assert got[0]["event_detail"] == "render_display_skipped"
-    assert got[0]["reason"] == "no_render"
+    assert got[0]["reason"] == "no_material"
 
 
 def test_t8b_an_earlier_turns_render_is_not_this_turn(seam, rows):

@@ -236,31 +236,42 @@ def strip_banner(text: Any) -> str:
 
 
 def strip_render_section(text: Any) -> Any:
-    """Remove the M70 parallel render-display appendix from a delivered body.
+    """Remove appended lane-material display sections from a delivered body.
 
-    The appendix is always last (``\\n\\n`` + RENDER_OPEN_BANNER + render +
-    RENDER_CLOSE_BANNER), but the delivered body is compared against a
-    transcript row that M70 deliberately keeps free of it. Cut from the first
-    occurrence of the banner's own opening line to the END of the text: the
-    strip stays correct when the closing banner is missing or mangled. Wording
-    is read from ``gate.registration`` (one source); never raises — when the
-    appendix is absent or the helper is unreadable the input is returned
-    unchanged.
+    The appendix is always last (separator + open banner + material + close
+    banner) for ALL THREE lanes (uncensored render, decision, frontier). The
+    delivered body is compared against a transcript row that deliberately keeps
+    the appendix free of it. Cut from the EARLIEST occurrence among the three
+    opening banner lines to the END of the text: the strip stays correct when
+    the closing banner is missing or mangled, and when several sections were
+    appended. Wording is read from ``gate.registration`` (one source, including
+    LANE_DISPLAY_SPECS open texts); never raises — when the appendix is absent
+    or the helper is unreadable the input is returned unchanged.
     """
     try:
         if not isinstance(text, str) or not text:
             return text
-        from ..gate.registration import (RENDER_OPEN_BANNER,
+        from ..gate.registration import (LANE_DISPLAY_SPECS,
+                                         RENDER_OPEN_BANNER,
                                          RENDER_SECTION_SEP)
 
-        lines = [ln for ln in str(RENDER_OPEN_BANNER or "").splitlines()
-                 if ln.strip()]
-        head = lines[0] if lines else ""
-        if not head:
+        raw_opens = [RENDER_OPEN_BANNER]
+        for _lane in ("uncensored", "decision", "frontier"):
+            raw_opens.append(str(
+                (LANE_DISPLAY_SPECS.get(_lane) or {}).get("open") or ""))
+        heads = []
+        for raw in raw_opens:
+            lines = [ln for ln in str(raw or "").splitlines() if ln.strip()]
+            head = lines[0] if lines else ""
+            if head and head not in heads:
+                heads.append(head)
+        if not heads:
             return text
-        idx = text.find(head)
-        if idx < 0:
+        idxs = [text.find(h) for h in heads]
+        idxs = [i for i in idxs if i >= 0]
+        if not idxs:
             return text
+        idx = min(idxs)
         prefix = text[:idx]
         sep = str(RENDER_SECTION_SEP or "")
         if sep and prefix.endswith(sep):

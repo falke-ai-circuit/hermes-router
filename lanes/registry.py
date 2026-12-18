@@ -5,12 +5,7 @@ maps 1:1 to a file in the analyst's 15-file touch list:
     route_gate phrase dicts      -> phrases
     dispatcher_knobs patterns    -> pre_patterns
     dispatcher_pre marker registry -> marker_strings
-    debug_banner park semantics  -> banner_kind
-    decision/completion_audit budgets -> budget_profile
     commands.py _LANE_MAP        -> commands_switch (label, config_key)
-    frames/canonical provenance  -> provenance_tag
-    canonical/delivery edges     -> delivery_edges
-    anchor_chain catalog         -> consult_role
     VALID_ROUTE_LANES membership -> valid
 
 stdlib only — lanes/ depends on nothing (registered data consumed by the
@@ -19,7 +14,7 @@ engine). register_lane is import-time fail-loud: duplicate id = ValueError.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 _IDS: Dict[str, "LaneSpec"] = {}
 
@@ -93,12 +88,7 @@ class LaneSpec:
     phrases: Mapping[str, str] = field(default_factory=dict)
     pre_patterns: Sequence[str] = ()
     marker_strings: Sequence[str] = ()
-    banner_kind: Optional[str] = None
-    budget_profile: Optional[str] = None
     commands_switch: Optional[Dict[str, str]] = None
-    provenance_tag: Optional[str] = None
-    delivery_edges: FrozenSet[str] = frozenset()
-    consult_role: Optional[str] = None
     valid: bool = True
     # M41-02 (§B): one optional field, default None — every pre-existing
     # entry keeps its meaning unchanged.

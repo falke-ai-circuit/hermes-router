@@ -4811,7 +4811,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                             from .. import pre_render as _prer_mt
                             _prer_mt.note_lane_material(
                                 str(session_id or ""), "decision",
-                                "\n\n".join(_envs))
+                                "\n\n".join(_envs), trigger="midturn")
                         except Exception:  # noqa: BLE001
                             pass
                     # Delivery was previously invisible: flush() had already
@@ -5020,8 +5020,18 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # Part F: record the exact consult text injected into main.
             try:
                 from .. import pre_render as _prer_hs
+                _reason_f = str((rec or {}).get("reason") or "")
+                if _reason_f.startswith("risk"):
+                    _trig_f = "risk"
+                elif _reason_f == "complexity_orientation":
+                    _trig_f = "complexity"
+                elif _reason_f == "orientation" or _kind == "orientation":
+                    _trig_f = "orientation"
+                else:
+                    _trig_f = ""
                 _prer_hs.note_lane_material(str(session_id or ""),
-                                            "frontier", advisory)
+                                            "frontier", advisory,
+                                            trigger=_trig_f)
             except Exception:  # noqa: BLE001
                 pass
             # (2026-09-09) Seam instruction - mirror of the uncensored render seam:
@@ -5053,7 +5063,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                     from .. import pre_render as _prer_am
                     _prer_am.note_lane_material(str(session_id or ""),
                                                 "decision",
-                                                "\n\n".join(_envs_a))
+                                                "\n\n".join(_envs_a),
+                                                trigger="midturn")
                 except Exception:  # noqa: BLE001
                     pass
         # v3.3.1: anchored SUCCESS clears the failure-backoff entry for this

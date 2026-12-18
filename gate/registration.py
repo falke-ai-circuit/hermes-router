@@ -419,7 +419,7 @@ def on_transform_llm_output_guarded(**kwargs):
     _render_section = ""
     _render_extras: Dict[str, object] = {}
     # D6-TRUTH: the picker's own verdict on the render ("knob_off" | "appended"
-    # | "body_is_render" | "no_render" | ...), needed to tell a WITHHELD render
+    # | "body_is_material" | "no_material" | ...), needed to tell a WITHHELD render
     # from a turn that never had one.
     _render_reason_val = ""
     try:
@@ -674,7 +674,7 @@ def on_transform_llm_output_guarded(**kwargs):
         _render_chars_val = _render_extras.get("render_chars")
         if not isinstance(_render_chars_val, int):
             _render_chars_val = 0
-        if (_render_chars_val <= 0 and _render_reason_val != "body_is_render"
+        if (_render_chars_val <= 0 and _render_reason_val != "body_is_material"
                 and _decision.action == _dd.FAIL_TERMINAL):
             # Only a turn whose TERMINAL label is about to be corrected needs to
             # know whether a render existed: the picker returns before reading
@@ -1433,82 +1433,6 @@ def _render_section_text(mode: str, render: str) -> str:
     return RENDER_SECTION_SEP + RENDER_OPEN_BANNER + body + RENDER_CLOSE_BANNER
 
 
-def _render_display_pick(body, decision, session_id: str) -> Dict[str, object]:
-    """Decide what the render display does this turn. Pure read; never raises.
-
-    Returns a dict the seam both logs and joins:
-        reason        "" | appended | knob_off | body_empty | no_render |
-                      body_is_render | exception
-        section       the exact bytes to append ("" when nothing is appended)
-        mode          the knob's resolved value
-        render_shown  parallel | pointer | off — what the reader actually got
-        render_chars / shown_chars / render_sha / banner_open / banner_close
-
-    The render is THIS turn's PRE envelope, read turn-bound through the existing
-    lookup (`pre_render.read_envelope`) — the same store M67 cites from, never a
-    second render store. `body` must be the SETTLED body: nothing here edits it.
-
-    Not shown, each for its own reason:
-      * ``knob_off``      `render_display` is `off` (today's bytes exactly);
-      * ``body_empty``    there is no delivered body to append to;
-      * ``no_render``     this turn produced no render;
-      * ``body_is_render`` the body already carries the render (the lane's own
-                          delivery, or main already reproduced it) — appending
-                          would ship the same material twice;
-      * ``exception``     anything unreadable; the caller ships the body as-is.
-    """
-    picked: Dict[str, object] = {
-        "reason": "", "section": "", "mode": "off",
-        "render_shown": "off", "render_chars": 0, "shown_chars": 0,
-        "render_sha": "", "banner_open": 0, "banner_close": 0,
-    }
-    try:
-        from .. import pre_render as _prer_p
-
-        mode = str(_prer_p.render_display() or "off")
-        picked["mode"] = mode
-        if mode == "off":
-            picked["reason"] = "knob_off"
-            return picked
-        text = str(body or "")
-        if decision is None:
-            # No decision means no body this edge may edit — never claim the
-            # body was empty (it may have bytes; they are just not ours).
-            picked["reason"] = "exception"
-            return picked
-        if not text.strip():
-            picked["reason"] = "body_empty"
-            return picked
-        render = ""
-        try:
-            env = _prer_p.read_envelope(str(session_id or "")) or {}
-            render = str(env.get("render") or "")
-        except Exception:  # noqa: BLE001 — no envelope read => no render
-            render = ""
-        if not render.strip():
-            picked["reason"] = "no_render"
-            return picked
-        picked["render_chars"] = len(render)
-        picked["render_sha"] = hashlib.sha256(
-            render.encode("utf-8", "replace")).hexdigest()
-        if render.strip() in text:
-            picked["reason"] = "body_is_render"
-            return picked
-        section = _render_section_text(mode, render)
-        picked["section"] = section
-        picked["reason"] = "appended"
-        picked["render_shown"] = mode
-        picked["shown_chars"] = len(render) if mode == "parallel" else 0
-        picked["banner_open"] = int(mode == "parallel")
-        picked["banner_close"] = int(mode == "parallel")
-        return picked
-    except Exception:  # noqa: BLE001 — display may never break a turn
-        picked["reason"] = "exception"
-        picked["section"] = ""
-        picked["render_shown"] = "off"
-        return picked
-
-
 def _render_display_row(picked: Dict[str, object], session_id: str,
                         body_chars: int = 0) -> None:
     """ONE row per turn either way — reach must be countable. Never raises.
@@ -1524,7 +1448,7 @@ def _render_display_row(picked: Dict[str, object], session_id: str,
         picked = picked or {}
         if not str(picked.get("section") or ""):
             lg("POST", event_detail="render_display_skipped",
-               reason=str(picked.get("reason") or "no_render"),
+               reason=str(picked.get("reason") or "no_material"),
                session_id=str(session_id or ""))
             return
         lg("POST", event_detail="render_display",
@@ -1540,9 +1464,21 @@ def _render_display_row(picked: Dict[str, object], session_id: str,
         pass
 
 
-#: Part F (m83) — the two lane-material sections, same contract as M70's
-#: uncensored render section: appended AFTER the settled body, never edits it.
+#: Part F (m83) — the lane-material sections, one spec table for ALL three
+#: lanes (uncensored / decision / frontier): appended AFTER the settled body,
+#: never edits it. Part B (M93) added the uncensored entry so ONE picker can
+#: serve all three lanes through the unified lane-material store.
 LANE_DISPLAY_SPECS = {
+    "uncensored": {
+        "knob": "render_display",
+        "reader": "render_display",
+        "event": "render_display",
+        "open": RENDER_OPEN_BANNER,
+        "close": RENDER_CLOSE_BANNER,
+        "label": "Render-lane material",
+        "pointer_label": "Uncensored-lane render",
+        "sep": RENDER_SECTION_SEP,
+    },
     "decision": {
         "knob": "decision_advisory_display",
         "reader": "decision_advisory_display",
@@ -1567,26 +1503,33 @@ LANE_DISPLAY_SPECS = {
 def _lane_section_text(mode: str, material: str, spec: Dict[str, str]) -> str:
     """Exact bytes for a lane-material display section. Never truncates."""
     if mode == "pointer":
+        p_label = str(spec.get("pointer_label") or spec["label"])
         return ("\n\n---\n" + "{label} for this turn: {n:,} chars, not shown "
-                "inline ({knob}=pointer).".format(label=spec["label"],
+                "inline ({knob}=pointer).".format(label=p_label,
                                                   n=len(material),
                                                   knob=spec["knob"]))
     body = material if material.endswith("\n") else material + "\n"
-    return "\n\n" + spec["open"] + body + spec["close"]
+    sep = str(spec.get("sep") or "\n\n")
+    return sep + spec["open"] + body + spec["close"]
 
 
-def _lane_display_pick(body, decision, session_id: str, lane: str) -> Dict[str, object]:
-    """Part F pick — same contract and skip reasons as `_render_display_pick`.
+def _lane_display_pick(body, decision, session_id: str,
+                       lane: str = "uncensored") -> Dict[str, object]:
+    """ONE display pick for every lane (uncensored / decision / frontier).
 
     reasons: "" | appended | knob_off | body_empty | no_material |
              body_is_material | exception
     Material is the EXACT text the lane injected this turn, read turn-bound
-    from pre_render's bounded store. Never edits the body. Never raises.
+    from pre_render's ONE unified lane-material store (Part A). Never edits the
+    body. Never raises. The uncensored section bytes route through
+    `_render_section_text` so its bytes stay exactly as before M93.
     """
     spec = LANE_DISPLAY_SPECS[lane]
     picked: Dict[str, object] = {
         "reason": "", "section": "", "mode": "off", "shown_mode": "off",
-        "material_chars": 0, "shown_chars": 0, "material_sha": "",
+        "render_shown": "off",
+        "material_chars": 0, "render_chars": 0, "shown_chars": 0,
+        "material_sha": "", "render_sha": "",
         "banner_open": 0, "banner_close": 0, "lane": lane,
     }
     try:
@@ -1613,14 +1556,20 @@ def _lane_display_pick(body, decision, session_id: str, lane: str) -> Dict[str, 
             picked["reason"] = "no_material"
             return picked
         picked["material_chars"] = len(material)
-        picked["material_sha"] = hashlib.sha256(
-            material.encode("utf-8", "replace")).hexdigest()
+        picked["render_chars"] = len(material)
+        _sha = hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()
+        picked["material_sha"] = _sha
+        picked["render_sha"] = _sha
         if material.strip() in text:
             picked["reason"] = "body_is_material"
             return picked
-        picked["section"] = _lane_section_text(mode, material, spec)
+        if lane == "uncensored":
+            picked["section"] = _render_section_text(mode, material)
+        else:
+            picked["section"] = _lane_section_text(mode, material, spec)
         picked["reason"] = "appended"
         picked["shown_mode"] = mode
+        picked["render_shown"] = mode
         picked["shown_chars"] = len(material) if mode == "parallel" else 0
         picked["banner_open"] = int(mode == "parallel")
         picked["banner_close"] = int(mode == "parallel")
@@ -1629,6 +1578,7 @@ def _lane_display_pick(body, decision, session_id: str, lane: str) -> Dict[str, 
         picked["reason"] = "exception"
         picked["section"] = ""
         picked["shown_mode"] = "off"
+        picked["render_shown"] = "off"
         return picked
 
 
@@ -1671,10 +1621,12 @@ def _lane_display_for(body, decision, session_id: str, lane: str) -> Dict[str, o
 def _render_display_for(body, decision, session_id: str) -> Dict[str, object]:
     """M70 — pick, log one row, and return what the seam joins. Never raises.
 
-    The returned dict is `_render_display_pick`'s; ``section`` is the exact
-    bytes to append AFTER the body is fully settled, ``""`` when nothing is
-    appended. The row is written HERE, once per turn, at either outcome — reach
-    must be countable and silence is never the signal.
+    M93 Part B: routes through the ONE generic lane picker (`_lane_display_pick`
+    with lane `"uncensored"`), reading the render from the unified lane-material
+    store. ``section`` is the exact bytes to append AFTER the body is fully
+    settled, ``""`` when nothing is appended. The row is written HERE, once per
+    turn, at either outcome — reach must be countable and silence is never the
+    signal.
 
     Joining happens after the seam's visibility composer, which appends the
     turn's banner line at the END: a section joined before it would leave the
@@ -1684,7 +1636,7 @@ def _render_display_for(body, decision, session_id: str) -> Dict[str, object]:
     first, render section last.
     """
     try:
-        picked = _render_display_pick(body, decision, session_id)
+        picked = _lane_display_pick(body, decision, session_id, "uncensored")
         _render_display_row(picked, session_id,
                             body_chars=len(str(body or "")))
         return picked
