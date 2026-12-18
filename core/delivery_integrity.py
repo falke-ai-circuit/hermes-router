@@ -235,15 +235,56 @@ def strip_banner(text: Any) -> str:
         return str(text or "")
 
 
+def strip_render_section(text: Any) -> Any:
+    """Remove the M70 parallel render-display appendix from a delivered body.
+
+    The appendix is always last (``\\n\\n`` + RENDER_OPEN_BANNER + render +
+    RENDER_CLOSE_BANNER), but the delivered body is compared against a
+    transcript row that M70 deliberately keeps free of it. Cut from the first
+    occurrence of the banner's own opening line to the END of the text: the
+    strip stays correct when the closing banner is missing or mangled. Wording
+    is read from ``gate.registration`` (one source); never raises — when the
+    appendix is absent or the helper is unreadable the input is returned
+    unchanged.
+    """
+    try:
+        if not isinstance(text, str) or not text:
+            return text
+        from ..gate.registration import (RENDER_OPEN_BANNER,
+                                         RENDER_SECTION_SEP)
+
+        lines = [ln for ln in str(RENDER_OPEN_BANNER or "").splitlines()
+                 if ln.strip()]
+        head = lines[0] if lines else ""
+        if not head:
+            return text
+        idx = text.find(head)
+        if idx < 0:
+            return text
+        prefix = text[:idx]
+        sep = str(RENDER_SECTION_SEP or "")
+        if sep and prefix.endswith(sep):
+            prefix = prefix[:-len(sep)]
+        return prefix
+    except Exception:  # noqa: BLE001 — comparison input shaping never raises
+        return text
+
+
 def strip_decoration(text: Any) -> str:
-    """Banner AND provenance-footer removed — what the reader actually sees.
+    """Banner, render appendix AND provenance-footer removed — what the reader sees.
 
     M45-19: the comparison must ignore decoration on BOTH sides. A banner is
     added at delivery; a footer rides every rendered delivery. Neither is
     transcript divergence, and a decoration-only difference must never become
     the baseline that fails the next turn.
+
+    M90: a parallel render-display delivery likewise carries the UNC MATERIAL
+    appendix BY DESIGN while the transcript row stores main's body only — it is
+    delivery decoration, not a divergence. The render section is cut before the
+    banner/footer shaping so render text can never look like a router banner.
     """
-    body = strip_banner(text)
+    body = strip_render_section(text if isinstance(text, str) else "")
+    body = strip_banner(body)
     try:
         from ..provenance_footer import strip_footer
 

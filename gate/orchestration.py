@@ -2043,6 +2043,40 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                         session_id, _pt_body)
                                 except Exception:  # noqa: BLE001
                                     pass
+                                # M90: the persisted transcript row still holds
+                                # main's original draft — rewrite it to the
+                                # accepted re-ask body so transcript == what
+                                # the user read (and the next turn's
+                                # transcript==delivery audit compares equal).
+                                # Same exact-match path as
+                                # persisted_body_restored; fail-open.
+                                try:
+                                    from ..core import canonical as _can_rq
+
+                                    if _can_rq.rewrite_persisted_turn(
+                                            session_id,
+                                            str(response_text or ""),
+                                            str(_pt_body or "")):
+                                        _hub()._log_route(
+                                            "POST",
+                                            event_detail="reask_body_persisted",
+                                            accepted=len(str(_pt_body or "")),
+                                            session_id=session_id)
+                                    else:
+                                        _hub()._log_route(
+                                            "POST",
+                                            event_detail="reask_body_persist_failed",
+                                            reason="rewrite_no_match",
+                                            session_id=session_id)
+                                except Exception:  # noqa: BLE001 — fail-open
+                                    try:
+                                        _hub()._log_route(
+                                            "POST",
+                                            event_detail="reask_body_persist_failed",
+                                            reason="exception",
+                                            session_id=session_id)
+                                    except Exception:  # noqa: BLE001
+                                        pass
                                 return _pt_body
                 except Exception:  # noqa: BLE001 — M88 must never cost a turn
                     _hub().logger.debug(
