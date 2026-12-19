@@ -1930,6 +1930,11 @@ def close_turn(session_id: str) -> str:
                 st["consumed"] = []
                 st["count"] = 0
                 st["pending"] = []
+        try:
+            _log(session_id, "midturn_close_turn", consumed=len(consumed),
+                 runs=len(_RUNS), has_state=bool(st))
+        except Exception:  # noqa: BLE001 — diagnostic only
+            pass
         if not consumed:
             return ""
         n = len(consumed)

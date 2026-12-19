@@ -48,6 +48,16 @@ _LANE_LABELS = (
 _ROW_RE = re.compile(r"row=(\d+)")
 
 
+def _probe(event_detail: str, **fields: Any) -> None:
+    """TEMPORARY diagnostic trace for banner compose. Never raises."""
+    try:
+        from ...core import telemetry as _tlm
+
+        _tlm.log_route("POST", event_detail=event_detail, **fields)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------------------------------------------------------------------------
 # turn identity — the same signal the park semaphore uses
 # ---------------------------------------------------------------------------
@@ -832,6 +842,8 @@ def compose_line(session_id: str) -> str:
     try:
         parts = _lane_parts(session_id)
         if not parts:
+            _probe("banner_compose_line", parts="-", levels="-", kept=0,
+                   session_id=str(session_id or ""))
             return ""
         try:
             from ... import pre_render as _prer
@@ -840,6 +852,7 @@ def compose_line(session_id: str) -> str:
         except Exception:  # noqa: BLE001 — no reader => pre-levels behaviour
             level_of = None
         kept: List[str] = []
+        _lvls: List[str] = []
         for k, line in parts.items():
             lvl = "banner"
             if level_of is not None:
@@ -847,8 +860,12 @@ def compose_line(session_id: str) -> str:
                     lvl = str(level_of(k) or "banner")
                 except Exception:  # noqa: BLE001
                     lvl = "banner"
+            _lvls.append("%s=%s" % (k, lvl))
             if lvl == "banner":
                 kept.append(line)
+        _probe("banner_compose_line", parts=",".join(parts.keys()),
+               levels=",".join(_lvls), kept=len(kept),
+               session_id=str(session_id or ""))
         if not kept:
             return ""
         from . import frame as _frame
@@ -948,11 +965,17 @@ def compose_onto(session_id: str, body: Any, *, mode: str = "append",
     """
     try:
         if not deliver_in_body_enabled():
+            _probe("banner_compose_probe", reason="deliver_off",
+                   session_id=str(session_id or ""))
             return body
         if not allow_lane_render and _body_is_lane_render(session_id, body):
+            _probe("banner_compose_probe", reason="lane_render_body",
+                   session_id=str(session_id or ""))
             return body
         line = compose_line(session_id)
         if not line:
+            _probe("banner_compose_probe", reason="no_line",
+                   session_id=str(session_id or ""))
             return body
         base = body if isinstance(body, str) else ""
         if not base.strip():
