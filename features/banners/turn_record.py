@@ -982,6 +982,8 @@ def compose_onto(session_id: str, body: Any, *, mode: str = "append",
             # mode="body" is the empty-body edge: the banner IS the body.
             return line if str(mode or "") == "body" else body
         if _head() in base:
+            _probe("banner_compose_probe", reason="head_present",
+                   session_id=str(session_id or ""))
             return body
         # ONE banner per turn, and never a stale one. `emitted` is set by the
         # ONE emit point (record_turn) — i.e. only once the turn's final bytes
@@ -994,6 +996,8 @@ def compose_onto(session_id: str, body: Any, *, mode: str = "append",
         _n = len((_rec or {}).get("segments") or [])
         if (_rec is not None and _rec.get("emitted")
                 and int(_rec.get("attached_at") or 0) == _n):
+            _probe("banner_compose_probe", reason="emitted_guard", n=_n,
+                   session_id=str(session_id or ""))
             return body
         try:
             from ... import provenance_footer as _pf
@@ -1004,6 +1008,8 @@ def compose_onto(session_id: str, body: Any, *, mode: str = "append",
             pass
         if _rec is not None:
             _rec["attached_at"] = _n
+        _probe("banner_compose_probe", reason="composed", chars=len(line),
+               n=_n, session_id=str(session_id or ""))
         return base.rstrip() + "\n\n" + line
     except Exception:  # noqa: BLE001
         return body

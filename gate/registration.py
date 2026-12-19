@@ -858,6 +858,23 @@ def on_transform_llm_output_guarded(**kwargs):
                            session_id=_sid_b)
     except Exception:  # noqa: BLE001 — the record never blocks delivery
         pass
+    # R19.2 LEG 3 — the decision midturn rollup banner at turn close.
+    # The orchestrator's POST seam returns early (arm-B assimilation: the
+    # pre_render knob is on fleet-wide) BEFORE its own close_turn call, so
+    # the verdict accumulator was never drained and the `impulse (decision)`
+    # banner never parked on turns that took that branch. close_turn drains
+    # one-shot: when the seam did run it first, this is a no-op.
+    try:
+        from .. import decision_midturn as _dmt_edge
+        from .. import debug_banner as _dbmt_edge
+
+        _sid_mt = str(kwargs.get("session_id") or "")
+        _mt_banner_e = _dmt_edge.close_turn(_sid_mt)
+        if _mt_banner_e:
+            _dbmt_edge.park_anchor_banner(_sid_mt, _mt_banner_e,
+                                          task_id="midturn")
+    except Exception:  # noqa: BLE001 — a banner never breaks a turn
+        pass
     # M46-03 (owner ruling, reverses M35-17) — VISIBILITY AT FINAL RESPONSE.
     # The api_server seam returns None to mean "deliver the bytes you gave me",
     # so the lifecycle chokepoint never sees those bytes. This is the last
