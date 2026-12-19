@@ -1,3 +1,37 @@
+## 6.21.0 — 2026-12-19 (M97: framed emit — one template, three levels)
+
+Contract: `docs/EMIT-SPEC.md` (normative; legacy removal list in §8).
+
+Owner ruling (2026-12-19): every router emit is framed (Telegram quote bar,
+`> `) and the bar is the FIRST byte of the block; each lane has THREE levels
+in plugin.yaml: `off` (nothing) | `banner` (the lane's framed banner line) |
+`render` (the complete framed block, banner line at its bottom). One emit path
+for all lanes, old and future.
+
+- **features/banners/frame.py (new)** — the ONE frame builder: `frame_lines`
+  turns any block into quote-bar lines (blanks carry U+200B so the rail stays
+  continuous; code lines stay inline-code — fences are escaped inside quotes by
+  the Telegram converter); `banner_block` = the banner level; `lane_block` =
+  header line (first byte) + framed material + framed banner line at bottom
+  (render level); `header_line` = `**RENDER/1 · <lane> · <alias> · <domain> ·
+  <status>**`; `footer_line` = the lane's banner line.
+- **One template (M98)** — `turn_record._render_cells` emits ONE banner line
+  shape for every lane: `**<alias> (<lane>)** · <trigger> · [×N · ] <model> @
+  <shim role> · tok <in>/<out> · <cost>* · <extras> · <detail>`. Same cells as
+  before (label, trigger, actions, model, shim, tokens, cost, extras, detail);
+  separators are `·`.
+- **Three levels, one emit path** — `pre_render.lane_level(lane)` maps the
+  plugin.yaml knob to the level; `turn_record.compose_line` frames the banner
+  block from the lanes whose level is `banner`; a lane at `render` gets its
+  block appended (header first, banner at the bottom) by the one M70 append
+  point; `off` emits nothing.
+- **Border always first** — the header line (`> **RENDER/1 · …`) is the first
+  byte of the block; no blank line, no fence, no preamble above it.
+- **Legacy removed** — the old RENDER_OPEN_BANNER / RENDER_CLOSE_BANNER /
+  `─── … ───` markers, LANE_DISPLAY_SPECS open/close/pointer/sep and the
+  `pointer`/`parallel` modes are gone; `strip_render_section` now cuts the one
+  framed-block marker.
+
 ## 6.20.0 — 2026-12-18 (M57–M88: render assimilation → tailored re-ask, unc tool loop)
 
 Seventy-eight commits since 6.19.4 (c5a01b3). Headline behaviour, newest first:

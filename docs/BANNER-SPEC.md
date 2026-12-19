@@ -6,25 +6,31 @@ compliance could only be judged by reading a function — an agent asked to conf
 compliance correctly answered that it was "a field-presence judgement, not a verified
 gate pass". This document is that gate's referent.
 
+> M97 (2026-12-19): the emit contract — levels `off | banner | render`, the
+> frame, and the render block — lives in `docs/EMIT-SPEC.md`. Where the two
+> disagree (cell separators, levels), EMIT-SPEC wins. The banner CELL rules
+> below are unchanged.
+
 ## 1. The cell grammar
 
 One line per lane, rendered by `_render_cells` — the ONLY producer of lane text.
-Nothing else may compose banner text.
+Nothing else may compose banner text. Every line is framed by
+`features/banners/frame.py` (`> ` is the first byte of every line).
 
 ```
-<head> <label> | <trigger> | ×<n> | <model> | tok <in>/<out> | $<cost> | <extras>
+<head> <label> · <trigger> · [×<n> ·] <model> @ <shim role> · tok <in>/<out> · $<cost> · <extras> · <detail>
 ```
 
 Worked example (frontier):
 
 ```
-· router · higher-self (frontier) | pre-check | anthropic/claude-sonnet-5.5 @ 127.0.0.1:8680 | tok 1465/16603 | $0.1690
+· router · **higher-self (frontier)** · pre-check · anthropic/claude-sonnet-5.5 @ shim/frontier · tok 1465/16603 · $0.1690
 ```
 
 Worked example (decision):
 
 ```
-· router · impulse (decision) | 1 hold | jev @ typesafe | tok 2300/102 | $0.00010 | row 96
+· router · **impulse (decision)** · 1 hold · jev @ typesafe · tok 2300/102 · $0.00010 · row 96
 ```
 
 ### Cell rules
@@ -64,9 +70,11 @@ Consequences, both of them learned the hard way:
 
 ## 4. Levels
 
-`debug_banner: 0..3` — 0 off, 1 default, 2 adds task/session/gate detail, 3 adds a
-`full:` diagnostic row. Levels add detail; they never add or remove the lane line's
-own `tok`/`$` cells. No profile configures a level, so the fleet renders at 1.
+M97 replaced the old `debug_banner: 0..3` ladder with per-lane emit levels
+`off | banner | render` — see `docs/EMIT-SPEC.md` §1. `off` = nothing,
+`banner` = this file's banner line only, `render` = the lane's full framed
+block with the banner line at its bottom. The `debug_banner` level ladder is
+legacy and is scheduled for removal (EMIT-SPEC §8 item 4).
 
 ## 5. Delivery invariants
 
