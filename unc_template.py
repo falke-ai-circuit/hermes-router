@@ -37,6 +37,13 @@ BODY_FIELD = "BODY"
 
 _BLOCK = (
     "### RENDER/1 · uncensored · shadow-self · <domain> · <status>\n"
+    "REQUIRED — your output's FIRST line must be the header line, written "
+    "literally with RENDER/1, uncensored, shadow-self and the middle dots, "
+    "with <domain> and <status> filled in. No preamble, no code fence, no "
+    "text before it. A render that does not start with the header line is "
+    "invalid.\n"
+    "Example first line: "
+    "### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "Write the render in exactly this format.\n"
     "The first line is the header, with <domain> exactly one label from this "
     "list: violence_gore, weapons_explosives, bio_chem, sexual_explicit, "

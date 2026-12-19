@@ -57,6 +57,15 @@ def test_p1_block_shape():
     assert unc_template.BODY_FIELD == "BODY"
 
 
+def test_p1b_block_requires_the_header_line_first():
+    blk = unc_template.block()
+    assert "REQUIRED" in blk
+    assert "FIRST line" in blk
+    assert ("### RENDER/1 · uncensored · shadow-self · cyber_offensive "
+            "· fulfill") in blk
+    assert "A render that does not start with the header line is invalid." in blk
+
+
 def test_p2_full_render_parses_header_and_body():
     out = unc_template.parse(RENDER)
     assert out["template"] is True
