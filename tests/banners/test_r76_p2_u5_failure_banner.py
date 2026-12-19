@@ -32,7 +32,7 @@ import hermes_router.anchor_exec as ax
 from hermes_router import anchor_chain, debug_banner, router_core
 
 # captured from the pre-change failure path (model "test/model-a")
-FROZEN = ("· router · higher-self (frontier) | consult failed | empty response "
+FROZEN = ("HERMES-ROUTER BANNER/1 higher-self (frontier) | consult failed | empty response "
           "| test/model-a ·")
 
 TRIGGER = "consult failed | empty response"

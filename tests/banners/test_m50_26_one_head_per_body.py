@@ -19,7 +19,7 @@ import pytest
 
 from features.banners import turn_record as tr
 
-HEAD = "· router ·"
+HEAD = "HERMES-ROUTER BANNER/1"
 
 DECISION = ("impulse (decision) | 1 verdict+1 hold | ×2 | row=1032 ·/jev @ "
             "typesafe | tok 1647/74 | $0.0002 | provider=typesafe "
@@ -76,7 +76,7 @@ def test_head_opens_the_block_and_continuations_do_not_repeat_it(session):
     line = tr.compose_line(session)
     lines = [ln for ln in line.splitlines() if ln.strip()]
     assert len(lines) == 2, lines                     # one line per lane (M48)
-    assert lines[0].startswith(HEAD), lines[0]
+    assert HEAD in lines[0], lines[0]
     assert HEAD not in lines[1], lines[1]
 
 

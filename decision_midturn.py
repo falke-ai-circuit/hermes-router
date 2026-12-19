@@ -2076,9 +2076,16 @@ def _aggregate_line(n: int, ti: int, to: int, total: float,
         # asterisk, never a bare 0.000000 that reads as a true price.
         _cost_cell = ("$%.6f" % total) if total > 0.0 else (
             "$0.0000*" if (ti or to) else "$%.6f" % total)
-        parts = ["· router · impulse (decision) | %d verdict%s "
+        try:  # M98: the head is the banner owner's, never a second literal
+            from . import debug_banner as _dbh
+
+            _head = str(_dbh.BANNER_HEAD or "HERMES-ROUTER BANNER/1")
+        except Exception:  # noqa: BLE001
+            _head = "HERMES-ROUTER BANNER/1"
+        parts = ["%s impulse (decision) | %d verdict%s "
                  "| tok %d/%d | %s | provider=%s | initiator=agent"
-                 % (n,
+                 % (_head,
+                    n,
                     "" if n == 1 else "s", ti, to, _cost_cell, prov
                     or "(unknown)")]
         # R8-1 (rider 8): reconciliation contract on the midturn variant —

@@ -46,9 +46,9 @@ SID = "m53-36-read-scrub"
 
 BODY = "Here is the answer the turn actually carried.\nSecond line of substance."
 
-#: The measured L1 shape: `· router · <lane> (uncensored) | … | <model> @ <host>`.
+#: The measured L1 shape: `HERMES-ROUTER BANNER/1 <lane> (uncensored) | … | <model> @ <host>`.
 BANNER = (
-    "· router · shadow-self (uncensored) | task 0f3c9a1e | sess 20261123_2241 | "
+    "HERMES-ROUTER BANNER/1 shadow-self (uncensored) | task 0f3c9a1e | sess 20261123_2241 | "
     "glm-5-3-flash-uncensored @ api.venice.ai"
 )
 

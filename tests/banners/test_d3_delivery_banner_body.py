@@ -185,7 +185,7 @@ def test_tag_byte_exact_and_single(r2_reset):
         1, 10, 5, 0.0,
         [{"choice": "opt-1", "confidence": 0.78, "label": "ship the fix now",
           "tokens_in": 10, "tokens_out": 5, "cost": 0.0}])
-    assert line.startswith("· router · impulse (decision) |")
+    assert line.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     assert TAG not in line
     assert decision.DELIVERED_MARK in line
 

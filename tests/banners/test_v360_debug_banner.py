@@ -35,7 +35,7 @@ def test_1_enabled_emits_banner(banner_cfg):
     canonical = "ANSWER"
     banner = db.format_banner("uncensored-render", "ied_construction", "qwen",
                               "https://api.venice.ai/v1", 5088, 1255, 0.0004, 41.3, 0)
-    assert "· router ·" in banner
+    assert db.BANNER_HEAD in banner
     # M35-17: the banner is a RECORD, never a suffix on the answer.
     from hermes_router.features.banners import turn_record as _tr
     _tr.reset("s-v360-1")
@@ -50,7 +50,7 @@ def test_2_disabled_silent(banner_cfg):
     # ever built; append_banner with empty banner text is a byte no-op.
     assert db.debug_banner_enabled() is False
     text = db.format_banner("uncensored-render", "x", "m", "u", 1, 1, 0.0, 1.0, 0)
-    assert "· router ·" in text  # formatter itself is knob-independent
+    assert db.BANNER_HEAD in text  # formatter itself is knob-independent
     assert db.BANNER_HEAD not in "ANSWER"  # nothing to append to a body
     from hermes_router.features.banners import turn_record as _tr
     _tr.reset("s-v360-2")
@@ -180,7 +180,7 @@ def test_10_no_duplicate_banner_on_repeat(banner_cfg):
     assert _tr.register("s-v360-10", text, lane="uncensored-render") is False
     # one segment, one record — a repeated fire is idempotent, never a second
     # banner in a body (there is no body path at all).
-    assert _tr.render("s-v360-10").count("· router ·") == 1
+    assert _tr.render("s-v360-10").count(db.BANNER_HEAD) == 1
 
 
 # --- §10.1 invariant pins ---------------------------------------------------

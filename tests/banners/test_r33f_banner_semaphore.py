@@ -90,7 +90,7 @@ def test_consume_pops_the_record_once(env):
     debug_banner.park_anchor_banner(SID, _banner())
     assert debug_banner.park_record(SID)
     got = debug_banner.consume_parked_banner(SID)
-    assert "· router ·" in got
+    assert debug_banner.BANNER_HEAD in got
     assert debug_banner.park_record(SID) == {}          # record died too
     assert not debug_banner._ANCHOR_BANNERS.get(SID)     # slot died too
     # second consume: silent miss
@@ -115,7 +115,7 @@ def test_not_landed_attach_dropped_fail_loud(env):
     # the stale-leak chain is dead: a later turn sees nothing
     out2 = plugin.on_transform_llm_output(
         response_text="next turn", session_id=SID, model="minimax-m3")
-    assert "· router ·" not in (out2 or "next turn")
+    assert debug_banner.BANNER_HEAD not in (out2 or "next turn")
 
 
 def test_capture_fallback_no_row_match_defers_one_delivery(env, monkeypatch,
@@ -203,7 +203,7 @@ def test_wrong_session_consume_is_silent_drop(env):
     out = plugin.on_transform_llm_output(
         response_text="unrelated session reply", session_id="s-other-session",
         model="minimax-m3")
-    assert "· router ·" not in (out or "unrelated session reply")
+    assert debug_banner.BANNER_HEAD not in (out or "unrelated session reply")
     assert debug_banner._ANCHOR_BANNERS.get("s-live-a")  # untouched
 
 
@@ -219,4 +219,4 @@ def test_one_delivery_landed_attach_consumes_once(env):
     assert "higher-self (frontier)" in _tr.render(SID)
     out2 = plugin.on_transform_llm_output(
         response_text="next turn", session_id=SID, model="minimax-m3")
-    assert "· router ·" not in (out2 or "next turn")
+    assert debug_banner.BANNER_HEAD not in (out2 or "next turn")

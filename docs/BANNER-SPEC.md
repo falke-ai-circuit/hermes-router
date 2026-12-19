@@ -18,26 +18,26 @@ Nothing else may compose banner text. Every line is framed by
 `features/banners/frame.py` (`> ` is the first byte of every line).
 
 ```
-<head> <label> · <trigger> · [×<n> ·] <model> @ <shim role> · tok <in>/<out> · $<cost> · <extras> · <detail>
+**HERMES-ROUTER BANNER/1** · <label> · <trigger> · [×<n> ·] <model> @ <shim role> · tok <in>/<out> · $<cost> · <extras> · <detail>
 ```
 
 Worked example (frontier):
 
 ```
-· router · **higher-self (frontier)** · pre-check · anthropic/claude-sonnet-5.5 @ shim/frontier · tok 1465/16603 · $0.1690
+**HERMES-ROUTER BANNER/1** · **higher-self (frontier)** · pre-check · anthropic/claude-sonnet-5.5 @ shim/frontier · tok 1465/16603 · $0.1690
 ```
 
 Worked example (decision):
 
 ```
-· router · **impulse (decision)** · 1 hold · jev @ typesafe · tok 2300/102 · $0.00010 · row 96
+**HERMES-ROUTER BANNER/1** · **impulse (decision)** · 1 hold · jev @ typesafe · tok 2300/102 · $0.00010 · row 96
 ```
 
 ### Cell rules
 
 | cell | rule |
 |------|------|
-| head | exactly one `· router ·` per body. A second head is a violation. |
+| head | exactly one `HERMES-ROUTER BANNER/1` title per body (legacy `· router ·` recognised on read). A second head is a violation. |
 | label | registered label for the lane — see §2. Never invented at call site. |
 | trigger | the reason the lane fired (`consult`, `pre-check`, `1 hold`, …). |
 | `×n` | repetition count, present only when the lane fired more than once. |

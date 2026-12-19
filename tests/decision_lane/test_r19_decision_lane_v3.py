@@ -338,9 +338,9 @@ def test_backend_nous_pipeline(_reset, monkeypatch):
     # R19.15 / v1.1: the impulse frame renders the human-readable LABEL
     assert "redis pulls" in parked
     # §7 banner: one provenance line, decision lane, initiator=user
-    assert "· router · impulse (decision) |" in parked
+    assert "HERMES-ROUTER BANNER/1 impulse (decision) |" in parked
     assert "initiator=user" in parked
-    assert parked.count("· router ·") == 1
+    assert parked.count("HERMES-ROUTER BANNER/1") == 1
     assert _logged("decision_advisory_parked")
     rows = decision.ledger_recent()
     assert len(rows) == 1
@@ -524,7 +524,7 @@ def test_banner_format_decision_lane(_reset):
         "pre", "z-ai/glm-5.3-flash",
         {"endpoint": "", "tokens_in": 10, "tokens_out": 5, "latency_s": 1.2},
         initiator="user")
-    assert b.startswith("· router · impulse (decision) | pre | z-ai/glm-5.3-flash")
+    assert b.startswith("HERMES-ROUTER BANNER/1 impulse (decision) | pre | z-ai/glm-5.3-flash")
     assert "tok 10/5" in b
     assert "initiator=user" in b
 
@@ -548,7 +548,7 @@ def test_banner_latest_wins_one_per_message(_reset, monkeypatch):
     # R19.16 FIX 4: DISTINCT fired banners STACK; a SAME-task re-fire
     # replaces that task's segment (R9d retry semantics). Both calls here
     # share TASK_ID -> one segment carrying the LATEST verdict.
-    assert out.count("· router ·") == 1
+    assert out.count("HERMES-ROUTER BANNER/1") == 1
     # v1.1: the impulse frame names BOTH options' labels; latest-wins is
     # pinned by the single-segment count (R9d retry semantics elsewhere).
     assert "memcached pulls" in out

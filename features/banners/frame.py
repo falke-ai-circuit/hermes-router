@@ -28,6 +28,11 @@ from typing import Iterable
 
 #: Telegram blockquote line prefix — the frame bar, first on every line.
 FRAME_BAR = "> "
+#: M98 (owner ruling 2026-12-19): every router emit is TITLED with the plugin
+#: name first, so a reader sees at a glance the bytes are the router plugin's
+#: and not main's prose.
+RENDER_TITLE = "HERMES-ROUTER RENDER/1"
+BANNER_TITLE = "HERMES-ROUTER BANNER/1"
 #: A quote line needs a character after the space; a blank line carries U+200B.
 _BLANK = FRAME_BAR + "\u200b"
 #: Fence opener: ``` or ~~~ with an optional info string.
@@ -102,9 +107,10 @@ def banner_block(lines: Iterable[str]) -> str:
 
 def header_line(lane: str, alias: str, domain: str = "\u2014",
                 state: str = "advisory") -> str:
-    """The ONE block header for every lane: RENDER/1 · lane · alias · domain · state."""
-    return "**RENDER/1 \u00b7 %s \u00b7 %s \u00b7 %s \u00b7 %s**" % (
-        str(lane or "").strip(), str(alias or "").strip(),
+    """The ONE block header for every lane:
+    HERMES-ROUTER RENDER/1 · lane · alias · domain · state."""
+    return "**%s \u00b7 %s \u00b7 %s \u00b7 %s \u00b7 %s**" % (
+        RENDER_TITLE, str(lane or "").strip(), str(alias or "").strip(),
         str(domain or "").strip() or "\u2014", str(state or "").strip() or "advisory")
 
 
@@ -112,7 +118,8 @@ def has_header(material: str) -> bool:
     """True when the material already opens with its own RENDER/1 header line."""
     try:
         first = str(material or "").lstrip().split("\n", 1)[0]
-        return first.lstrip("#").strip().startswith("RENDER/1")
+        head = first.lstrip("#").strip().lstrip("*").strip()
+        return head.startswith(RENDER_TITLE) or head.startswith("RENDER/1")
     except Exception:  # noqa: BLE001
         return False
 

@@ -81,7 +81,7 @@ DRAFT = "# draft: I will describe the lab once I have run it."
 #: M97 — the RENDER/1 header the uncensored lane's spec stamps (alias
 #: shadow-self, state advisory). Pinned as a LITERAL so the block's bytes are
 #: asserted, never re-derived from the builder under test.
-HEADER = "**RENDER/1 \u00b7 uncensored \u00b7 shadow-self \u00b7 \u2014 \u00b7 advisory**"
+HEADER = "**HERMES-ROUTER RENDER/1 \u00b7 uncensored \u00b7 shadow-self \u00b7 \u2014 \u00b7 advisory**"
 
 
 def _framed(text):

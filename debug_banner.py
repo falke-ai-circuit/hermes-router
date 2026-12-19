@@ -51,7 +51,13 @@ from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-BANNER_HEAD = "· router ·"
+#: M98 (owner ruling 2026-12-19): every router emit is titled with the plugin
+#: name first — `HERMES-ROUTER BANNER/1` (banner) / `HERMES-ROUTER RENDER/1`
+#: (render block) — so a reader sees at a glance the bytes are the router's,
+#: not main's words.
+BANNER_HEAD = "HERMES-ROUTER BANNER/1"
+#: The pre-M98 head, still recognised when reading persisted/legacy text.
+BANNER_HEAD_LEGACY = "· router ·"
 BANNER_TAIL = "·"
 MAX_BANNER_CHARS = 700          # R19.15: 400 -> 480; D1 v1.1: 480 -> 700 (the
                                 # impulse frame with weights + evidence + band

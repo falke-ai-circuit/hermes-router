@@ -50,12 +50,16 @@ from typing import Any, Dict, Optional, Set
 
 logger = logging.getLogger(__name__)
 
-BANNER_HEAD = "\u00b7 router \u00b7"
+BANNER_HEAD = "HERMES-ROUTER BANNER/1"
+#: The pre-M98 head — persisted rows and older renders still carry it.
+BANNER_HEAD_LEGACY = "\u00b7 router \u00b7"
 #: 2026-12-19: every router emit is framed — a banner line starts with the
-#: Telegram quote bar (`> `) and the `· router ·` head follows it. Both the
-#: old un-framed shape (persisted rows) and the framed shape are recognised.
+#: Telegram quote bar (`> `) and its title follows it. Both the old un-framed
+#: `· router ·` shape (persisted rows) and the M98 titled shape are recognised.
 _QUOTE_BAR = r"(?:>[ \t]*)*"
-_BANNER_LINE_RE = re.compile(r"^[ \t]*%s\u00b7[ \t]*router[ \t]*\u00b7" % _QUOTE_BAR)
+_BANNER_LINE_RE = re.compile(
+    r"^[ \t]*%s(?:\*\*)?(?:HERMES-ROUTER[ \t]+BANNER/1|\u00b7[ \t]*router[ \t]*\u00b7)"
+    % _QUOTE_BAR, re.IGNORECASE)
 #: Continuation lines the banner renderer appends below the L1 head
 #: (debug_banner.format_banner L2/L3: "task ... | sess ... | gate ...", "full: ...").
 _BANNER_CONT_PREFIXES = ("task ", "full: lane=")
@@ -254,23 +258,28 @@ def strip_banner(text: Any) -> str:
 
 
 #: The framed block's first-line marker: features.banners.frame.header_line
-#: renders `> **RENDER/1 · …`, and the render's own `### RENDER/1` header is
-#: framed into the same shape.
-_RENDER_BLOCK_HEAD = "> **RENDER/1"
+#: renders `> **HERMES-ROUTER RENDER/1 · …`, and the render's own `### …`
+#: header is framed into the same shape. M98 titles the plugin first.
+_RENDER_BLOCK_HEAD = "> **HERMES-ROUTER RENDER/1"
+#: The pre-M98 marker — persisted/appended bodies may still carry it.
+_RENDER_BLOCK_HEAD_LEGACY = "> **RENDER/1"
 
 
 def strip_render_section(text: Any) -> Any:
     """Remove the appended lane blocks from a delivered body.
 
-    Every lane's render block is framed and opens with `> **RENDER/1 · <lane> · …`
-    (features.banners.frame); the block is always last, all lanes appended in
-    order. Cut from the earliest marker occurrence to the END of the text.
-    Never raises — an input without the marker comes back unchanged.
+    Every lane's render block is framed and opens with
+    `> **HERMES-ROUTER RENDER/1 · <lane> · …` (features.banners.frame); the
+    block is always last, all lanes appended in order. Cut from the earliest
+    marker occurrence to the END of the text. Never raises — an input without
+    the marker comes back unchanged.
     """
     try:
         if not isinstance(text, str) or not text:
             return text
-        idx = text.find(_RENDER_BLOCK_HEAD)
+        idxs = [i for i in (text.find(_RENDER_BLOCK_HEAD),
+                            text.find(_RENDER_BLOCK_HEAD_LEGACY)) if i >= 0]
+        idx = min(idxs) if idxs else -1
         if idx < 0:
             return text
         prefix = text[:idx]

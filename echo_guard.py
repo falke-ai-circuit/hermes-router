@@ -69,6 +69,24 @@ _POV_SCORE_LINE = re.compile(
     r"(?:explorer|verifier|skeptic|operator|practitioner|outsider)"
     r"\s*:\s*-?\d*\.?\d+", re.I)
 _ROUTER_TAIL = "· router ·"
+#: M98: the plugin-titled banner head (`HERMES-ROUTER BANNER/1`) — both shapes
+#: are router banner tails; the legacy one still appears in persisted bodies.
+_ROUTER_TAIL_TITLES = ("· router ·", "HERMES-ROUTER BANNER/1")
+#: A banner tail line, framed (M97 `> ` bar) or bare, titled or legacy.
+_ROUTER_BANNER_LINE_RE = re.compile(
+    r"(?m)^[ \t]*(?:>[ \t]*)?(?:\*\*)?(?:HERMES-ROUTER[ \t]+BANNER/1"
+    r"|\u00b7[ \t]*router[ \t]*\u00b7)")
+
+
+def _is_banner_tail_line(line: str) -> bool:
+    try:
+        s = str(line or "").strip()
+        while s.startswith(">"):
+            s = s[1:].lstrip()
+        s = s.lstrip("*").strip()
+        return s.startswith(_ROUTER_TAIL_TITLES)
+    except Exception:  # noqa: BLE001
+        return False
 #: A LEADING run of voice:score lines is the projection itself, not an answer.
 #: The tail strip cannot reach it: on an isolated install the delivered body
 #: opened with "explorer: 0.6 | ... verifier: 0.8 | ... operator: 0.9 | ..."
@@ -169,7 +187,7 @@ def _router_tail_without_work(text: str) -> bool:
         lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
         if not lines:
             return False
-        if not lines[-1].startswith(_ROUTER_TAIL):
+        if not _is_banner_tail_line(lines[-1]):
             return False
         low = str(text or "").lower()
         if _SHA_RE.search(low):
@@ -455,7 +473,7 @@ def strip_advisory_echo(text: str) -> "tuple[str, int]":
         # so a routed turn could deliver WITHOUT its banner. Pin the banner tail
         # aside, sanitise the head, put the banner back.
         _banner_tail = ""
-        _bm = re.search(r"(?m)^[ \t]*\u00b7 router \u00b7", body_text)
+        _bm = _ROUTER_BANNER_LINE_RE.search(body_text)
         if _bm and _bm.start() > 0:
             _banner_tail = body_text[_bm.start():]
             body_text = body_text[: _bm.start()]

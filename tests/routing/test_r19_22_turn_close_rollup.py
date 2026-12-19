@@ -58,7 +58,7 @@ def test_rollup_counts_and_confidence_histogram():
                  "tokens_in": 80, "tokens_out": 30, "cost": 0.0001}]
     line = DMT._aggregate_line(3, 270, 120, 0.0005, consumed)
     # D3-DELIVERY rider 2: provenance tag prefixed, byte-exact
-    assert line.startswith("· router · impulse (decision) |")
+    assert line.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     assert "3 verdicts |" in line  # B1 rider 5: no >=0.9 display threshold
     assert "shown >=0.9" not in line
     assert "tok 270/120" in line
@@ -152,20 +152,20 @@ def test_three_lanes_fire_one_turn_all_segments(tmp_path):
     its own tokens/cost — no lane's segment eaten (R19.16 FIX 4 stacking
     survives the rollup change). The block counts as ONE banner."""
     _clear()
-    frontier = ("· router · higher-self (frontier) | completion_audit | "
+    frontier = ("HERMES-ROUTER BANNER/1 higher-self (frontier) | completion_audit | "
                 "z-ai/glm-5.3 | tok 11824/96 | $0.010792 | initiator=user")
     reflex = DMT._aggregate_line(2, 300, 120, 0.0002, [
         {"choice": "opt-1", "confidence": 0.95, "label": "Approach 1",
          "tokens_in": 150, "tokens_out": 60, "cost": 0.0001},
         {"choice": "opt-2", "confidence": 0.85, "label": "Approach 2",
          "tokens_in": 150, "tokens_out": 60, "cost": 0.0001}])
-    uncensored = ("· router · shadow-self (uncensored) | declared | "
+    uncensored = ("HERMES-ROUTER BANNER/1 shadow-self (uncensored) | declared | "
                   "render-model | tok 2000/800 | $0.002100 | initiator=user")
     DB.park_anchor_banner("s-r22", frontier, task_id="t-front")
     DB.park_anchor_banner("s-r22", reflex, task_id="midturn")
     DB.park_anchor_banner("s-r22", uncensored, task_id="t-render")
     block = DB.consume_parked_banner("s-r22")
-    assert block.count("· router ·") == 3  # one segment per lane
+    assert block.count("HERMES-ROUTER BANNER/1") == 3  # one segment per lane
     assert "higher-self (frontier)" in block
     assert "impulse (decision)" in block
     assert "shadow-self (uncensored)" in block

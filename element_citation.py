@@ -58,6 +58,20 @@ _TAG_FALLBACK_RE = re.compile(r"^\s*<\s*turn\b", re.IGNORECASE)
 #: substrate material, and `delivery_decision.strip_markers` strips it as
 #: marker text. A cited block must not re-introduce what that strip removes.
 _LANE_HEAD = "· router ·"
+#: M98: the plugin-titled banner head (`HERMES-ROUTER BANNER/1`) is router
+#: bytes too — both shapes are recognised (legacy rows keep `· router ·`).
+_LANE_HEAD_TITLES = ("· router ·", "HERMES-ROUTER BANNER/1")
+
+
+def _is_lane_head(line: str) -> bool:
+    try:
+        s = str(line or "").strip()
+        while s.startswith(">"):
+            s = s[1:].lstrip()
+        s = s.lstrip("*").strip()
+        return s.startswith(_LANE_HEAD_TITLES)
+    except Exception:  # noqa: BLE001
+        return False
 
 _FENCE_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>```+)(?P<info>.*)$")
 
@@ -117,7 +131,7 @@ def _scrub_block(block: str) -> str:
             scrub = None
         kept: List[str] = []
         for line in str(block or "").splitlines():
-            if line.strip().startswith(_LANE_HEAD):
+            if _is_lane_head(line):
                 continue
             if scrub is not None:
                 try:

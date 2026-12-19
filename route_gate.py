@@ -2035,8 +2035,10 @@ def decide_turn(ctx: Dict[str, Any]) -> GateDecision:
             if _declared_hit:
                 from . import debug_banner as _dbg
 
-                _fail = ("· router · higher-self (frontier) | consult "
-                         "FAILED (routing) — ask not routed ·")
+                _fail = ("%s higher-self (frontier) | consult "
+                         "FAILED (routing) — ask not routed ·"
+                         % str(getattr(_dbg, "BANNER_HEAD", "")
+                               or "HERMES-ROUTER BANNER/1"))
                 if hasattr(_dbg, "park_anchor_banner"):
                     _dbg.park_anchor_banner(session_id, _fail)
                 _pkg_fn("_log_route")(

@@ -449,9 +449,9 @@ def _head() -> str:
     try:
         from ... import debug_banner as _db
 
-        return str(_db.BANNER_HEAD or "· router ·")
+        return str(_db.BANNER_HEAD or "HERMES-ROUTER BANNER/1")
     except Exception:  # noqa: BLE001
-        return "· router ·"
+        return "HERMES-ROUTER BANNER/1"
 
 
 def _group_of_label(label: str) -> str:
@@ -856,9 +856,10 @@ def compose_line(session_id: str) -> str:
         # OWNER RULING 2026-11-07: each LANE carries its OWN banner line. A lane
         # that fired more than once this turn does not get more lines — its one
         # line carries the aggregated totals. M50-26: ONE canonical head per
-        # delivered body — the head opens the block once.
+        # delivered body — the head opens the block once. M98: the head is the
+        # plugin-titled `HERMES-ROUTER BANNER/1` (bold), followed by `·`.
         head = _head()
-        lines = ["%s %s" % (head, kept[0])] + list(kept[1:])
+        lines = ["**%s** \u00b7 %s" % (head, kept[0])] + list(kept[1:])
         return _frame.frame_lines("\n".join(lines))
     except Exception:  # noqa: BLE001 — a render never breaks a delivery
         return ""

@@ -51,24 +51,28 @@ message, split into up to 8 messages, overflow becomes one `.md` file.
 ## 3. The render block
 
 ```
-> **RENDER/1 · <lane> · <alias> · <domain> · <state>**
+> **HERMES-ROUTER RENDER/1 · <lane> · <alias> · <domain> · <state>**
 > <material line 1>
 > <material line 2>
 > ...
-> · router · <banner cells>
+> **HERMES-ROUTER BANNER/1** · <banner cells>
 ```
 
 - **First line is the header** — `frame.header_line(lane, alias, domain, state)`
-  → `**RENDER/1 · <lane> · <alias> · <domain> · <state>**`, framed.
+  → `**HERMES-ROUTER RENDER/1 · <lane> · <alias> · <domain> · <state>**`, framed.
+  The first token is the plugin's **title** (`HERMES-ROUTER`): every emitted
+  byte is identifiable as hermes-router's before any lane word, so a reader can
+  tell at a glance that the block is not main's.
   When the material already carries its own RENDER/1 header line (the uncensored
-  template: `### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill`)
-  the material's header is used instead — no double header (`frame.has_header`).
+  template: `### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill`)
+  the material's header is used instead — no double header (`frame.has_header`,
+  which accepts the titled form and the legacy bare `RENDER/1`).
 - `<alias>`: `shadow-self` (uncensored), `impulse` (decision), `higher-self`
   (frontier). `<domain>` defaults to `—`, `<state>` to `advisory` unless the
   material's own header supplies them.
 - The **material follows verbatim** — no truncation, no reflow.
 - The lane's **banner line sits at the BOTTOM**, framed, same cell template as
-  §4 (the head `· router ·` opens it).
+  §4 (the title `HERMES-ROUTER BANNER/1` opens it).
 - Separated from the body by `RENDER_SECTION_SEP = "\n\n"`.
 - Joined at the very END of the delivered bytes, after the visibility composer
   (`compose_onto` appends the banner at the end and rstrips) — so the block's
@@ -81,10 +85,10 @@ message, split into up to 8 messages, overflow becomes one `.md` file.
 `features/banners/turn_record.py::_render_cells`, framed by the emitter:
 
 ```
-· router · **<alias> (<lane>)** · <trigger> · [×N ·] <model> @ <shim role> · tok <in>/<out> · $<cost>* · <extras> · <detail>
+**HERMES-ROUTER BANNER/1** · **<alias> (<lane>)** · <trigger> · [×N ·] <model> @ <shim role> · tok <in>/<out> · $<cost>* · <extras> · <detail>
 ```
 
-- **One head per delivered body** — `· router ·` opens the block once; stacked
+- **One head per delivered body** — the title `HERMES-ROUTER BANNER/1` opens the block once; stacked
   lanes below carry no head (`compose_line`).
 - Cells, in order: label (`<alias> (<lane>)`), trigger, `×N` only when the lane
   fired more than once, model as dispatched (`<model> @ <shim role>`),

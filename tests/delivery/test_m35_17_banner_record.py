@@ -139,11 +139,14 @@ def _block_split(delivered) -> "tuple[str, str]":
     record. No boundary -> the whole delivery is answer and there is no block.
     """
     d = str(delivered or "")
-    # M97: every router emit is framed, so the block opens with the quote bar
-    # first (`> · router ·`). The unframed head is kept as a fallback.
-    idx = d.find("\n\n> · router ·")
-    if idx < 0:
-        idx = d.find("\n\n· router ·")
+    # M97/M98: every router emit is framed and opens with the plugin title
+    # (`> **HERMES-ROUTER BANNER/1** · …`); the legacy unframed `· router ·`
+    # head is kept as a fallback for persisted rows.
+    for _head in ("\n\n> **HERMES-ROUTER BANNER/1**", "\n\nHERMES-ROUTER BANNER/1",
+                  "\n\n> · router ·", "\n\n· router ·"):
+        idx = d.find(_head)
+        if idx >= 0:
+            break
     if idx < 0:
         return d, ""
     return d[:idx], d[idx + 1:]
@@ -313,7 +316,7 @@ def test_no_banner_grammar_multi_lane_and_hold(monkeypatch, _isolate):
     answer_region, block = _block_split(delivered)
     assert answer_region == "MULTI LANE BODY", delivered
     assert block, "the delivered text must carry one banner block"
-    assert delivered.count("· router ·") == 1, delivered
+    assert delivered.count("HERMES-ROUTER BANNER/1") == 1, delivered
     assert "shadow-self (uncensored)" in block, delivered
     assert len(tr.segments(sid)) >= 3
 

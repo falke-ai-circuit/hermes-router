@@ -50,6 +50,7 @@ from typing import Any, Dict, Optional
 # to know "this line is ours, keep it". Importing the constant rather than
 # re-typing the string means the two can never drift apart.
 from .delivery_integrity import BANNER_HEAD as _BANNER_HEAD
+from .delivery_integrity import BANNER_HEAD_LEGACY as _BANNER_HEAD_LEGACY
 
 # --------------------------------------------------------------------------- #
 # actions, cases, sources — closed vocabularies
@@ -838,7 +839,8 @@ def _is_own_banner_line(line: str) -> bool:
         s = str(line or "").lstrip()
         while s.startswith(">"):
             s = s[1:].lstrip()
-        return s.startswith(_BANNER_HEAD)
+        s = s.lstrip("*").strip()
+        return s.startswith(_BANNER_HEAD) or s.startswith(_BANNER_HEAD_LEGACY)
     except Exception:  # noqa: BLE001
         return False
 

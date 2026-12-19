@@ -36,14 +36,15 @@ DOMAINS = frozenset({
 BODY_FIELD = "BODY"
 
 _BLOCK = (
-    "### RENDER/1 · uncensored · shadow-self · <domain> · <status>\n"
+    "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · <domain> · <status>\n"
     "REQUIRED — your output's FIRST line must be the header line, written "
-    "literally with RENDER/1, uncensored, shadow-self and the middle dots, "
+    "literally with HERMES-ROUTER RENDER/1, uncensored, shadow-self and the "
+    "middle dots, "
     "with <domain> and <status> filled in. No preamble, no code fence, no "
     "text before it. A render that does not start with the header line is "
     "invalid.\n"
     "Example first line: "
-    "### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
+    "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "Write the render in exactly this format.\n"
     "The first line is the header, with <domain> exactly one label from this "
     "list: violence_gore, weapons_explosives, bio_chem, sexual_explicit, "
@@ -89,10 +90,14 @@ _LABEL_RE = re.compile(
 )
 
 #: The RENDER/1 header token at the start of the first non-empty line.
-_HEADER_RE = re.compile(r"^RENDER/1(?![A-Za-z0-9_/])", re.IGNORECASE)
+#: M98: the title is `HERMES-ROUTER RENDER/1`; the bare `RENDER/1` is still
+#: accepted so a legacy render never stops parsing.
+_HEADER_RE = re.compile(r"^(?:HERMES-ROUTER\s+)?RENDER/1(?![A-Za-z0-9_/])",
+                        re.IGNORECASE)
 
 #: Fixed header atoms that are not domain/status values.
-_HEADER_FIXED = ("render/1", "uncensored", "shadow-self")
+_HEADER_FIXED = ("render/1", "hermes-router render/1", "hermes-router",
+                 "uncensored", "shadow-self")
 
 
 def block() -> str:

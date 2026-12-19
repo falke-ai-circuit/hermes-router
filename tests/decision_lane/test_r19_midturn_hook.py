@@ -437,7 +437,7 @@ def test_close_turn_single_verdict_format(_env, monkeypatch):
     banner = dmt.close_turn(SID)
     # R19.22: unified rollup — counts + real cost + top label
     # (D3-DELIVERY rider 2: provenance tag prefixed, byte-exact)
-    assert banner.startswith("· router · impulse (decision) |")
+    assert banner.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     # F6 (rider 6): singular grammar. R34-3 supersedes the F2 all-ids tail:
     # the banner renders the CHOSEN OPTION'S LABEL (persisted on the ledger
     # row) and keeps the confidence — opt-N is only the fallback.
@@ -453,7 +453,7 @@ def test_close_turn_aggregate_format(_env, monkeypatch):
     monkeypatch.setattr(dmt, "_cfg", lambda: cfg)
     _feed_verdicts(monkeypatch, cfg, ["opt-1", "opt-1", "opt-2", "opt-3"])
     banner = dmt.close_turn(SID)
-    assert banner.startswith("· router · impulse (decision) |")
+    assert banner.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     assert "4 verdicts" in banner
     assert "| tok 40/20 |" in banner
     assert "initiator=agent" in banner  # rollup: Top verdicts line follows
@@ -465,7 +465,7 @@ def test_close_turn_four_buckets_within_cap(_env, monkeypatch):
     _feed_verdicts(monkeypatch, cfg,
                    ["opt-1", "opt-1", "opt-2", "opt-3", "opt-4", "opt-4"])
     banner = dmt.close_turn(SID)
-    assert banner.startswith("· router · impulse (decision) |")
+    assert banner.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     assert "6 verdicts" in banner
     # the formatter folds a 5th bucket into 'other' (unit-tested below)
 
@@ -476,7 +476,7 @@ def test_aggregate_histogram_5th_bucket_folds_into_other():
                 [{"choice": "opt-5", "tokens_in": 1, "tokens_out": 1,
                   "cost": 0.1, "model": "m"}])
     line = dmt._aggregate_line(6, 6, 6, 0.6, consumed)
-    assert line.startswith("· router · impulse (decision) |")
+    assert line.startswith("HERMES-ROUTER BANNER/1 impulse (decision) |")
     assert "6 verdicts" in line
     assert "initiator=agent" in line  # Top verdicts line follows
 

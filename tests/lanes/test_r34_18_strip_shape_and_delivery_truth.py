@@ -245,8 +245,8 @@ def test_strip_then_sweep_attaches_the_banner(logged, monkeypatch):
     assert _events(logged, "advisory_echo_stripped")[-1]["chars_removed"] > 0
     # (b) M35-17: the banner is on the RECORD, never in the delivered body
     from hermes_router.features.banners import turn_record as _tr
-    assert "· router ·" not in out
-    assert "· router ·" in _tr.render(SID)
+    assert "HERMES-ROUTER BANNER/1" not in out
+    assert "HERMES-ROUTER BANNER/1" in _tr.render(SID)
     # (c) M35-17: no body capture exists because the body never changed;
     # the park is still consumed, never dropped as undelivered
     dropped = _events(logged, "banner_park_dropped")
@@ -299,8 +299,8 @@ def test_ordering_strip_sweep_then_delivery_attaches(logged, monkeypatch):
     assert sweep["response_chars"] > 0
     # M35-17: the delivered body carries no banner; the record does
     from hermes_router.features.banners import turn_record as _tr
-    assert "· router ·" not in out
-    assert "· router ·" in _tr.render(SID)
+    assert "HERMES-ROUTER BANNER/1" not in out
+    assert "HERMES-ROUTER BANNER/1" in _tr.render(SID)
     assert "turn_closed_undelivered" not in names
     assert _events(logged, "banner_park_dropped") == []
 
@@ -322,7 +322,7 @@ def test_undelivered_is_only_sayable_with_zero_body(logged):
     assert dropped and dropped[-1]["reason"] == "ask_superseded"
     assert dropped[-1]["body_chars"] > 0
     assert dropped[-1]["row_present"] is False
-    assert "· router ·" not in (out or "")
+    assert "HERMES-ROUTER BANNER/1" not in (out or "")
 
     # Same shape but NOTHING landed: now (and only now) "undelivered" is true.
     ac.note_turn_open(SID, "third ask")            # turn 3

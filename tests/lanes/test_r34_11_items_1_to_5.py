@@ -128,7 +128,7 @@ def test_execution_l1_rollup_has_no_top_verdicts_tail(monkeypatch):
     out = dmt._aggregate_line(1, 10, 5, 0.0, _CONSUMED)
     assert "Top verdicts:" not in out
     assert "CREATE A CLASS-LEVEL UMBRELLA" not in out
-    assert out.startswith("· router ·")
+    assert out.startswith("HERMES-ROUTER BANNER/1")
 
 
 def test_impulse_l1_rollup_keeps_the_tail(monkeypatch):

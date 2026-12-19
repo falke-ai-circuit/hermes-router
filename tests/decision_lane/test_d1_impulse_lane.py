@@ -170,7 +170,7 @@ def test_impulse_frame_fail_open_without_weights():
 def test_advisory_park_keeps_banner_under_char_cap():
     # D1 v1.1 regression: the impulse frame (weights + evidence + band +
     # caveat) is long — the parked advisory must NOT truncate the
-    # '· router · impulse (decision)' provenance line off the end
+    # 'HERMES-ROUTER BANNER/1 impulse (decision)' provenance line off the end
     # (MAX_BANNER_CHARS was 480; the caveat frame alone runs ~500c).
     env = _build_env()
     verdict = {"choice": "opt-1", "confidence": 0.9, "alternatives": []}
@@ -299,7 +299,7 @@ def test_banner_lane_key_unchanged():
         lane="decision", trigger="pre", model="m", endpoint="",
         tokens_in=1, tokens_out=1, est_cost=0.0, latency_s=0.0,
         initiator="user")
-    assert b.startswith("· router · impulse (decision)"), b
+    assert b.startswith("HERMES-ROUTER BANNER/1 impulse (decision)"), b
 
 
 # ---------------------------------------------------------------------------

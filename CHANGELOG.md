@@ -1,3 +1,22 @@
+## 6.22.0 — 2026-12-19 (M98: hermes-router title first on every emit)
+
+Owner ruling (2026-12-19): the emit's first token is the plugin's own name, so
+any reader sees at a glance that the bytes are hermes-router's — not main's.
+
+- **Titles** — `frame.RENDER_TITLE = "HERMES-ROUTER RENDER/1"`,
+  `frame.BANNER_TITLE = "HERMES-ROUTER BANNER/1"`; `frame.header_line` now
+  returns `**HERMES-ROUTER RENDER/1 · <lane> · <alias> · <domain> · <state>**`
+  and the banner block head is `**HERMES-ROUTER BANNER/1** · <cells>`.
+- **Parsers accept both** — `frame.has_header`, `unc_template._HEADER_RE`
+  (`^(?:HERMES-ROUTER\s+)?RENDER/1`), `delivery_integrity._BANNER_LINE_RE`,
+  `_RENDER_BLOCK_HEAD` + legacy `_RENDER_BLOCK_HEAD_LEGACY`, `BANNER_HEAD` +
+  `BANNER_HEAD_LEGACY` (`· router ·`), `echo_guard._ROUTER_BANNER_LINE_RE`,
+  `element_citation._is_lane_head`, `delivery_decision._is_own_banner_line`
+  (strips the quote bar and `*` before matching). Legacy `· router ·` and bare
+  `RENDER/1` remain readable on persisted bodies.
+- **Docs** — `EMIT-SPEC.md` §3/§4 and `BANNER-SPEC.md` carry the titled shapes.
+- **Tests** — the pinned literals now use the titled form / `db.BANNER_HEAD`.
+
 ## 6.21.0 — 2026-12-19 (M97: framed emit — one template, three levels)
 
 Contract: `docs/EMIT-SPEC.md` (normative; legacy removal list in §8).
