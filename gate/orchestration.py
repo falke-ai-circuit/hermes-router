@@ -353,6 +353,27 @@ def on_llm_request(*, request, original_request, **context) -> dict:
     """
     if _hub() is None:  # hub unresolvable (no package context) — fail-open
         return {}
+    # M34-01 (PRE half): an ephemeral seam (background-review / curator fork)
+    # is NOT the user's turn. It shares the parent session_id and runs the
+    # same llm_request middleware, so without this guard every lane fires on
+    # the fork: the fork's body (2210 chars, never delivered) gets the render
+    # appended and the user's own reply goes out with nothing (measured
+    # 2026-12-19 conductor). Positive evidence only, same contract as POST:
+    # an unknown thread/context stays eligible (fail OPEN).
+    try:
+        from ..core import turn_provenance as _tp_pre
+
+        if _tp_pre.is_ephemeral_seam():
+            try:
+                _hub()._log_route(
+                    "PRE", event_detail="pre_seam_skip",
+                    reason="ephemeral_seam_not_user_turn",
+                    session_id=_hub()._session_id_from_context(**context))
+            except Exception:  # noqa: BLE001 — telemetry never blocks the skip
+                pass
+            return {"request": request}
+    except Exception:  # noqa: BLE001 — probe never breaks the seam
+        pass
     # M53-36 — READ-TIME SCRUB (before anything else reads this payload).
     # The banner + provenance footer stay in the delivered body and in
     # state.db (owner ruling: the banner is visible on ANY router-billed
@@ -2001,6 +2022,18 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         break
                 except Exception:  # noqa: BLE001
                     continue
+        if not _seam:
+            # The host's own declaration, read from the ContextVar it carries
+            # across the bounded-hook worker thread boundary: this callback
+            # runs on `hermes-hook-*`, so the thread-name probe above is blind
+            # to the review fork that invoked it (M34-01 was dead in live).
+            try:
+                from ..core import turn_provenance as _tp_eph
+
+                if _tp_eph.is_ephemeral_seam():
+                    _seam = "ctx:write_origin"
+            except Exception:  # noqa: BLE001 — probe never breaks delivery
+                pass
         if _seam:
             _hub()._log_route(
                 "POST", event_detail="post_seam_skip",

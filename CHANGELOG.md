@@ -1,3 +1,29 @@
+## 6.24.0 — 2026-12-19 (M101: ephemeral-seam guard survives the bounded-hook worker)
+
+The M34-01 guard — "a background-review fork is not the user's turn" — read
+`threading.current_thread().name`. Hermes' timeout-bounded hook dispatch runs
+every `transform_llm_output` callback on a `hermes-hook-*` worker with the
+caller's ContextVars copied, so the thread name is never "bg-review" inside
+the hook and the guard had gone dead: the review fork's body routed, rendered
+and shipped while the user's own reply went out with nothing (conductor
+2026-12-19 19:45–19:46 UTC: 2210-char review body + 2044 render + 3005
+frontier = `shipped_chars=7172`; the user's 4634-char reply was sent at
+19:45:18 with `render_display_skipped reason=no_material`).
+
+- **Fix** — `core/turn_provenance.is_ephemeral_seam()` (and its mirror in
+  `features/detection/compound_split.py`) also reads the host's own
+  declaration from the ContextVar that DOES cross that boundary:
+  `tools.skill_provenance.get_current_write_origin() == "background_review"`.
+  Thread name stays as the first probe; absent both, fail open.
+- **POST** — `gate/orchestration.py` `_seam` probe gains `ctx:write_origin`,
+  so a review-pass body logs `post_seam_skip reason=ephemeral_seam_not_user_turn
+  seam=ctx:write_origin` and passes through untouched.
+- **PRE** — `on_llm_request` now honours the same guard: an ephemeral seam
+  returns the request untouched and logs `pre_seam_skip` — the review fork no
+  longer fires lanes (uncensored render / frontier anchor) on a body nobody
+  reads, nor steals the turn's lane material.
+- **Tests** — `tests/routing/test_m101_ephemeral_seam_contextvar.py`.
+
 ## 6.23.0 — 2026-12-19 (M99: EMIT-FIELDS/1 — one field schema for every lane)
 
 The field layer of the render block is one grammar across all lanes:

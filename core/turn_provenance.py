@@ -57,6 +57,12 @@ _CURRENT: ContextVar[Optional["TurnProvenance"]] = ContextVar(
 # threads never deliver a user turn, so a provenance row for one would be a
 # row about a body nobody read.
 _EPHEMERAL_THREAD_MARKS = ("bg-review", "curator-review")
+#: The same declaration carried across a thread boundary by the host's
+#: write-origin ContextVar (tools.skill_provenance). The review fork binds
+#: `_memory_write_origin = "background_review"` and turn_context publishes it
+#: to the ContextVar, which a bounded-hook worker inherits via
+#: `contextvars.copy_context()` even though the thread name is its own.
+_EPHEMERAL_WRITE_ORIGINS = ("background_review",)
 
 LANE_MAIN = "main"
 
@@ -291,16 +297,34 @@ def render_is_deliverable(elapsed_s: float,
 
 
 def is_ephemeral_seam() -> bool:
-    """True only on a DECLARED ephemeral thread. Unknown threads are eligible —
+    """True only on a DECLARED ephemeral seam. Unknown threads are eligible —
     absence of a marker is not evidence of a seam (fail-open, same contract as
-    the routing-side probe). Never raises."""
+    the routing-side probe). Never raises.
+
+    Two declarations, same meaning, because the host's hook dispatch crosses a
+    thread: a bounded hook callback (``transform_llm_output``) runs on a
+    ``hermes-hook-*`` worker with the caller's ContextVars COPIED
+    (hermes_cli/plugins_dispatch._run_hook_callback_bounded), so the thread
+    name is lost there while the host's write-origin ContextVar survives.
+    Reading only the thread name made M34-01 dead on every bounded hook:
+    a background-review pass routed and rendered as if it were the user's
+    turn (measured 2026-12-19 conductor: the review fork's 2210-char body got
+    the render appended and shipped, the user's own 4634-char reply went out
+    with nothing)."""
     try:
         name = str(threading.current_thread().name or "")
     except Exception:  # noqa: BLE001
-        return False
+        name = ""
     for mark in _EPHEMERAL_THREAD_MARKS:
         if name == mark or name.startswith(mark + "-"):
             return True
+    try:
+        from tools.skill_provenance import get_current_write_origin
+
+        if str(get_current_write_origin() or "") in _EPHEMERAL_WRITE_ORIGINS:
+            return True
+    except Exception:  # noqa: BLE001 — host context is optional at this seam
+        pass
     return False
 
 

@@ -55,6 +55,10 @@ _CURRENT: ContextVar[Optional["TurnProvenance"]] = ContextVar(
 # threads never deliver a user turn, so a provenance row for one would be a
 # row about a body nobody read.
 _EPHEMERAL_THREAD_MARKS = ("bg-review", "curator-review")
+#: The same declaration carried across a thread boundary by the host's
+#: write-origin ContextVar (tools.skill_provenance) — a bounded hook worker
+#: inherits it via contextvars.copy_context() while the thread name is its own.
+_EPHEMERAL_WRITE_ORIGINS = ("background_review",)
 
 LANE_MAIN = "main"
 
@@ -151,16 +155,27 @@ def render_is_deliverable(elapsed_s: float,
 
 
 def is_ephemeral_seam() -> bool:
-    """True only on a DECLARED ephemeral thread. Unknown threads are eligible —
+    """True only on a DECLARED ephemeral seam. Unknown threads are eligible —
     absence of a marker is not evidence of a seam (fail-open, same contract as
-    the routing-side probe). Never raises."""
+    the routing-side probe). Never raises.
+
+    Mirrors core/turn_provenance.is_ephemeral_seam: the thread name OR the
+    host's write-origin ContextVar (which survives the bounded-hook worker
+    thread boundary)."""
     try:
         name = str(threading.current_thread().name or "")
     except Exception:  # noqa: BLE001
-        return False
+        name = ""
     for mark in _EPHEMERAL_THREAD_MARKS:
         if name == mark or name.startswith(mark + "-"):
             return True
+    try:
+        from tools.skill_provenance import get_current_write_origin
+
+        if str(get_current_write_origin() or "") in _EPHEMERAL_WRITE_ORIGINS:
+            return True
+    except Exception:  # noqa: BLE001 — host context is optional at this seam
+        pass
     return False
 
 
