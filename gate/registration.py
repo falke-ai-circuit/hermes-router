@@ -1420,6 +1420,14 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
         from ..features.banners import turn_record as _tr
 
         banner_line = _tr.lane_banner_line(session_id, lane)
+        if banner_line:
+            # M98: EVERY emit opens with the plugin title — the render block's
+            # bottom banner line included. `lane_banner_line` returns the bare
+            # cell line (label first); without the title the reader cannot
+            # tell the bottom line is hermes-router's (live canary m98v1).
+            banner_line = "**%s** \u00b7 %s" % (
+                getattr(_frame, "BANNER_TITLE", "HERMES-ROUTER BANNER/1"),
+                banner_line)
     except Exception:  # noqa: BLE001 — a missing banner line never blocks a block
         banner_line = ""
     return RENDER_SECTION_SEP + _frame.lane_block(material, banner_line, header)
