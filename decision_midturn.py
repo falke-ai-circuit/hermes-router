@@ -429,8 +429,12 @@ def _msg_text(content: Any) -> str:
 
 
 def _state(session_id: str) -> Dict[str, Any]:
-    return _RUNS.setdefault(session_id, {"count": 0, "consumed": [],
-                                         "pending": [], "last_n": 0})
+    # M94: one key for every seam — staged state lands under the same bare
+    # platform sid that flush/close_turn read (prefixed conversation keys
+    # like agent:main:api_server:dm:api_... converge in the sanitizer).
+    key = _sanitize_session_key(session_id) or str(session_id or "")
+    return _RUNS.setdefault(key, {"count": 0, "consumed": [],
+                                  "pending": [], "last_n": 0})
 
 
 # -----------------------------------------------------------------------
@@ -878,7 +882,7 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
         msgs = request.get("messages") if isinstance(request, dict) else None
         if not isinstance(msgs, list):
             return
-        key = str(session_id)
+        key = _sanitize_session_key(session_id) or str(session_id or "")
         with _LOCK:
             st = _state(key)
             n = len(msgs)
@@ -1374,8 +1378,9 @@ def flush(session_id: str) -> List[str]:
     """Returns and clears the session's pending advisory envelopes
     (max 1, latest-wins). Never raises."""
     try:
+        key = _sanitize_session_key(session_id) or str(session_id or "")
         with _LOCK:
-            st = _RUNS.get(str(session_id or ""))
+            st = _RUNS.get(key)
             pending = list(st.get("pending") or []) if st else []
             if st:
                 st["pending"] = []
@@ -1405,6 +1410,29 @@ def requeue(session_id: str, advisories: Any) -> None:
         return
 
 
+# Platform session-id shapes the tail of a conversation key can end in.
+_SID_TAIL_RE = re.compile(r"^(?:api_\d+_[0-9a-f]+|\d{8}_\d{6}_[0-9a-f]+)$")
+
+
+def _bare_session_id(s: str) -> str:
+    """M94: converge a prefixed conversation key onto the bare platform sid.
+
+    The tool seam hands _handle_hit the prefixed conversation key
+    ('agent:main:api_server:dm:api_...') while the llm_execution / POST
+    edges key on the bare sid ('api_...'). When the tail after the LAST
+    ':' matches a platform sid shape, that tail is the session key. Any
+    other colon-bearing key is returned unchanged — no guessing. Never
+    raises."""
+    try:
+        if ":" in s:
+            tail = s.rsplit(":", 1)[1]
+            if _SID_TAIL_RE.match(tail):
+                return tail
+        return s
+    except Exception:  # noqa: BLE001
+        return s
+
+
 def _sanitize_session_key(raw: Any) -> str:
     """v4.11.4 FIX 3: accept only keys matching the platform session-id
     shape (non-empty, bounded, no whitespace/control chars — a stale or
@@ -1419,13 +1447,16 @@ def _sanitize_session_key(raw: Any) -> str:
     'session:'/'sessions:' prefix is now STRIPPED so every seam
     converges on the bare platform sid (matching route_gate, the
     debug_banner park/consume keys and the ledger rows the POST edges
-    write). Returns the sanitized key or "" (caller falls back)."""
+    write). M94: a prefixed conversation key ('agent:main:api_server:dm:
+    api_...') also converges via _bare_session_id — its sid-shaped tail is
+    the session key. Returns the sanitized key or "" (caller falls back)."""
     try:
         s = str(raw or "").strip()
         if s.startswith("session:"):
             s = s[len("session:"):]
         elif s.startswith("sessions:"):
             s = s[len("sessions:"):]
+        s = _bare_session_id(s)
         if not s or len(s) > 128:
             return ""
         if re.search(r"[\s\x00-\x1f]", s):
@@ -1891,8 +1922,9 @@ def close_turn(session_id: str) -> str:
     counter (turn close = run boundary; unflushed pending advisories die
     here — the verdict stays ledger-only). Never raises."""
     try:
+        key = _sanitize_session_key(session_id) or str(session_id or "")
         with _LOCK:
-            st = _RUNS.get(str(session_id or ""))
+            st = _RUNS.get(key)
             consumed = list(st.get("consumed") or []) if st else []
             if st:
                 st["consumed"] = []
