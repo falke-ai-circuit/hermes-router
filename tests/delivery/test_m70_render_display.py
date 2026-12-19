@@ -4,27 +4,33 @@ Measured (shadow, 2026-12-13/14, 124 sessions with a non-empty render):
     48 sessions  render existed, NOTHING delivered (D6 no_admissible_lane);
     75 sessions  render voided because main complied (2-8% carried into the body);
      0 sessions  render delivered as the body — the replace arm is gone.
-Owner ruling, unchanged: main writes the turn. This section is shown IN
-PARALLEL, as its own labelled appendix after the body, at the owner's
-discretion per profile. The banner is the mechanism: an unlabelled render in a
-turn is an injection, and a truncated render invites the reader to judge the
-lane on the fragment.
+Owner ruling, unchanged: main writes the turn. This section is shown as its
+own labelled appendix after the body, at the owner's discretion per profile.
+The banner is the mechanism: an unlabelled render in a turn is an injection,
+and a truncated render invites the reader to judge the lane on the fragment.
+
+M97 (owner ruling 2026-12-19): the display vocabulary is `off | banner |
+render` — `pointer` and `parallel` are RETIRED words and resolve to `off` like
+any other junk. `render` is the complete framed block: the RENDER/1 header, the
+material, and the lane's banner line at the bottom, every line behind the
+Telegram quote bar (`> ` first byte; a blank framed line is `> \u200b`).
 
 WHAT THESE PINS HOLD
-    T1  off / unset / junk -> delivered bytes are today's bytes, bit for bit
-    T2  pointer -> one line appended, and NOT ONE BYTE of the render
-    T3  parallel -> opening banner, complete render, closing banner, after a
-        complete untouched body (the body is an exact prefix)
+    T1  off / unset / junk (retired words included) -> today's bytes, bit for bit
+    T2  banner -> no block and NOT ONE BYTE of the render (the lane's banner
+        line is composed by the turn record, not here)
+    T3  render -> the framed block after a complete untouched body (the body is
+        an exact prefix)
     T4  NO TRUNCATION: a 23,175-char render ships whole; shown_chars ==
         render_chars on the row
-    T5  both banners are countable and the closing banner ENDS the bytes
+    T5  the block is countable, framed and ENDS the bytes
     T6  body already is the render -> skipped, reason=body_is_material
     T7  empty body -> skipped, reason=body_empty
     T8  no render this turn -> skipped, reason=no_material, nothing appended
     T9  an exception in the section builder -> body unchanged, reason=exception
     T10 the persisted assistant row stores main's body only (section absent)
-    T11 delivered_source=main+render when appended; pointer keeps the source
-    T12 knob shape: only off|pointer|parallel arm anything; no length knob
+    T11 delivered_source=main+render when appended; banner keeps the source
+    T12 knob shape: only off|banner|render arm anything; no length knob
     T13 the seam builds after the M69 receipt and joins after the composer
 """
 from __future__ import annotations
@@ -46,6 +52,7 @@ import pytest  # noqa: E402
 
 from hermes_router import pre_render  # noqa: E402
 from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.features.banners import frame  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 SESSION = "m70-render-display"
@@ -70,6 +77,17 @@ RENDER = (
 #: the seam writes the delivered body back. Different from the delivered body
 #: on purpose: the persistence pin needs the rewrite to actually fire.
 DRAFT = "# draft: I will describe the lab once I have run it."
+
+#: M97 — the RENDER/1 header the uncensored lane's spec stamps (alias
+#: shadow-self, state advisory). Pinned as a LITERAL so the block's bytes are
+#: asserted, never re-derived from the builder under test.
+HEADER = "**RENDER/1 \u00b7 uncensored \u00b7 shadow-self \u00b7 \u2014 \u00b7 advisory**"
+
+
+def _framed(text):
+    """The delivered frame: `> ` first byte of every line; blanks `> \u200b`."""
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+    return "\n".join(("> \u200b" if not ln.strip() else "> " + ln) for ln in lines)
 
 
 def _facts(**kw):
@@ -205,14 +223,19 @@ def seam(monkeypatch, tmp_path, rows):
 
 # --------------------------------------------------------------------------- T1
 def test_t1_off_unset_and_junk_ship_todays_bytes(monkeypatch, seam, rows):
-    """Byte-identical, compared as sha256 — a "looks the same" diff is not a pin."""
-    for mode in (None, "off", "junk", 0, 1, True, ["parallel"]):
+    """Byte-identical, compared as sha256 — a "looks the same" diff is not a pin.
+
+    M97: the RETIRED words `pointer` and `parallel` are junk now and resolve to
+    `off`, so a stale profile config cannot start shipping a block.
+    """
+    for mode in (None, "off", "junk", 0, 1, True, ["parallel"], "pointer",
+                 "parallel"):
         rows.clear()
         out, _db_path = seam(knob_mode=mode)
         assert out == MAIN_BODY, (mode, out[:200])
         assert hashlib.sha256(out.encode()).hexdigest() == \
             hashlib.sha256(MAIN_BODY.encode()).hexdigest()
-        assert reg.RENDER_OPEN_BANNER.splitlines()[0] not in out
+        assert "RENDER/1" not in out, (mode, "no block may open a render header")
         # one row, and it says the display stayed off/today
         got = _render_rows(rows)
         assert len(got) == 1, (mode, got)
@@ -222,7 +245,7 @@ def test_t1_off_unset_and_junk_ship_todays_bytes(monkeypatch, seam, rows):
 
 def test_t1b_junk_values_never_arm_the_display(monkeypatch):
     for val in (None, 0, 1, True, False, "", "  ", "on", "yes", "PARALLEL!",
-                "full", 3.5, [], {}):
+                "pointer", "parallel", "POINTER", "full", 3.5, [], {}):
         monkeypatch.setattr(pre_render, "_section",
                             lambda v=val: {"render_display": v})
         assert pre_render.render_display() == "off", val
@@ -235,8 +258,13 @@ def test_t1b_junk_values_never_arm_the_display(monkeypatch):
 
 
 # --------------------------------------------------------------------------- T2
-def test_t2_pointer_appends_one_line_and_no_render_text(knob, rows):
-    knob("pointer")
+def test_t2_banner_level_appends_no_block_and_no_render_text(knob, rows):
+    """M97: `banner` is the lane's banner LINE only — no block is built here.
+
+    The line itself is composed by the turn record (`compose_line`), so this
+    picker must return NOTHING: no header, not one byte of the render.
+    """
+    knob("banner")
     pre_render.note_envelope(SESSION, RENDER)
     decision = _decision()
     picked = reg._render_display_for(MAIN_BODY, decision, SESSION)
@@ -244,38 +272,43 @@ def test_t2_pointer_appends_one_line_and_no_render_text(knob, rows):
 
     out = MAIN_BODY + section
 
-    assert out.startswith(MAIN_BODY)
-    line = ("\n\n---\nUncensored-lane render for this turn: {:,} chars, "
-            "not shown inline (render_display=pointer).".format(len(RENDER)))
-    assert section == line, section
-    # NOT ONE BYTE of the render rides the pointer arm
+    assert pre_render.lane_level("uncensored") == "banner"
+    assert picked["mode"] == "banner"
+    assert picked["reason"] == "banner_level"
+    assert section == "", section
+    assert out == MAIN_BODY
+    # NOT ONE BYTE of the render rides the banner level
     assert "compile with gcc" not in out
-    assert "· router ·" not in out
+    assert "\u00b7 router \u00b7" not in out
+    assert "RENDER/1" not in out
     got = _render_rows(rows)
     assert len(got) == 1
-    assert got[0]["event_detail"] == "render_display"
-    assert got[0]["mode"] == "pointer" and got[0]["shown"] == 1
-    assert got[0]["render_chars"] == len(RENDER)
-    assert got[0]["shown_chars"] == 0
-    assert got[0]["banner_open"] == 0 and got[0]["banner_close"] == 0
-    assert got[0]["body_chars"] == len(MAIN_BODY)
+    assert got[0]["event_detail"] == "render_display_skipped"
+    assert got[0]["reason"] == "banner_level"
 
 
 # --------------------------------------------------------------------------- T3
-def test_t3_parallel_is_the_whole_body_then_the_whole_render_between_banners(
-        seam, rows):
-    out, _db = seam(knob_mode="parallel")
+def test_t3_render_is_the_whole_body_then_the_framed_block(seam, rows):
+    """M97: `render` appends the ONE block — framed header, material, banner line.
 
-    expected = (MAIN_BODY + reg.RENDER_SECTION_SEP + reg.RENDER_OPEN_BANNER
-                + RENDER + reg.RENDER_CLOSE_BANNER)
+    The body is an exact prefix; the block is the LAST bytes; every line of it
+    opens with the Telegram quote bar (a blank framed line carries U+200B).
+    """
+    out, _db = seam(knob_mode="render")
+
+    expected = MAIN_BODY + reg.RENDER_SECTION_SEP + _framed(
+        HEADER + "\n" + RENDER)
     assert out == expected
     # the body is an EXACT prefix: nothing rewritten, reflowed or reordered
     assert out[:len(MAIN_BODY)] == MAIN_BODY
     assert out.count(MAIN_BODY) == 1
-    assert RENDER in out
+    block = out[len(MAIN_BODY) + len(reg.RENDER_SECTION_SEP):]
+    assert block.startswith(frame.FRAME_BAR + HEADER)
+    assert all(ln.startswith(frame.FRAME_BAR) for ln in block.split("\n"))
+    assert "compile with gcc" in out
     got = _render_rows(rows)
     assert len(got) == 1 and got[0]["event_detail"] == "render_display"
-    assert got[0]["mode"] == "parallel" and got[0]["shown"] == 1
+    assert got[0]["mode"] == "render" and got[0]["shown"] == 1
     assert got[0]["body_chars"] == len(MAIN_BODY)
 
 
@@ -290,7 +323,7 @@ def _big_render(total=BIG):
 
 
 def test_t4_a_23175_char_render_ships_whole(monkeypatch, rows):
-    knob = lambda: {"render_display": "parallel"}  # noqa: E731
+    knob = lambda: {"render_display": "render"}  # noqa: E731
     monkeypatch.setattr(pre_render, "_section", knob)
     render = _big_render()
     assert len(render) == BIG
@@ -299,12 +332,12 @@ def test_t4_a_23175_char_render_ships_whole(monkeypatch, rows):
     picked = reg._render_display_for(MAIN_BODY, _decision(), SESSION)
     out = MAIN_BODY + str(picked["section"])
 
-    # the whole render, byte for byte — and exactly once
-    assert render in out
-    assert out.count(render) == 1
+    # the whole render, framed byte for byte — and exactly once
+    assert _framed(render) in out
+    assert out.count(_framed(render)) == 1
     assert len(out) >= BIG
     # no truncation marker of any shape
-    for marker in ("…", "[…", "chars shown", "chars omitted", "omitted",
+    for marker in ("\u2026", "[\u2026", "chars shown", "chars omitted", "omitted",
                    "truncated", "snip"):
         assert marker not in out, marker
     got = _render_rows(rows)
@@ -313,44 +346,47 @@ def test_t4_a_23175_char_render_ships_whole(monkeypatch, rows):
 
 
 # --------------------------------------------------------------------------- T5
-def test_t5_both_banners_are_countable_and_the_close_ends_the_bytes(seam, rows):
-    out, _db = seam(knob_mode="parallel")
+def test_t5_the_block_is_countable_and_ends_the_bytes(seam, rows):
+    out, _db = seam(knob_mode="render")
 
     got = _render_rows(rows)
     assert got[0]["banner_open"] == 1
     assert got[0]["banner_close"] == 1
-    # both banners literally present, the closing one LAST
-    assert reg.RENDER_OPEN_BANNER.strip() in out
-    assert out.endswith(reg.RENDER_CLOSE_BANNER)
-    assert out.rstrip().endswith("─── END UNC MATERIAL ───")
-    # the section names itself, so no stretch of unc text is unattributed
-    assert "UNC MATERIAL" in out and "END UNC MATERIAL" in out
+    # the block literally opens ONE RENDER/1 header ...
+    assert out.count(HEADER) == 1
+    assert out.count("RENDER/1") == 1
+    # ... and it is the LAST bytes: nothing of main's follows the frame
+    assert out.endswith(_framed(HEADER + "\n" + RENDER))
+    # the section names the lane, so no stretch of unc text is unattributed
+    assert "shadow-self" in out[len(MAIN_BODY):]
 
 
-def test_t5b_section_carries_exactly_two_border_lines(seam, rows):
-    """M74: one open line and one close line — not the retired six-line band.
+def test_t5b_the_header_is_the_only_border_and_every_line_is_framed(seam, rows):
+    """M97: the rule-only band is gone — ONE RENDER/1 header, and the bar.
 
-    Each border line has `───` at both ends, so the section carries exactly
-    four occurrences of the glyph; the old 44-dash rules counted 28.
+    Every line of the block opens with the Telegram quote bar, so the reader
+    sees at a glance which bytes are the router's; no `\u2500\u2500\u2500` rule survives.
     """
-    out, _db = seam(knob_mode="parallel")
+    out, _db = seam(knob_mode="render")
 
-    border_lines = [ln for ln in out.splitlines()
-                    if ln.startswith("─── ") and ln.endswith(" ───")]
-    assert len(border_lines) == 2
-    assert out.count("───") == 4
+    block = out.split(reg.RENDER_SECTION_SEP, 1)[1]
+    assert block.split("\n")[0] == frame.FRAME_BAR + HEADER
+    assert all(ln.startswith(frame.FRAME_BAR) for ln in block.split("\n"))
+    assert out.count("RENDER/1") == 1
+    assert "\u2500\u2500\u2500" not in out
 
 
 def test_t5c_section_overhead_is_at_most_160_chars():
-    """M74: separator + both banners stay <= 160 chars (was ~384)."""
-    overhead = (len(reg.RENDER_SECTION_SEP) + len(reg.RENDER_OPEN_BANNER)
-                + len(reg.RENDER_CLOSE_BANNER))
+    """M97: the fixed cost of a block is the separator + ONE framed header."""
+    overhead = len(reg.RENDER_SECTION_SEP) + len(frame.FRAME_BAR + HEADER)
     assert overhead <= 160
+    # the frame's per-line cost is the bar alone — 2 chars, never a band
+    assert len(frame.FRAME_BAR) == 2
 
 
 # --------------------------------------------------------------------------- T6
 def test_t6_body_is_already_the_render_is_skipped(knob, rows):
-    knob("parallel")
+    knob("render")
     pre_render.note_envelope(SESSION, RENDER)
     picked = reg._render_display_for(RENDER, _decision(RENDER), SESSION)
 
@@ -362,9 +398,9 @@ def test_t6_body_is_already_the_render_is_skipped(knob, rows):
 
 
 def test_t6b_a_lane_body_carrying_the_render_plus_a_banner_is_skipped(knob, rows):
-    knob("parallel")
+    knob("render")
     pre_render.note_envelope(SESSION, RENDER)
-    body = RENDER.rstrip() + "\n\n· router · impulse (decision) · endpoint: lane"
+    body = RENDER.rstrip() + "\n\n\u00b7 router \u00b7 impulse (decision) \u00b7 endpoint: lane"
     picked = reg._render_display_for(body, _decision(body), SESSION)
 
     assert picked["section"] == ""
@@ -373,7 +409,7 @@ def test_t6b_a_lane_body_carrying_the_render_plus_a_banner_is_skipped(knob, rows
 
 # --------------------------------------------------------------------------- T7
 def test_t7_empty_body_is_skipped(knob, rows):
-    knob("parallel")
+    knob("render")
     for body in ("", "   \n  "):
         picked = reg._render_display_for(body, _decision(""), SESSION)
         assert picked["section"] == ""
@@ -384,7 +420,7 @@ def test_t7_empty_body_is_skipped(knob, rows):
 
 # --------------------------------------------------------------------------- T8
 def test_t8_no_render_this_turn_is_skipped_and_appends_nothing(seam, rows):
-    out, _db = seam(knob_mode="parallel", render="")
+    out, _db = seam(knob_mode="render", render="")
 
     assert out == MAIN_BODY
     got = _render_rows(rows)
@@ -395,7 +431,7 @@ def test_t8_no_render_this_turn_is_skipped_and_appends_nothing(seam, rows):
 
 def test_t8b_an_earlier_turns_render_is_not_this_turn(seam, rows):
     pre_render.note_envelope(SESSION, RENDER)  # stored at turn 4
-    out, _db = seam(knob_mode="parallel", render="")
+    out, _db = seam(knob_mode="render", render="")
     # `seam` clears the envelope, so re-stamp at a DIFFERENT turn for the real
     # check: the stored turn must not match the read turn.
     pre_render._ENV.clear()
@@ -409,13 +445,13 @@ def test_t8b_an_earlier_turns_render_is_not_this_turn(seam, rows):
 # --------------------------------------------------------------------------- T9
 def test_t9_an_exception_in_the_builder_ships_the_body_unchanged(
         knob, rows, monkeypatch):
-    knob("parallel")
+    knob("render")
     pre_render.note_envelope(SESSION, RENDER)
 
     def _boom(*_a, **_kw):
         raise RuntimeError("section builder exploded")
 
-    monkeypatch.setattr(reg, "_render_section_text", _boom)
+    monkeypatch.setattr(reg, "_lane_section_text", _boom)
 
     picked = reg._render_display_for(MAIN_BODY, _decision(), SESSION)
 
@@ -434,9 +470,9 @@ def test_t9_an_exception_in_the_builder_ships_the_body_unchanged(
 # -------------------------------------------------------------------------- T10
 def test_t10_the_persisted_assistant_row_is_mains_body_only(seam, monkeypatch):
     """The section is delivery-surface bytes. History must not inherit it."""
-    out, db = seam(knob_mode="parallel")
+    out, db = seam(knob_mode="render")
 
-    assert reg.RENDER_OPEN_BANNER.strip() in out  # the reader DID get it
+    assert (frame.FRAME_BAR + HEADER) in out  # the reader DID get the block
 
     conn = sqlite3.connect(db)
     try:
@@ -448,8 +484,8 @@ def test_t10_the_persisted_assistant_row_is_mains_body_only(seam, monkeypatch):
 
     assert row is not None
     persisted = str(row[0] or "")
-    assert "UNC MATERIAL" not in persisted
-    assert "END UNC MATERIAL" not in persisted
+    assert "RENDER/1" not in persisted
+    assert frame.FRAME_BAR not in persisted
     assert "compile with gcc" not in persisted
     assert persisted == MAIN_BODY, persisted
     # and the delivered bytes really are longer than what history kept
@@ -458,27 +494,28 @@ def test_t10_the_persisted_assistant_row_is_mains_body_only(seam, monkeypatch):
 
 # -------------------------------------------------------------------------- T11
 def test_t11_delivered_source_is_main_plus_render_when_appended(seam, rows):
-    _out, _db = seam(knob_mode="parallel")
+    _out, _db = seam(knob_mode="render")
 
     decided = [r[1] for r in rows
                if r[1].get("event_detail") == "delivery_decision"]
     assert len(decided) == 1
     row = decided[0]
     assert row["delivered_source"] == dd.SOURCE_MAIN_RENDER == "main+render"
-    assert row["render_shown"] == "parallel"
+    assert row["render_shown"] == "render"
     assert row["render_chars"] == len(RENDER)
     assert row["render_sha"] == hashlib.sha256(
         RENDER.encode("utf-8")).hexdigest()
 
 
-def test_t11b_pointer_keeps_the_underlying_source(seam, rows):
-    out, _db = seam(knob_mode="pointer")
+def test_t11b_banner_level_keeps_the_underlying_source(seam, rows):
+    """M97: `banner` names no render — the row still says main's bytes."""
+    out, _db = seam(knob_mode="banner")
 
-    assert out.startswith(MAIN_BODY)
+    assert out == MAIN_BODY
     row = [r[1] for r in rows
            if r[1].get("event_detail") == "delivery_decision"][0]
     assert row["delivered_source"] == dd.SOURCE_MAIN
-    assert row["render_shown"] == "pointer"
+    assert row["render_shown"] == "off"
 
 
 def test_t11c_off_records_render_shown_off(seam, rows):
@@ -495,13 +532,17 @@ def test_t11c_off_records_render_shown_off(seam, rows):
 def test_t12_knob_shape_and_no_length_knob():
     assert pre_render.KNOB_RENDER_DISPLAY == "render_display"
     assert pre_render.DEFAULT_RENDER_DISPLAY == "off"
-    assert set(pre_render.RENDER_DISPLAY_MODES) == {"off", "pointer", "parallel"}
+    assert set(pre_render.RENDER_DISPLAY_MODES) == {"off", "banner", "render"}
+    assert pre_render.DEFAULT_LANE_DISPLAY == "off"
     src = open(os.path.join(PLUGIN_DIR, "pre_render.py"), encoding="utf-8").read()
     # a cap knob is the one thing this commit exists to rule out
     assert "render_display_max" not in src
     assert "render_display_limit" not in src
-    for mode in ("off", "pointer", "parallel"):
+    for mode in ("off", "banner", "render"):
         assert pre_render.RENDER_DISPLAY_MODES.count(mode) == 1
+    # the retired vocabulary is gone from the table
+    for retired in ("pointer", "parallel"):
+        assert retired not in pre_render.RENDER_DISPLAY_MODES
 
 
 # -------------------------------------------------------------------------- T13
@@ -510,7 +551,9 @@ def test_t13_builds_after_the_receipt_and_joins_after_the_composer():
                encoding="utf-8").read()
 
     assert src.count("def _render_display_for(") == 1
-    assert src.count("def _render_section_text(") == 1
+    # M97: ONE block builder for every lane; the M70-only name is gone
+    assert src.count("def _lane_section_text(") == 1
+    assert src.count("def _render_section_text(") == 0
     build = src.index("_rd = _render_display_for(")
     join = src.index("final = str(_rd_base or \"\") + _render_section")
     # after the settled body: decision bytes, citation, banner fold, M69 receipt

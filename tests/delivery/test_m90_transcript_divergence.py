@@ -1,15 +1,15 @@
 """M90 — transcript vs delivery on bodies that differ BY DESIGN.
 
 Two delivery shapes make delivered != transcript without any defect:
-  (A) render_display `parallel` — the delivered body carries the appended
-      UNC MATERIAL appendix, the persisted row stores main's body only (M70).
+  (A) render_display `render` — the delivered body carries the appended framed
+      RENDER/1 block, the persisted row stores main's body only (M70/M97).
   (B) `reask_delivered` — the accepted tailored re-ask body ships while the
       persisted row kept main's original draft.
 
 PINS
-    P1  delivered = main body + "\\n\\n" + RENDER_OPEN_BANNER + render +
-        RENDER_CLOSE_BANNER, transcript = main body -> check says ok.
-    P2  opening banner present, closing banner missing -> still ok.
+    P1  delivered = main body + "\\n\\n" + the framed RENDER/1 block (header +
+        framed material + the lane's banner line), transcript = main body -> ok.
+    P2  the block with no bottom banner line -> still ok.
     P3  negative control: a genuinely different delivered body still reports
         DIVERGENT; same-length-different-text too.
     P4  accepted re-ask body -> the persisted transcript row equals the
@@ -36,6 +36,7 @@ from hermes_router import (config_access, frames, pre_render,  # noqa: E402
                            provenance_footer as pf, reask, router_core, state)
 from hermes_router.core import delivery_integrity as di  # noqa: E402
 from hermes_router.core import session_store  # noqa: E402
+from hermes_router.features.banners import frame  # noqa: E402
 from hermes_router.features.detection import domain_gate  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
@@ -77,10 +78,21 @@ def _db(tmp_path, rows, obligations, session_key=SESSION_KEY):
     return str(p)
 
 
+#: M97 — the block's header (uncensored lane, alias shadow-self, advisory).
+HEADER = frame.header_line("uncensored", "shadow-self", "\u2014", "advisory")
+#: The lane's banner line that rides at the BOTTOM of its block.
+BANNER_LINE = ("**shadow-self (uncensored)** \u00b7 flagged \u00b7 m-1 @ api.example"
+               " \u00b7 tok 11/3 \u00b7 $0.00012")
+
+
 def _appendix(render=RENDER, close=True):
-    return (reg.RENDER_SECTION_SEP + reg.RENDER_OPEN_BANNER + render
-            + reg.RENDER_CLOSE_BANNER if close else
-            reg.RENDER_SECTION_SEP + reg.RENDER_OPEN_BANNER + render)
+    """The delivered appendix: separator + the ONE framed RENDER/1 block.
+
+    `close=False` drops the lane's banner line from the bottom of the block —
+    the strip must still cut the block.
+    """
+    return reg.RENDER_SECTION_SEP + frame.lane_block(
+        render, BANNER_LINE if close else "", HEADER)
 
 
 @pytest.fixture(autouse=True)

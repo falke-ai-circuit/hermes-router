@@ -147,14 +147,24 @@ KNOB_WORK_RECEIPT = "work_receipt"
 #: invites the reader to judge the lane on the fragment.
 KNOB_RENDER_DISPLAY = "render_display"
 DEFAULT_RENDER_DISPLAY = "off"
-RENDER_DISPLAY_MODES = ("off", "pointer", "parallel")
-#: Part F (m83): parallel display of the lane-injected material for the two
+#: Owner ruling 2026-12-19: THREE showing levels for every lane, one vocabulary:
+#:   off     -> nothing emitted for the lane
+#:   banner  -> the lane's banner line only
+#:   render  -> the lane's complete block, banner line at the block's bottom
+RENDER_DISPLAY_MODES = ("off", "banner", "render")
+#: Part F (m83): display of the lane-injected material for the two
 #: other lanes — same vocabulary as `render_display`, default off (an unset
-#: knob is today's bytes). `pointer` names the size only; `parallel` appends
-#: the exact text the lane injected this turn inside a labelled section.
+#: knob is today's bytes). One vocabulary for every lane: off | banner | render.
 KNOB_DECISION_ADVISORY_DISPLAY = "decision_advisory_display"
 KNOB_FRONTIER_CONSULT_DISPLAY = "frontier_consult_display"
 DEFAULT_LANE_DISPLAY = "off"
+#: lane key -> display knob. One table, all lanes; a lane registered later adds
+#: its row here (and its knob to plugin.yaml) and uses the same emit path.
+LANE_LEVEL_KNOBS = {
+    "uncensored": KNOB_RENDER_DISPLAY,
+    "decision": KNOB_DECISION_ADVISORY_DISPLAY,
+    "frontier": KNOB_FRONTIER_CONSULT_DISPLAY,
+}
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
 #: "unc_lane_render" was quoted back by the model as proof of externality and
@@ -563,6 +573,23 @@ def decision_advisory_display() -> str:
 def frontier_consult_display() -> str:
     """`frontier_consult_display` — frontier-lane material display (Part F)."""
     return _display_mode(KNOB_FRONTIER_CONSULT_DISPLAY)
+
+
+def lane_level(lane: str) -> str:
+    """The showing level of one lane: off | banner | render.
+
+    One vocabulary for every lane; a lane with no knob row is `banner` (the
+    pre-levels behaviour: its banner line ships, no block). Unreadable config
+    resolves to `off` through `_display_mode`.
+    """
+    try:
+        key = str(lane or "").strip().lower()
+        knob = LANE_LEVEL_KNOBS.get(key)
+        if not knob:
+            return "banner"
+        return _display_mode(knob)
+    except Exception:  # noqa: BLE001
+        return "off"
 
 
 # --------------------------------------------------------------------------

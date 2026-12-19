@@ -835,7 +835,10 @@ def _is_own_banner_line(line: str) -> bool:
     `delivery_integrity.strip_banner`, which only treats lead/tail as banner.
     """
     try:
-        return str(line or "").lstrip().startswith(_BANNER_HEAD)
+        s = str(line or "").lstrip()
+        while s.startswith(">"):
+            s = s[1:].lstrip()
+        return s.startswith(_BANNER_HEAD)
     except Exception:  # noqa: BLE001
         return False
 

@@ -614,12 +614,11 @@ def on_transform_llm_output_guarded(**kwargs):
                 "render_chars": int(_rd.get("render_chars") or 0),
                 "render_sha": str(_rd.get("render_sha") or ""),
             }
-            if _render_section and str(_rd.get("render_shown") or "") == "parallel":
+            if _render_section and str(_rd.get("render_shown") or "") == "render":
                 # §4: the delivery row says main+render — main's body, plus the
-                # lane's render appended after it. `pointer` keeps the
-                # underlying source and only names the size. The DECISION is
-                # untouched (it still named main's bytes); this is the edge's
-                # fact.
+                # lane's render block appended after it (the `render` level).
+                # The DECISION is untouched (it still named main's bytes); this
+                # is the edge's fact.
                 _render_extras["delivered_source"] = _dd.SOURCE_MAIN_RENDER
         except Exception:  # noqa: BLE001 — a display never costs a turn
             _render_section = ""
@@ -1399,38 +1398,31 @@ def _attach_work_receipt(body, decision, session_id: str):
 # agent rightly disowns. The COMPLETE render ships (no cap, no elision): a
 # truncated render invites the reader to judge the lane on the fragment.
 # --------------------------------------------------------------------------- #
-#: M74 (owner ruling 2026-12-15): six lines of border text (~384 chars) was too
-#: much. The debug `· router · shadow-self (uncensored)` line ALREADY names the
-#: lane and the model; what must remain here is only the attribution of the
-#: section's ends. Slim the border, never the attribution: one line per banner,
-#: same UNC MATERIAL / END UNC MATERIAL tokens, no rule-only line.
+#: One separator between the settled body and the render block.
 RENDER_SECTION_SEP = "\n\n"
-RENDER_OPEN_BANNER = (
-    "─── UNC MATERIAL · uncensored-lane render · not main's words ───\n"
-)
-#: Byte-identical on every turn that appends a section, so its presence is a
-#: countable check (`banner_close=1`) and never a per-turn flourish.
-RENDER_CLOSE_BANNER = (
-    "─── END UNC MATERIAL ───\n"
-)
 
 
-def _render_section_text(mode: str, render: str) -> str:
-    """The exact bytes M70 appends for `render` under `mode`. Never truncates.
+def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
+                       session_id: str = "") -> str:
+    """The ONE render block for every lane (owner ruling 2026-12-19).
 
-    `pointer` names the size and deliberately carries no render text; `parallel`
-    carries the WHOLE render between its two banners. The render is pasted
-    verbatim — one newline is added only when the render does not already end
-    with one, so the closing rule starts on its own line. Never raises.
+    Template: RENDER/1 header (the material's own when it carries one) + the
+    complete material + the lane's banner line at the BOTTOM, every line framed
+    by features.banners.frame. Never truncates, never raises.
     """
-    if mode == "pointer":
-        # Pointer text is untouched by M74: it carries no render section, so
-        # it keeps the M69 receipt's `---` separator.
-        return ("\n\n---\n"
-                + "Uncensored-lane render for this turn: {:,} chars, not shown "
-                  "inline (render_display=pointer).".format(len(render)))
-    body = render if render.endswith("\n") else render + "\n"
-    return RENDER_SECTION_SEP + RENDER_OPEN_BANNER + body + RENDER_CLOSE_BANNER
+    from ..features.banners import frame as _frame
+
+    header = _frame.header_line(
+        lane, str(spec.get("alias") or lane), "\u2014",
+        str(spec.get("state") or "advisory"))
+    banner_line = ""
+    try:
+        from ..features.banners import turn_record as _tr
+
+        banner_line = _tr.lane_banner_line(session_id, lane)
+    except Exception:  # noqa: BLE001 — a missing banner line never blocks a block
+        banner_line = ""
+    return RENDER_SECTION_SEP + _frame.lane_block(material, banner_line, header)
 
 
 def _render_display_row(picked: Dict[str, object], session_id: str,
@@ -1464,53 +1456,36 @@ def _render_display_row(picked: Dict[str, object], session_id: str,
         pass
 
 
-#: Part F (m83) — the lane-material sections, one spec table for ALL three
-#: lanes (uncensored / decision / frontier): appended AFTER the settled body,
-#: never edits it. Part B (M93) added the uncensored entry so ONE picker can
-#: serve all three lanes through the unified lane-material store.
+#: ONE spec table for ALL three lanes (uncensored / decision / frontier) and
+#: any lane registered later: the lane key, the display knob, the display
+#: alias used in the block header, and the block's state word. The block
+#: template itself lives in features.banners.frame (one emit path).
 LANE_DISPLAY_SPECS = {
     "uncensored": {
         "knob": "render_display",
         "reader": "render_display",
         "event": "render_display",
-        "open": RENDER_OPEN_BANNER,
-        "close": RENDER_CLOSE_BANNER,
+        "alias": "shadow-self",
         "label": "Render-lane material",
-        "pointer_label": "Uncensored-lane render",
-        "sep": RENDER_SECTION_SEP,
+        "state": "advisory",
     },
     "decision": {
         "knob": "decision_advisory_display",
         "reader": "decision_advisory_display",
         "event": "decision_display",
-        "open": ("─── DECISION MATERIAL · impulse (decision) · "
-                 "advisory, not main's words ───\n"),
-        "close": "─── END DECISION MATERIAL ───\n",
+        "alias": "impulse",
         "label": "Decision-lane material",
+        "state": "advisory",
     },
     "frontier": {
         "knob": "frontier_consult_display",
         "reader": "frontier_consult_display",
         "event": "frontier_display",
-        "open": ("─── FRONTIER MATERIAL · higher-self (frontier) · "
-                 "consult, not main's words ───\n"),
-        "close": "─── END FRONTIER MATERIAL ───\n",
+        "alias": "higher-self",
         "label": "Frontier-lane consult",
+        "state": "advisory",
     },
 }
-
-
-def _lane_section_text(mode: str, material: str, spec: Dict[str, str]) -> str:
-    """Exact bytes for a lane-material display section. Never truncates."""
-    if mode == "pointer":
-        p_label = str(spec.get("pointer_label") or spec["label"])
-        return ("\n\n---\n" + "{label} for this turn: {n:,} chars, not shown "
-                "inline ({knob}=pointer).".format(label=p_label,
-                                                  n=len(material),
-                                                  knob=spec["knob"]))
-    body = material if material.endswith("\n") else material + "\n"
-    sep = str(spec.get("sep") or "\n\n")
-    return sep + spec["open"] + body + spec["close"]
 
 
 def _lane_display_pick(body, decision, session_id: str,
@@ -1539,6 +1514,11 @@ def _lane_display_pick(body, decision, session_id: str,
         if mode == "off":
             picked["reason"] = "knob_off"
             return picked
+        if mode == "banner":
+            # Banner level: the lane's banner line only — composed by
+            # turn_record.compose_line, never a block here.
+            picked["reason"] = "banner_level"
+            return picked
         text = str(body or "")
         if decision is None:
             picked["reason"] = "exception"
@@ -1563,16 +1543,14 @@ def _lane_display_pick(body, decision, session_id: str,
         if material.strip() in text:
             picked["reason"] = "body_is_material"
             return picked
-        if lane == "uncensored":
-            picked["section"] = _render_section_text(mode, material)
-        else:
-            picked["section"] = _lane_section_text(mode, material, spec)
+        picked["section"] = _lane_section_text(
+            lane, material, spec, str(session_id or ""))
         picked["reason"] = "appended"
         picked["shown_mode"] = mode
         picked["render_shown"] = mode
-        picked["shown_chars"] = len(material) if mode == "parallel" else 0
-        picked["banner_open"] = int(mode == "parallel")
-        picked["banner_close"] = int(mode == "parallel")
+        picked["shown_chars"] = len(material)
+        picked["banner_open"] = 1
+        picked["banner_close"] = 1
         return picked
     except Exception:  # noqa: BLE001 — display may never break a turn
         picked["reason"] = "exception"

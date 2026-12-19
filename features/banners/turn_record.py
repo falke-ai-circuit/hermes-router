@@ -708,8 +708,16 @@ def _priced_cost(m: Dict[str, Any]) -> Tuple[float, bool]:
 
 
 def _render_cells(m: Dict[str, Any]) -> str:
-    """One lane's segment inside the block, WITHOUT the head (one head per body)."""
-    cells = [m["label"] or "router"]
+    """ONE lane's banner line — the template for every lane, old and new:
+
+    `**<alias> (<lane>)** · <trigger> · [×N · ] <model> @ <shim role> · tok
+    <in>/<out> · <cost>* · <extras> · <detail>`
+
+    Same information as the pre-2026-12-19 banner line (label, trigger,
+    actions, model, shim role, tokens, cost, extras, detail) — the separators
+    are `·` so the whole line reads as one framed sentence.
+    """
+    cells = ["**%s**" % (m["label"] or "router")]
     if m["trigger"]:
         cells.append(str(m["trigger"]))
     actions = int(m.get("actions") or 0)
@@ -726,7 +734,7 @@ def _render_cells(m: Dict[str, Any]) -> str:
     cells.extend(m["extra"])
     if m.get("detail"):
         cells.append(str(m["detail"]))
-    return " | ".join(cells)
+    return " \u00b7 ".join(cells)
 
 
 _PENDING_ATTACH: Dict[str, Any] = {}
@@ -772,19 +780,19 @@ def take_pending(session_id: str, ttl_s: float = 300.0) -> str:
         return ""
 
 
-def compose_line(session_id: str) -> str:
-    """The ONE banner line for this turn, or "" when no lane fired. Never raises.
+def _lane_parts(session_id: str) -> Dict[str, str]:
+    """lane key -> that lane's banner line (the ONE cell template). Never raises.
 
-    Aggregation: fragments are grouped PER LANE; a lane's fragments (frontier
-    PRE + POST, or a decision rollup and its retry) fold into ONE segment with
-    summed tokens/cost and a merged trigger (pre+post-check). Distinct lanes
-    become distinct segments inside the SAME single line, separated by " || ".
-    There is exactly ONE BANNER_HEAD per delivered body.
+    Per-LINE grouping: a segment can carry several lane lines (see
+    _group_of_label). Each parsed line joins ITS OWN lane's bucket, so one
+    lane's tokens/cost can never be rendered on another lane's line, and each
+    lane still aggregates its own repeats (two decision verdicts, or a
+    frontier pre+post pair, fold into one line for that lane).
     """
     try:
         segs = segments(session_id)
         if not segs:
-            return ""
+            return {}
         order: List[str] = []
         groups: Dict[str, List[Dict[str, Any]]] = {}
         for seg in segs:
@@ -792,12 +800,6 @@ def compose_line(session_id: str) -> str:
             if not text:
                 continue
             lane_hint = str(seg.get("lane") or "")
-            # PER-LINE grouping: a segment can carry several lane lines (see
-            # _group_of_label). Each parsed line joins ITS OWN lane's bucket,
-            # so one lane's tokens/cost can never be rendered on another
-            # lane's line, and each lane still aggregates its own repeats
-            # (two decision verdicts, or a frontier pre+post pair, fold into
-            # one line for that lane).
             for cell in _parse(text):
                 key = (_group_of_label(cell.get("label") or "")
                        or _group_of(lane_hint, cell.get("label") or ""))
@@ -805,22 +807,59 @@ def compose_line(session_id: str) -> str:
                     groups[key] = []
                     order.append(key)
                 groups[key].append(cell)
-        if not order:
+        return {k: _render_cells(_merge(groups[k])) for k in order}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def lane_banner_line(session_id: str, lane: str) -> str:
+    """One lane's banner line — what the render block prints at its bottom."""
+    try:
+        return str(_lane_parts(session_id).get(str(lane or "").strip().lower()) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def compose_line(session_id: str) -> str:
+    """The ONE banner block for this turn, or "" when no lane emits one.
+
+    Owner ruling 2026-12-19: three showing levels per lane (plugin.yaml):
+    `banner` -> the lane's framed banner line here; `render` -> the lane's
+    banner line lives at the BOTTOM of its render block instead; `off` ->
+    nothing. Every line is framed by features.banners.frame (the bar is first
+    on every line), the head (`· router ·`) opens the block once.
+    """
+    try:
+        parts = _lane_parts(session_id)
+        if not parts:
             return ""
-        parts = [_render_cells(_merge(groups[k])) for k in order]
-        head = _head()
+        try:
+            from ... import pre_render as _prer
+
+            level_of = _prer.lane_level
+        except Exception:  # noqa: BLE001 — no reader => pre-levels behaviour
+            level_of = None
+        kept: List[str] = []
+        for k, line in parts.items():
+            lvl = "banner"
+            if level_of is not None:
+                try:
+                    lvl = str(level_of(k) or "banner")
+                except Exception:  # noqa: BLE001
+                    lvl = "banner"
+            if lvl == "banner":
+                kept.append(line)
+        if not kept:
+            return ""
+        from . import frame as _frame
+
         # OWNER RULING 2026-11-07: each LANE carries its OWN banner line. A lane
         # that fired more than once this turn does not get more lines — its one
-        # line carries the aggregated totals (_merge sums tokens and cost, keeps
-        # the distinct trigger types and counts the actions, rendered as ×N).
-        # M50-26 (BANNER-SPEC §1): ONE canonical head per delivered body. Every
-        # lane line used to be prefixed with `head`, so a turn where two lanes
-        # fired delivered two heads in one body (analyst
-        # api_1794774302_b2dd3a43: impulse + higher-self). The head opens the
-        # block once; the remaining lane lines are continuations. The cells,
-        # the columns and the head itself are unchanged — only the repeat goes.
-        return "\n".join(["%s %s" % (head, parts[0])]
-                         + ["  %s" % p for p in parts[1:]])
+        # line carries the aggregated totals. M50-26: ONE canonical head per
+        # delivered body — the head opens the block once.
+        head = _head()
+        lines = ["%s %s" % (head, kept[0])] + list(kept[1:])
+        return _frame.frame_lines("\n".join(lines))
     except Exception:  # noqa: BLE001 — a render never breaks a delivery
         return ""
 

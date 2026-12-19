@@ -80,8 +80,13 @@ def _clean(monkeypatch):
     ac._ORPHANS.clear()
     ac._BODY_LANDED.clear()
     ROWS.clear()
+    # M97: the banner line is emitted only for a lane whose showing level is
+    # `banner` (the knob reads off|banner|render; unset is `off` = nothing).
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1, "banner_in_body": True})
+                        lambda: {"debug_banner": 1, "banner_in_body": True,
+                                 "render_display": "banner",
+                                 "decision_advisory_display": "banner",
+                                 "frontier_consult_display": "banner"})
     monkeypatch.setattr(lc, "_log_route",
                         lambda stage, **f: ROWS.append((f.get("event_detail"), f)))
     yield

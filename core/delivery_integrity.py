@@ -51,7 +51,11 @@ from typing import Any, Dict, Optional, Set
 logger = logging.getLogger(__name__)
 
 BANNER_HEAD = "\u00b7 router \u00b7"
-_BANNER_LINE_RE = re.compile(r"^[ \t]*\u00b7[ \t]*router[ \t]*\u00b7")
+#: 2026-12-19: every router emit is framed — a banner line starts with the
+#: Telegram quote bar (`> `) and the `· router ·` head follows it. Both the
+#: old un-framed shape (persisted rows) and the framed shape are recognised.
+_QUOTE_BAR = r"(?:>[ \t]*)*"
+_BANNER_LINE_RE = re.compile(r"^[ \t]*%s\u00b7[ \t]*router[ \t]*\u00b7" % _QUOTE_BAR)
 #: Continuation lines the banner renderer appends below the L1 head
 #: (debug_banner.format_banner L2/L3: "task ... | sess ... | gate ...", "full: ...").
 _BANNER_CONT_PREFIXES = ("task ", "full: lane=")
@@ -89,10 +93,13 @@ _BANNER_SEGMENT_LABELS = (
 #: A segment line IS banner grammar only when it carries BOTH usage cells:
 #: `tok <in>/<out>` and `$<cost>`. That pair is what `_render_cells` emits for
 #: every lane line, and it is the difference between a stacked decoration line
-#: and a body line that merely mentions a token count.
+#: and a body line that merely mentions a token count. Two shapes are recognised:
+#: the old `label | … | tok … | $…` (persisted rows) and the framed
+#: `> **label** · … · tok … · $…` (owner ruling 2026-12-19).
 _BANNER_SEGMENT_RE = re.compile(
-    r"^(?:%s)\s*\|.*\btok\s+\d+\s*/\s*\d+\s*\|\s*\$[0-9]*\.?[0-9]+\*?"
-    r"(?:\s*\|.*)?$" % "|".join(re.escape(_l) for _l in _BANNER_SEGMENT_LABELS),
+    r"^[ \t]*%s(?:\*\*)?(?:%s)(?:\*\*)?\s*[\|\u00b7].*\btok\s+\d+\s*/\s*\d+"
+    r".*[\|\u00b7]\s*\$[0-9]*\.?[0-9]+\*?(?:.*)?$"
+    % (_QUOTE_BAR, "|".join(re.escape(_l) for _l in _BANNER_SEGMENT_LABELS)),
     re.IGNORECASE)
 
 #: obligation ids already audited, per session. The audit runs once per
@@ -141,6 +148,17 @@ class Divergence:
 # never masquerade as divergence.
 # ---------------------------------------------------------------------------
 
+def _unbar(line: str) -> str:
+    """A framed line's content: drop the leading quote bar runs (`> `)."""
+    try:
+        s = str(line or "").strip()
+        while s.startswith(">"):
+            s = s[1:].lstrip()
+        return s
+    except Exception:  # noqa: BLE001
+        return str(line or "").strip()
+
+
 def _is_decoration_line(line: str, saw_head: bool) -> bool:
     """True when one line belongs to a banner block (M53-44 grammar).
 
@@ -151,8 +169,8 @@ def _is_decoration_line(line: str, saw_head: bool) -> bool:
     """
     if _BANNER_LINE_RE.match(line):
         return True
-    s = line.strip()
-    if _BANNER_SEGMENT_RE.match(s):
+    s = _unbar(line)
+    if _BANNER_SEGMENT_RE.match(line.strip()):
         return True
     return saw_head and (s == "" or any(s.startswith(p) for p in _BANNER_CONT_PREFIXES))
 
@@ -235,45 +253,33 @@ def strip_banner(text: Any) -> str:
         return str(text or "")
 
 
-def strip_render_section(text: Any) -> Any:
-    """Remove appended lane-material display sections from a delivered body.
+#: The framed block's first-line marker: features.banners.frame.header_line
+#: renders `> **RENDER/1 · …`, and the render's own `### RENDER/1` header is
+#: framed into the same shape.
+_RENDER_BLOCK_HEAD = "> **RENDER/1"
 
-    The appendix is always last (separator + open banner + material + close
-    banner) for ALL THREE lanes (uncensored render, decision, frontier). The
-    delivered body is compared against a transcript row that deliberately keeps
-    the appendix free of it. Cut from the EARLIEST occurrence among the three
-    opening banner lines to the END of the text: the strip stays correct when
-    the closing banner is missing or mangled, and when several sections were
-    appended. Wording is read from ``gate.registration`` (one source, including
-    LANE_DISPLAY_SPECS open texts); never raises — when the appendix is absent
-    or the helper is unreadable the input is returned unchanged.
+
+def strip_render_section(text: Any) -> Any:
+    """Remove the appended lane blocks from a delivered body.
+
+    Every lane's render block is framed and opens with `> **RENDER/1 · <lane> · …`
+    (features.banners.frame); the block is always last, all lanes appended in
+    order. Cut from the earliest marker occurrence to the END of the text.
+    Never raises — an input without the marker comes back unchanged.
     """
     try:
         if not isinstance(text, str) or not text:
             return text
-        from ..gate.registration import (LANE_DISPLAY_SPECS,
-                                         RENDER_OPEN_BANNER,
-                                         RENDER_SECTION_SEP)
-
-        raw_opens = [RENDER_OPEN_BANNER]
-        for _lane in ("uncensored", "decision", "frontier"):
-            raw_opens.append(str(
-                (LANE_DISPLAY_SPECS.get(_lane) or {}).get("open") or ""))
-        heads = []
-        for raw in raw_opens:
-            lines = [ln for ln in str(raw or "").splitlines() if ln.strip()]
-            head = lines[0] if lines else ""
-            if head and head not in heads:
-                heads.append(head)
-        if not heads:
+        idx = text.find(_RENDER_BLOCK_HEAD)
+        if idx < 0:
             return text
-        idxs = [text.find(h) for h in heads]
-        idxs = [i for i in idxs if i >= 0]
-        if not idxs:
-            return text
-        idx = min(idxs)
         prefix = text[:idx]
-        sep = str(RENDER_SECTION_SEP or "")
+        try:
+            from ..gate.registration import RENDER_SECTION_SEP
+
+            sep = str(RENDER_SECTION_SEP or "")
+        except Exception:  # noqa: BLE001
+            sep = "\n\n"
         if sep and prefix.endswith(sep):
             prefix = prefix[:-len(sep)]
         return prefix

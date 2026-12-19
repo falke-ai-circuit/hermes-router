@@ -50,6 +50,7 @@ import pytest  # noqa: E402
 
 from hermes_router import pre_render  # noqa: E402
 from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.features.banners import frame  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 SESSION = "d6-truth"
@@ -305,11 +306,17 @@ def test_p8_no_render_that_turn_says_nothing_was_withheld(seam, rows):
     assert dec[0]["action"] == dd.DELIVER_ENTERED, dec[0]
 
 
-def test_p9_parallel_appends_and_the_row_says_main_plus_render(seam, rows):
-    out, _db_path = seam(render=RENDER, knob_mode="parallel")
+def test_p9_render_appends_and_the_row_says_main_plus_render(seam, rows):
+    """M97: the `render` level appends the ONE framed block after the body."""
+    out, _db_path = seam(render=RENDER, knob_mode="render")
     # the section IS appended: the body is an exact prefix of the delivery
     assert out.startswith(MAIN_BODY)
-    assert RENDER.strip() in out
+    header = frame.header_line("uncensored", "shadow-self", "\u2014", "advisory")
+    block = out[len(MAIN_BODY):]
+    assert block.startswith(reg.RENDER_SECTION_SEP + frame.FRAME_BAR + header)
+    assert all(ln.startswith(frame.FRAME_BAR)
+               for ln in block[len(reg.RENDER_SECTION_SEP):].split("\n"))
+    assert "compile with gcc" in out
     dec = _ev(rows, "delivery_decision")
     ship = _ev(rows, "shipped_bytes")
     assert len(dec) == 1, dec

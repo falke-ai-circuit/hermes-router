@@ -1,6 +1,6 @@
 # hermes-router — generic two-lane Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.20.0
+version: 6.21.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -93,9 +93,9 @@ config_schema:
   render_prev_chars: {type: int, default: 0, description: "Prior-render material block ceiling in chars; 0 = off"}
   render_history_chars: {type: int, default: 4000, description: "Conversation-history block ceiling for the render prompt; 0 = off"}
   unc_template: {type: bool, default: false, description: "Append the UNC/1 render contract block to the render payload"}
-  render_display: {type: str, default: "off", description: "Uncensored render displayed beside main: off | pointer | parallel"}
-  decision_advisory_display: {type: str, default: "off", description: "Decision-lane material displayed beside main: off | pointer | parallel"}
-  frontier_consult_display: {type: str, default: "off", description: "Frontier-lane material displayed beside main: off | pointer | parallel"}
+  render_display: {type: str, default: "off", description: "Uncensored lane emit level: off | banner | render"}
+  decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render"}
+  frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render"}
   reask_main: {type: bool, default: false, description: "Arm the tailored re-ask path for refusals (default off)"}
   assimilation_placement: {type: str, default: "", description: "Legacy assimilation placement knob (not read by current code)"}
   assimilation_frame_wording: {type: str, default: "", description: "Legacy assimilation frame wording knob (not read by current code)"}

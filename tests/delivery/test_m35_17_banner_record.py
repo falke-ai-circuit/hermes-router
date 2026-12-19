@@ -30,6 +30,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 
 import hermes_router as plugin  # noqa: E402
 import hermes_router.debug_banner as db  # noqa: E402
+from hermes_router import pre_render  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router.core import decisions  # noqa: E402
 from hermes_router.features.banners import render as banner_render  # noqa: E402
@@ -138,7 +139,11 @@ def _block_split(delivered) -> "tuple[str, str]":
     record. No boundary -> the whole delivery is answer and there is no block.
     """
     d = str(delivered or "")
-    idx = d.find("\n\n· router ·")
+    # M97: every router emit is framed, so the block opens with the quote bar
+    # first (`> · router ·`). The unframed head is kept as a fallback.
+    idx = d.find("\n\n> · router ·")
+    if idx < 0:
+        idx = d.find("\n\n· router ·")
     if idx < 0:
         return d, ""
     return d[:idx], d[idx + 1:]
@@ -292,6 +297,13 @@ def test_no_banner_grammar_multi_lane_and_hold(monkeypatch, _isolate):
     sid = "s-t4-multi"
     tr.reset()
     _knob(monkeypatch, 3)
+    # M97: a lane's banner line is emitted at showing level `banner`; the
+    # three knobs are the one vocabulary for all lanes (unset = off = nothing).
+    monkeypatch.setattr(pre_render, "_section", lambda: {
+        "render_display": "banner",
+        "decision_advisory_display": "banner",
+        "frontier_consult_display": "banner",
+    })
     tr.register(sid, _banner_line("decision", 611), lane="decision", kind="a")
     tr.register(sid, _banner_line("frontier-anchor", 612), lane="frontier", kind="b")
     tr.register(sid, _banner_line("uncensored-render", 613),

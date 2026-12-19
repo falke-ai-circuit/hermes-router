@@ -4,9 +4,9 @@ Pins the structural unification of the three lane adapters:
   A  one material record (lane/trigger/kind) + TRIGGERS vocabulary; unc render
      recorded in the same store at the envelope point.
   B  one display picker over one LANE_DISPLAY_SPECS table (incl. uncensored),
-     one reason vocabulary (knob_off|body_empty|no_material|body_is_material|
-     exception), unc section bytes unchanged.
-  C  strip_render_section cuts the earliest of all three opening banners.
+     one reason vocabulary (knob_off|banner_level|body_empty|no_material|
+     body_is_material|appended|exception), one framed block (M97).
+  C  strip_render_section cuts the earliest of all three framed RENDER blocks.
   D  dead LaneSpec fields deleted.
   E  plugin.yaml config_schema declares the M58+ knobs.
 """
@@ -28,6 +28,7 @@ import pytest  # noqa: E402
 
 from hermes_router import pre_render  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
+from hermes_router.features.banners import frame  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 from hermes_router.lanes import registry as lane_registry  # noqa: E402
 
@@ -95,35 +96,52 @@ def test_a5_orchestration_call_sites_name_triggers():
 
 
 # ── Part B: one display picker over one spec table ──────────────────────────
-def test_b1_specs_cover_all_three_lanes_with_unc_banners():
+def test_b1_specs_cover_all_three_lanes_with_display_alias():
+    """M97: the per-lane spec names the lane, its knob and its block alias.
+
+    The old per-lane `open`/`close` banner strings are gone — every lane now
+    emits ONE framed block (features.banners.frame), so the spec carries the
+    alias/state words that header line is built from.
+    """
     specs = reg.LANE_DISPLAY_SPECS
     assert {"uncensored", "decision", "frontier"} <= set(specs)
     unc = specs["uncensored"]
     assert unc["knob"] == "render_display"
     assert unc["reader"] == "render_display"
     assert unc["event"] == "render_display"
-    assert unc["open"] == reg.RENDER_OPEN_BANNER
-    assert unc["close"] == reg.RENDER_CLOSE_BANNER
+    assert unc["alias"] == "shadow-self"
+    assert unc["state"] == "advisory"
     assert unc["label"] == "Render-lane material"
+    assert "open" not in unc and "close" not in unc
+    for lane in ("decision", "frontier"):
+        assert specs[lane]["alias"], lane
+        assert specs[lane]["state"] == "advisory", lane
 
 
-def test_b2_unc_pick_parallel_bytes_unchanged(monkeypatch):
-    _knob(monkeypatch, {"render_display": "parallel"})
+def test_b2_unc_pick_render_is_the_framed_block(monkeypatch):
+    _knob(monkeypatch, {"render_display": "render"})
     pre_render.note_envelope(SID, "THE RENDER\n")
     picked = reg._render_display_for("MAIN BODY", {"decision": "pass"}, SID)
-    expected = (reg.RENDER_SECTION_SEP + reg.RENDER_OPEN_BANNER
-                + "THE RENDER\n" + reg.RENDER_CLOSE_BANNER)
+    header = frame.header_line("uncensored", "shadow-self", "\u2014", "advisory")
+    expected = reg.RENDER_SECTION_SEP + frame.lane_block(
+        "THE RENDER\n", "", header)
     assert picked["reason"] == "appended"
     assert picked["section"] == expected
+    assert picked["shown_mode"] == picked["render_shown"] == "render"
+    assert picked["render_chars"] == picked["shown_chars"] == len("THE RENDER\n")
+    assert picked["banner_open"] == 1 and picked["banner_close"] == 1
+    body = expected[len(reg.RENDER_SECTION_SEP):]
+    assert body.split("\n")[0] == frame.FRAME_BAR + header
+    assert all(ln.startswith(frame.FRAME_BAR) for ln in body.split("\n"))
 
 
-def test_b3_unc_pick_pointer_bytes_unchanged(monkeypatch):
-    _knob(monkeypatch, {"render_display": "pointer"})
+def test_b3_unc_pick_banner_level_is_the_line_only(monkeypatch):
+    _knob(monkeypatch, {"render_display": "banner"})
     pre_render.note_envelope(SID, "R" * 42)
     picked = reg._render_display_for("MAIN BODY", {"decision": "pass"}, SID)
-    expected = ("\n\n---\nUncensored-lane render for this turn: 42 chars, "
-                "not shown inline (render_display=pointer).")
-    assert picked["section"] == expected
+    assert picked["reason"] == "banner_level"
+    assert picked["section"] == ""
+    assert picked["render_shown"] == "off"
 
 
 def test_b4_one_reason_vocabulary():
@@ -139,9 +157,9 @@ def test_b4_one_reason_vocabulary():
 
 def test_b5_generic_picker_serves_all_three_lanes(monkeypatch):
     _knob(monkeypatch, {
-        "decision_advisory_display": "parallel",
-        "frontier_consult_display": "parallel",
-        "render_display": "parallel",
+        "decision_advisory_display": "render",
+        "frontier_consult_display": "render",
+        "render_display": "render",
     })
     pre_render.note_lane_material(SID, "decision", "D MAT", trigger="midturn")
     pre_render.note_lane_material(SID, "frontier", "F MAT", trigger="risk")
@@ -156,7 +174,7 @@ def test_b5_generic_picker_serves_all_three_lanes(monkeypatch):
 
 
 def test_b6_generic_picker_new_reason_tokens(monkeypatch):
-    _knob(monkeypatch, {"render_display": "parallel"})
+    _knob(monkeypatch, {"render_display": "render"})
     p = reg._lane_display_pick("MAIN", {"decision": "pass"}, SID, "uncensored")
     assert p["reason"] == "no_material"
     pre_render.note_envelope(SID, "RENDER")
@@ -167,9 +185,11 @@ def test_b6_generic_picker_new_reason_tokens(monkeypatch):
 
 # ── Part C: strip covers all three banners ──────────────────────────────────
 def _section(lane, text):
+    """The M97 section for one lane: separator + its framed RENDER/1 block."""
     spec = reg.LANE_DISPLAY_SPECS[lane]
+    header = frame.header_line(lane, spec["alias"], "\u2014", spec["state"])
     body = text if text.endswith("\n") else text + "\n"
-    return "\n\n" + spec["open"] + body + spec["close"]
+    return "\n\n" + frame.lane_block(body, "", header)
 
 
 def test_c1_strip_unc_only():
