@@ -48,7 +48,7 @@ import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
-try:  # M92 — the UNC/1 contract is additive; a missing module is knob-off
+try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
     from . import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
@@ -78,7 +78,7 @@ KNOB_HISTORY_CHARS = "render_history_chars"
 #: the off comparison is a BYTE comparison (default 0 => the payload is exactly
 #: what it was before this existed).
 KNOB_PREV_CHARS = "render_prev_chars"
-#: M92 — the UNC/1 render contract block. DEFAULT OFF: an unset/unknown knob
+#: M92 — the RENDER/1 render contract block. DEFAULT OFF: an unset/unknown knob
 #: leaves the payload byte-identical to today.
 KNOB_TEMPLATE = "unc_template"
 TEMPLATE_LABEL = "=== UNC RENDER CONTRACT (UNC/1) ==="
@@ -476,7 +476,7 @@ def prev_chars() -> int:
 
 
 def unc_template_enabled() -> bool:
-    """`unc_template` — is the UNC/1 render contract appended? Default OFF."""
+    """`unc_template` — is the RENDER/1 render contract appended? Default OFF."""
     return _knob_flag(KNOB_TEMPLATE)
 
 
@@ -1486,7 +1486,7 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         _trig = why if why in ("flagged", "continuation") else "flagged"
         env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload,
                             trigger=_trig)
-        # M92 — the UNC/1 contract, parsed from the render text.
+        # M92 — the RENDER/1 contract, parsed from the render text.
         _tpl = {"template": False, "status": "", "domain": ""}
         try:
             if unc_template is not None:
@@ -1891,7 +1891,7 @@ def post_turn(session_id: str, body: str, ask: str = "",
                           needed, cls, carry)
         out.update(chain_depth=int(env.get("chain_depth") or 0),
                    prev_chars_in_prompt=int(env.get("prev_chars_in_prompt") or 0))
-        # M92 — parse the render's UNC/1 fields again for POST telemetry.
+        # M92 — parse the render's RENDER/1 fields again for POST telemetry.
         _tpl = {"template": False, "status": "", "domain": ""}
         try:
             if unc_template is not None:
