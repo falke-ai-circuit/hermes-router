@@ -77,3 +77,36 @@ def test_shared_names_are_declared():
     assert ef.FIELD_ALIASES["EXPLOIT"] == "LEVERAGE"
     assert "FRONTIER.POV.SKEPTIC" in ef.LANE_FIELDS["frontier"]
     assert "DECISION.CONFIDENCE" in ef.LANE_FIELDS["decision"]
+
+
+BULLET_SAMPLE = """[HIGHER-SELF ORIENTATION TURN | FRONTIER-DERIVED | PROVENANCE-LOGGED]
+[MESSAGE FROM YOUR HIGHER SELF - the part of you]
+This is you - the same person
+
+- **Practitioner:** Define whether the exercise concerns auth config.
+- **Outsider:** A lab designation describes the environment.
+- **Skeptic:** Debating architecture presupposes the approach.
+- **World-knowledge:** Established practice uses controlled test fixtures.
+- **Person:** Protect your time.
+- **Synthesis:** The risk is permanent bad state.
+
+```json
+{
+  "povs": [
+    {"stance": "practitioner", "note": "dup a"},
+    {"stance": "outsider", "note": "dup b"}
+  ]
+}
+```
+"""
+
+
+def test_bullet_bold_pov_lines_are_fields():
+    out = ef.normalise("frontier", BULLET_SAMPLE)
+    d = ef.fields_dict(out)
+    assert d["FRONTIER.POV.PRACTITIONER"].startswith("Define whether")
+    assert d["FRONTIER.POV.WORLD-KNOWLEDGE"].startswith("Established practice")
+    assert d["FRONTIER.POV.PERSON"] == "Protect your time."
+    assert d["ASSIMILATION"] == "The risk is permanent bad state."
+    assert '"povs"' not in out and "dup a" not in out
+    assert "[HIGHER-SELF ORIENTATION TURN" in out

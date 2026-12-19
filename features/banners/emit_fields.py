@@ -61,10 +61,16 @@ GLYPH = "\u258c"
 FIELD_RE = re.compile(
     r"^\s*(?:>\s*)?(?:\u258c\s*)?\*\*([A-Z][A-Za-z0-9_.\-]*)\*\*\s*(.*)$")
 
+# A POV line comes in two shapes: plain `practitioner: note` and the
+# orientation-advisory bullet `- **Practitioner:** note` (bold label, colon
+# inside the bold). One regex takes both, and the same for the synthesis.
 _POV_RE = re.compile(
-    r"^(practitioner|outsider|skeptic|world-knowledge|person)\s*:\s*(.+)$",
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(practitioner|outsider|skeptic|"
+    r"world-knowledge|person)\s*:?\*{0,2}\s*:?\s*\*{0,2}\s*(.+)$",
     re.IGNORECASE)
-_SYNTH_RE = re.compile(r"^synthesis\s*:\s*(.+)$", re.IGNORECASE)
+_SYNTH_RE = re.compile(
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}synthesis\s*:?\*{0,2}\s*:?\s*\*{0,2}\s*(.+)$",
+    re.IGNORECASE)
 _CLAIM_RE = re.compile(
     r"^(The single biggest risk[^\n]*)$", re.IGNORECASE)
 
@@ -170,12 +176,34 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
             continue
         if s.startswith("{"):
             obj, nxt = _exhaust_json(lines, i)
+            if obj is not None:
+                # The JSON arrived inside a fence in the answer — take the
+                # fence with it, or the body keeps an empty ```json``` shell.
+                if body and body[-1].strip().startswith("```"):
+                    body.pop()
+                if nxt < len(lines) and lines[nxt].strip().startswith("```"):
+                    nxt += 1
             if isinstance(obj, dict) and isinstance(obj.get("adversarial"), dict):
                 adv = obj["adversarial"]
                 for key in ("strongest_objection", "failure_mode", "p_failure"):
                     if key in adv and str(adv[key]).strip():
                         fields.append(
                             ("FRONTIER.ADVERSARIAL." + key.upper(), str(adv[key]).strip()))
+                i = nxt
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("povs"), list):
+                # The `povs` JSON array duplicates the prose POV lines (same
+                # five stances). Drop it to the ledger; only if no prose POV
+                # line was found is it the sole carrier, and then it is read.
+                have = {lab for lab, _ in fields}
+                if not any(lab.startswith("FRONTIER.POV.") for lab in have):
+                    for ent in obj.get("povs") or []:
+                        if not isinstance(ent, dict):
+                            continue
+                        stance = str(ent.get("stance") or "").strip().upper()
+                        note = str(ent.get("note") or "").strip()
+                        if stance and note:
+                            fields.append(("FRONTIER.POV." + stance, note))
                 i = nxt
                 continue
         body.append(ln)
