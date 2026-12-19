@@ -81,7 +81,7 @@ KNOB_PREV_CHARS = "render_prev_chars"
 #: M92 — the RENDER/1 render contract block. DEFAULT OFF: an unset/unknown knob
 #: leaves the payload byte-identical to today.
 KNOB_TEMPLATE = "unc_template"
-TEMPLATE_LABEL = "=== UNC RENDER CONTRACT (UNC/1) ==="
+TEMPLATE_LABEL = "=== RENDER CONTRACT (RENDER/1) ==="
 
 INJECTIONS = ("tool", "system", "user")
 DEFAULT_INJECTION = "system"
