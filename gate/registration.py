@@ -290,6 +290,28 @@ def on_transform_llm_output_guarded(**kwargs):
     answer is returned unchanged, and any guard exception returns it too. The
     echo guard and the declaration contract are read, never modified.
     """
+    # M101: an ephemeral seam (background-review / curator fork) is NOT the
+    # user's turn — and THIS wrapper is the delivery edge, so the orchestrator's
+    # POST guard cannot stop what runs below it. Measured live 2026-12-19
+    # 21:23:31–33Z on shadow: `post_seam_skip` fired in the orchestrator, then
+    # this wrapper still built the render and logged `render_display shown=1`
+    # + `shipped_bytes shipped_chars=14543` for the fork's 764-char body.
+    # Pass through untouched here, before any boundary/decision/render work —
+    # the host then delivers the text the model produced, unchanged.
+    try:
+        from ..core import turn_provenance as _tpe
+
+        if _tpe.is_ephemeral_seam():
+            try:
+                _hub_log_route()("POST", event_detail="delivery_edge_skip",
+                                 reason="ephemeral_seam_not_user_turn",
+                                 chars=len(str(kwargs.get("response_text") or "")),
+                                 session_id=str(kwargs.get("session_id") or ""))
+            except Exception:  # noqa: BLE001 — telemetry never blocks the skip
+                pass
+            return None
+    except Exception:  # noqa: BLE001 — probe never breaks delivery
+        pass
     _prov = None
     _turn = None
     # and no case may open it later.

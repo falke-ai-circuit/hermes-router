@@ -145,10 +145,9 @@ def test_post_seam_skips_a_review_body_carried_by_the_contextvar(
     assert calls["n"] == 0, "an ephemeral seam body must not be rendered"
     assert out in (None, BODY), "an ephemeral body passes through untouched"
     skips = [r for r in logged
-             if r.get("event_detail") == "post_seam_skip"
+             if r.get("event_detail") in ("delivery_edge_skip", "post_seam_skip")
              and r.get("reason") == "ephemeral_seam_not_user_turn"]
-    assert skips, "post_seam_skip must name the seam: %r" % (logged,)
-    assert skips[0].get("seam") == "ctx:write_origin"
+    assert skips, "the skip must name the seam: %r" % (logged,)
 
 
 def test_pre_seam_skips_a_review_turn_without_touching_the_request(

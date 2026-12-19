@@ -22,6 +22,12 @@ frontier = `shipped_chars=7172`; the user's 4634-char reply was sent at
   returns the request untouched and logs `pre_seam_skip` — the review fork no
   longer fires lanes (uncensored render / frontier anchor) on a body nobody
   reads, nor steals the turn's lane material.
+- **Delivery edge** — `gate/registration.on_transform_llm_output_guarded`
+  returns None (pass-through) for an ephemeral seam before any boundary /
+  decision / render work: the orchestrator's own skip cannot stop the wrapper
+  that *is* the delivery edge (live shadow 21:23:31-33Z: `post_seam_skip`
+  fired, then the wrapper still logged `render_display shown=1` and
+  `shipped_bytes shipped_chars=14543` for the fork's 764-char body).
 - **Tests** — `tests/routing/test_m101_ephemeral_seam_contextvar.py`.
 
 ## 6.23.0 — 2026-12-19 (M99: EMIT-FIELDS/1 — one field schema for every lane)
