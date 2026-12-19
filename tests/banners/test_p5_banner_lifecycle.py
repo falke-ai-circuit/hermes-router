@@ -133,9 +133,10 @@ def test_deliver_body_mode_is_the_banner_itself():
     _lifecycle().park(kinds.get("anchor"), "s-p5d", "midturn", "MT")
     out = _lifecycle().deliver("s-p5d", "", "anchor", "empty_body",
                                mode="body")
-    # M35-17: mode="body" no longer substitutes the banner for the body — the
-    # parked text becomes a record segment and the body is returned untouched.
-    assert out == ""
+    # M97/M46-03: the empty-body edge delivers the parked banner ALONE — the
+    # banner is the body when there is nothing to append to.
+    from hermes_router import debug_banner as _db
+    assert out == "> **%s** · **MT** · tok 0/0 · $0.0000" % _db.BANNER_HEAD
     assert _lifecycle().peek("s-p5d") == ""  # one-shot consume
     from hermes_router.features.banners import turn_record as _tr
     assert "MT" in _tr.render("s-p5d")

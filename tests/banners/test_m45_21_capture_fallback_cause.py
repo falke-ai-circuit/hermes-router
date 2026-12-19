@@ -30,11 +30,27 @@ import pytest
 import hermes_router.debug_banner as db
 from hermes_router import advisory_consumption as ac
 from hermes_router.core import canonical as canon
+from hermes_router.core import config_access
 from hermes_router.features.banners import lifecycle as lc
 from hermes_router.features.banners import turn_record as tr
 
 SID = "s-m45-21"
 BANNER = "· router · higher-self (frontier) | pre-check · 22s ·"
+
+
+@pytest.fixture(autouse=True)
+def _lanes_show_a_banner(monkeypatch):
+    """M97-M99: the parked line reaches the body only at level `banner`.
+
+    Unset resolves to `off` (pre_render.DEFAULT_LANE_DISPLAY), so the host
+    profile's config would decide whether the claim has bytes to ship at all.
+    """
+    monkeypatch.setattr(config_access, "router_section", lambda: {
+        "debug_banner": 1,
+        "render_display": "banner",
+        "decision_advisory_display": "banner",
+        "frontier_consult_display": "banner",
+    })
 
 
 @pytest.fixture(autouse=True)

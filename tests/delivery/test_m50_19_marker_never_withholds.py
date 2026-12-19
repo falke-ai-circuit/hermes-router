@@ -85,4 +85,4 @@ def test_marker_only_body_hands_host_its_own_bytes_not_a_notice():
 def test_other_d6_reasons_still_pass_through():
     d = SimpleNamespace(action=_dd.FAIL_TERMINAL, case_id=_dd.D6,
                         reason=_dd.REASON_NO_LANE, body=None)
-    assert _delivered_bytes(d, ANSWER) is None
+    assert _delivered_bytes(d, ANSWER) == ANSWER

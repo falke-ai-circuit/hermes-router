@@ -47,9 +47,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(render_inbox, "_inbox_path",
                         lambda: str(tmp_path / "renders.jsonl"))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
     yield
     turn_record.reset()
@@ -113,5 +113,5 @@ def test_knob_off_silences_without_a_code_change(env, monkeypatch):
 
 def test_knob_defaults_on_when_absent(env, monkeypatch):
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     assert turn_record.deliver_in_body_enabled() is True

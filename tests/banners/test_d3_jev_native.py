@@ -60,6 +60,18 @@ def _reset(monkeypatch, tmp_path):
                         lambda *a, **k: 0.0, raising=True)
     monkeypatch.setattr(decision, "_ledger_connect",
                         lambda db_path="": _tmp_conn(tmp_path))
+    # The lane must read the cfg this test builds — never the host profile's
+    # `hermes_router:` block. These tests pin the D3 contract: the caller's cfg
+    # plus the shipped DEFAULTS are the whole input. Without this, a profile
+    # that declares a local shim endpoint (typesafe_endpoint) / a shim key env
+    # (typesafe_api_key_env) rewrites the transport under the test: the fake
+    # POST's URL assert fires inside _http_post_json (swallowed into
+    # backend_error), the fallback branch keys on "typesafe" in the URL, and
+    # _lane_key can resolve a real credential out of the profile .env and dial
+    # the shim at 127.0.0.1 (the zero-network guard's teardown assert).
+    monkeypatch.setattr(decision, "_declared_cfg", lambda key: "")
+    monkeypatch.setattr(decision, "_provider_key_env",
+                        lambda provider, default="": "")
     yield tmp_path
     decision.reset_limits()
     decision.reset_v3_limits()

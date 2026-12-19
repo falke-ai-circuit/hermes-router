@@ -58,9 +58,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(render_inbox, "_inbox_path",
                         lambda: str(tmp_path / "renders.jsonl"))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
     yield LOGGED
     debug_banner._PARK_RECORDS.clear()
@@ -107,8 +107,8 @@ def test_midturn_capture_failure_retains_and_final_close_delivers_once(env):
                            lambda *a, **k: True):
         out = _sweep("the refactor report")
     # M46-03: the final close pass carries ONE banner (not zero, not two).
-    assert (out or "").count("· router ·") == 1
-    assert "impulse (decision)" in _tr.render(SID) or "· router ·" in _tr.render(SID)
+    assert (out or "").count(debug_banner.BANNER_HEAD) == 1
+    assert "impulse (decision)" in _tr.render(SID) or debug_banner.BANNER_HEAD in _tr.render(SID)
 
 
 def test_banner_failing_at_turn_close_never_enters_the_next_turn(env):

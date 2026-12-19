@@ -56,9 +56,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(render_inbox, "_inbox_path",
                         lambda: str(tmp_path / "renders.jsonl"))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
     # never spawn the background watcher during these synchronous tests
     monkeypatch.setattr(_lc.LIFECYCLE, "_maybe_schedule_capture_fallback",

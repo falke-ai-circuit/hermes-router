@@ -50,6 +50,8 @@ def rows(monkeypatch):
         "log_routes": False,
         "declaration_attestation": {"armed": True},
     })
+    from hermes_router.core import config_access as _ca
+    monkeypatch.setattr(_ca, "router_section", lambda: {})
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _capture)
     yield captured

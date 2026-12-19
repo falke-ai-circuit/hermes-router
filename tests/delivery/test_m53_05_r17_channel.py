@@ -32,6 +32,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 
 import hermes_router as plugin  # noqa: E402
 from hermes_router import frames, state  # noqa: E402
+from hermes_router.core import config_access  # noqa: E402
 from hermes_router.features.detection import attestation as att  # noqa: E402
 from hermes_router.features.detection import declaration as decl  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
@@ -80,6 +81,11 @@ def rows(monkeypatch):
     monkeypatch.setattr(plugin, "_cfg", lambda: _cfg())
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _capture)
+    # arm A only: with `pre_render_enabled` armed the POST seam returns at the
+    # assimilation block ("POST IS ASSIMILATION, NOT A SWAP") and never reaches
+    # the attestation record these pins measure. The live profile arms that
+    # knob, so the section is pinned — ambient config must not decide this file.
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
     yield captured
     state.clear()
     plugin._reset_declaration_state()

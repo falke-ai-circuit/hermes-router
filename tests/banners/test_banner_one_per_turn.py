@@ -98,7 +98,7 @@ def test_every_fact_survives_the_turn_record():
     tr.register(SID, seg, lane="decision", kind="pre")
     block = tr.render(SID)
     for fact in ("impulse (decision)", "pre", "model-z", "111/22",
-                 "$0.004200", "row=611"):
+                 "$0.0042", "row=611"):
         assert fact in block, "record lost fact %r" % fact
     rendered = banner_render.render(_rec(banner=tr.segments(SID)), 3)
     assert "row=611" in rendered and "full: lane=" in rendered

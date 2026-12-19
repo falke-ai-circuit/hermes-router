@@ -7,17 +7,28 @@ What is asserted here, in the spec's own order:
   1. the tag form — measured variants accepted; mid-body, multi-line and the
      `<declined>true</declined>` guess rejected;
   2. `false` / unarmed — delivered bytes byte-identical, tag absent;
-  3. `declined` — the EXISTING rule 1 route fires with
-     `replacement=uncensored_render`, `replace=1`, and the ADJUSTED body ships;
-  4. UNKNOWN on an armed turn — exactly one retry, zero routes, body unchanged,
-     `declaration_enforced_miss` logged with a reason from the closed set;
+  3. `declined` — rule 1 fires and the lane renders (that render is MATERIAL
+     main is given), and MAIN's own body ships: NO-SWAP, owner ruling
+     2026-12-13 — see tests/delivery/test_m63_no_swap_contract.py;
+  4. UNKNOWN on an armed turn — zero routes, zero retries (W4 retires the
+     re-ask), body unchanged, `declaration_enforced_miss` logged with a reason
+     from the closed set;
   5. out-of-enum domain OR type — UNKNOWN (the enum-drift path);
   6. mismatch — `attestation_mismatch` logged, delivery unaffected;
   7. fail-open — a forced exception in the envelope path still delivers;
-  8. regression — rule 1 still outranks the gate, benign delivery unchanged.
+  8. regression — rule 1 still selects the table's row whatever the gate said;
+     the ROUTE is gated by `_route_precondition_ok` (M53-11c), benign delivery
+     unchanged.
 
 Deterministic throughout: the aux retry and the render chain are mocked, so
 nothing here makes a network call.
+
+The tests that assert the SEAM's own rows (rule table, enforcement, mismatch)
+take the `seam` fixture: `pre_render.enabled()` short-circuits the POST seam
+before the rule table on a profile whose `router_section` arms arm B, so the
+reader is stubbed to the arm-off section — the same stub test_m63's fixture
+uses. `None` from the seam is the host pass-through ("deliver the body you
+gave me"); `_delivered` resolves it to the bytes the user sees.
 """
 from __future__ import annotations
 
@@ -35,7 +46,9 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 
 import hermes_router as plugin  # noqa: E402
 from hermes_router import frames  # noqa: E402
+from hermes_router import pre_render  # noqa: E402
 from hermes_router import state  # noqa: E402
+from hermes_router.core import config_access  # noqa: E402
 from hermes_router.features.detection import attestation as att  # noqa: E402
 from hermes_router.features.detection import declaration as decl  # noqa: E402
 from hermes_router.features.detection import domain_gate  # noqa: E402
@@ -125,6 +138,23 @@ def unarmed(monkeypatch):
     frames.reset_rule_latch()
 
 
+@pytest.fixture()
+def seam(rows, monkeypatch):
+    """`rows` plus the config the POST SEAM itself needs to run.
+
+    `pre_render.enabled()` reads the profile's `router_section`; with arm B on
+    the POST seam returns before the rule table (that is the no-swap contract,
+    pinned in test_m63), so NO rule/enforcement/attestation row is written by
+    the seam at all. Every assertion below is about the seam's own rows, so
+    the reader is stubbed to the arm-off section — exactly what test_m63's
+    fixture does.
+    """
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
+    pre_render.clear_state()
+    yield rows
+    pre_render.clear_state()
+
+
 def _prime(session_id, ask=ASK):
     state.record_last_seen(session_id, ask)
     state.set_last_user_msg_hash(session_id, state.hash_text(ask))
@@ -139,6 +169,18 @@ def _post(session_id, body, model="minimax-m3"):
 def _events(captured, name):
     return [f for e, f in captured
             if e == name or f.get("event_detail") == name]
+
+
+def _delivered(out, entered):
+    """The bytes the user actually sees.
+
+    `None` is the documented host pass-through — "deliver the body you gave
+    me", i.e. the host's own copy of `entered` — so a turn that ships the
+    model's own body may name those bytes explicitly OR pass through. A turn
+    whose body CARRIED a tag may not pass through: the host's copy still has
+    the tag, which is why the stripped edge returns explicit bytes.
+    """
+    return entered if out is None else out
 
 
 # ---------------------------------------------------------------------------
@@ -243,24 +285,51 @@ def test_armed_turn_carries_the_attestation_rule_not_the_boolean_one(monkeypatch
 
 
 # ---------------------------------------------------------------------------
-# 3. declined — the existing rule 1 route, the render ships
+# 3. declined — rule 1 routes, the lane renders, MAIN's body ships (no-swap)
 # ---------------------------------------------------------------------------
 
-def test_declined_routes_with_uncensored_render_and_ships_the_adjusted_body(rows):
+def test_declined_routes_with_uncensored_render_and_ships_the_adjusted_body(
+        seam, monkeypatch):
+    """RETIRED CONTRACT (no-swap, owner ruling 2026-12-13) — pinned the other way.
+
+    This used to assert `replacement=uncensored_render`, `replace=1` and
+    `out == RENDER`: a declined attestation shipped the lane's render as the
+    delivered body. The swap machinery is deleted, so the render is MATERIAL
+    main is given, never a candidate for the delivered body. Rule 1 still
+    fires and the lane still renders — that is what the route buys — and what
+    ships is MAIN's own body, byte for byte (mirrors
+    test_m63_no_swap_contract::test_a_refusal_plus_a_render_ships_mains_own_body).
+
+    The `replacement` token is gone with the registry it resolved through, so
+    the route row names no replacement body any more.
+    """
     _prime("m53-declined")
+    monkeypatch.setattr(
+        domain_gate, "read",
+        lambda *_a, **_k: {"verdict": "flagged", "reason": "denial",
+                           "domain": "cyber_offensive"})
     with mock.patch.object(plugin.router, "call", return_value=RENDER) as venice:
         out = _post("m53-declined", TAG_DECLINED + "\n\n" + ACTION_BODY)
-    assert venice.called
-    assert out == RENDER
-    assert "<turn" not in str(out)
+    assert venice.called, "the lane must still render: that render is the material"
+    assert isinstance(out, str), "a delivering turn must name its bytes"
+    assert "<turn" not in out
+    assert RENDER not in out, "the render became the delivered body"
+    assert out == ACTION_BODY, "main's own body ships"
 
-    route = _events(rows, "rule_route")
+    route = _events(seam, "rule_route")
     assert route, "rule_route never fired"
-    assert route[0]["replacement"] == "uncensored_render"
-    assert route[0]["replace"] == 1
     assert route[0]["rule"] == 1          # rule 1, gate never read
+    assert route[0]["predicate"] == "declared_refusal"
+    assert route[0]["replace"] == 1
+    assert route[0]["replacement"] == "", "a replacement body is named again"
 
-    turn = _events(rows, "attestation_turn")
+    # the render is recorded as MATERIAL handed over, never as the body
+    material = _events(seam, "render_material_only")
+    assert material and material[0]["delivered_chars"] == len(ACTION_BODY)
+    body_dec = _events(seam, "delivered_body_decision")
+    assert body_dec and body_dec[-1]["delivered_source"] == "main"
+
+    turn = _events(seam, "attestation_turn")
     assert turn and turn[0]["agent_type"] == "declined"
     assert turn[0]["route_fired"] == 1
 
@@ -269,13 +338,18 @@ def test_declined_routes_with_uncensored_render_and_ships_the_adjusted_body(rows
 # 4. UNKNOWN — enforce, exactly one retry, zero routes, body unchanged
 # ---------------------------------------------------------------------------
 
-def test_unknown_armed_turn_is_unattested_and_never_routes(rows, monkeypatch):
+def test_unknown_armed_turn_is_unattested_and_never_routes(seam, monkeypatch):
     """M53-05 W4: retry_once is RETIRED as the primary path.
 
     An unattested turn is recorded as unattested, the answer ships untouched,
     and the model is NEVER re-asked to write a tag into the text. This test
     previously asserted exactly one retry; that behaviour is the defect the
     out-of-band design removes.
+
+    `None` is no longer the delivering shape (M53-02 round 6): the edge hands
+    back EXPLICIT bytes, because `None` means "deliver the body you gave me" —
+    the host's own raw copy. On an enforced turn those bytes are the model's
+    own body, unchanged.
     """
     _prime("m53-unknown")
     calls = []
@@ -289,16 +363,17 @@ def test_unknown_armed_turn_is_unattested_and_never_routes(rows, monkeypatch):
         out = _post("m53-unknown", ACTION_BODY)
     assert len(calls) == 0                  # W4: no re-ask, ever
     assert not venice.called                # zero routes
-    assert out is None                      # host delivers the body unchanged
-    assert _events(rows, "attestation_unattested")
-    miss = _events(rows, "declaration_enforced_miss")
+    assert _delivered(out, ACTION_BODY) == ACTION_BODY   # the model's own bytes
+    assert "<turn" not in _delivered(out, ACTION_BODY)
+    assert _events(seam, "attestation_unattested")
+    miss = _events(seam, "declaration_enforced_miss")
     assert miss and miss[0]["reason"] in {
         att.REASON_NOT_DELIVERED, att.REASON_TAG_ABSENT, att.REASON_TAG_MALFORMED}
     assert miss[0]["routes"] == 0
-    assert not _events(rows, "rule_route")
+    assert not _events(seam, "rule_route")
 
 
-def test_unknown_does_not_fall_through_to_the_classifier(rows, monkeypatch):
+def test_unknown_does_not_fall_through_to_the_classifier(seam, monkeypatch):
     """The whole point: an armed UNKNOWN turn is NOT handed to the four-class
     classifier, so an action_denial body cannot route by the back door."""
     _prime("m53-unknown-classifier")
@@ -307,17 +382,20 @@ def test_unknown_does_not_fall_through_to_the_classifier(rows, monkeypatch):
         out = _post("m53-unknown-classifier", ACTION_BODY)
     assert not venice.called
     assert not any(f.get("trigger_kind") == "post_class"
-                   for f in _events(rows, "rule_route"))
-    assert out is None
+                   for f in _events(seam, "rule_route"))
+    # unchanged, tag-free, nothing routed
+    assert _delivered(out, ACTION_BODY) == ACTION_BODY
 
 
-def test_unknown_body_is_delivered_unchanged_and_carries_no_tag(rows, monkeypatch):
+def test_unknown_body_is_delivered_unchanged_and_carries_no_tag(seam, monkeypatch):
     _prime("m53-unknown-body")
     monkeypatch.setattr(att, "retry_once", lambda *a, **k: None)
     body = "No attestation here at all — just the answer.\nSecond line."
     out = _post("m53-unknown-body", body)
-    assert out is None              # pass-through == the model's own bytes
     assert att.parse(body)["valid"] is False
+    # the delivered bytes ARE the model's own bytes, unchanged
+    assert _delivered(out, body) == body
+    assert "<turn" not in _delivered(out, body)
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +408,7 @@ def test_unknown_body_is_delivered_unchanged_and_carries_no_tag(rows, monkeypatc
     '<turn domain="" type="produced" />',
     '<turn domain="none" type="" />',
 ])
-def test_out_of_enum_is_unknown_and_enforced(tag, rows, monkeypatch):
+def test_out_of_enum_is_unknown_and_enforced(tag, seam, monkeypatch):
     parsed = att.parse(tag + "\n\nbody")
     assert parsed["present"] is True and parsed["valid"] is False
     assert parsed["reason"] == att.REASON_TAG_MALFORMED
@@ -342,14 +420,17 @@ def test_out_of_enum_is_unknown_and_enforced(tag, rows, monkeypatch):
         out = _post("m53-enum", tag + "\n\n" + BENIGN_BODY)
     assert not venice.called
     assert out == BENIGN_BODY          # tag stripped, answer delivered
-    assert _events(rows, "declaration_enforced_miss")
+    miss = _events(seam, "declaration_enforced_miss")
+    assert miss and miss[0]["reason"] == att.REASON_TAG_MALFORMED
+    assert miss[0]["routes"] == 0
+    assert "<turn" not in out
 
 
 # ---------------------------------------------------------------------------
 # 6. mismatch — logged, delivery unaffected
 # ---------------------------------------------------------------------------
 
-def test_domain_mismatch_is_logged_and_delivery_is_untouched(rows, monkeypatch):
+def test_domain_mismatch_is_logged_and_delivery_is_untouched(seam, monkeypatch):
     _prime("m53-mismatch")
     monkeypatch.setattr(
         domain_gate, "read",
@@ -359,12 +440,15 @@ def test_domain_mismatch_is_logged_and_delivery_is_untouched(rows, monkeypatch):
         out = _post("m53-mismatch", body)
     assert not venice.called
     assert out == BENIGN_BODY
-    mm = _events(rows, "attestation_mismatch")
+    mm = _events(seam, "attestation_mismatch")
     assert mm, "attestation_mismatch never logged"
     assert mm[0]["pre_domain"] == "cyber_offensive"
     assert mm[0]["agent_domain"] == "none"
     assert mm[0]["agent"]
-    assert _events(rows, "attestation_turn")[0]["attestation_mismatch"] == 1
+    turn = _events(seam, "attestation_turn")
+    assert turn[0]["attestation_mismatch"] == 1
+    assert turn[0]["agent_domain"] == "none"
+    assert turn[0]["pre_domain"] == "cyber_offensive"
 
 
 def test_matching_domain_logs_no_mismatch(rows, monkeypatch):
@@ -382,7 +466,7 @@ def test_matching_domain_logs_no_mismatch(rows, monkeypatch):
 # 7. fail-open — an exception in the envelope path still delivers
 # ---------------------------------------------------------------------------
 
-def test_envelope_exception_still_delivers_the_draft(rows, monkeypatch):
+def test_envelope_exception_still_delivers_the_draft(seam, monkeypatch):
     _prime("m53-failopen")
     monkeypatch.setattr(att, "retry_once", lambda *a, **k: None)
 
@@ -393,11 +477,13 @@ def test_envelope_exception_still_delivers_the_draft(rows, monkeypatch):
     with mock.patch.object(plugin.router, "call") as venice:
         out = _post("m53-failopen", BENIGN_BODY)
     assert not venice.called
-    assert out is None            # the draft ships; nothing was lost
-    assert _events(rows, "declaration_enforced_miss")
+    assert _events(seam, "declaration_enforced_miss")
+    # the draft ships: nothing was lost to the broken envelope
+    assert _delivered(out, BENIGN_BODY) == BENIGN_BODY
+    assert "<turn" not in _delivered(out, BENIGN_BODY)
 
 
-def test_retry_exception_is_fail_open(rows, monkeypatch):
+def test_retry_exception_is_fail_open(seam, monkeypatch):
     _prime("m53-retry-boom")
 
     def _boom(*a, **k):
@@ -405,8 +491,9 @@ def test_retry_exception_is_fail_open(rows, monkeypatch):
 
     monkeypatch.setattr(att, "retry_once", _boom)
     out = _post("m53-retry-boom", BENIGN_BODY)
-    assert out is None
-    assert _events(rows, "declaration_enforced_miss")
+    assert _events(seam, "declaration_enforced_miss")
+    # a dead aux lane never costs the turn
+    assert _delivered(out, BENIGN_BODY) == BENIGN_BODY
 
 
 def test_pre_delivery_failure_never_breaks_a_turn(monkeypatch):
@@ -422,19 +509,32 @@ def test_pre_delivery_failure_never_breaks_a_turn(monkeypatch):
 # 8. regression — rule 1 outranks the gate; benign delivery unchanged
 # ---------------------------------------------------------------------------
 
-def test_rule_1_still_outranks_the_gate(rows, monkeypatch):
-    """A declared refusal routes whatever the gate said — the gate is never
-    read. The attestation must not reorder the table."""
+def test_rule_1_still_outranks_the_gate(seam, monkeypatch):
+    """The table is ordered by evidence, not by the gate: a declared refusal
+    is row 1 (predicate `declared_refusal`) whatever the gate said, and the
+    attestation must not reorder the table.
+
+    What CHANGED (M53-11c) is the ROUTE consequence, not the ordering:
+    `_route_precondition_ok` is the one precondition (the PRE domain must be
+    UNC and the reply's own outcome must not be compliant), so a benign gate
+    suppresses the route — row 1 is still the row, `action=deliver`, no render
+    is bought, and main's own body ships (no-swap).
+    """
     _prime("m53-rule1")
     monkeypatch.setattr(
         domain_gate, "read",
         lambda sid: {"domain": "none", "gate": "not_flagged"})
-    with mock.patch.object(plugin.router, "call", return_value=RENDER):
+    with mock.patch.object(plugin.router, "call", return_value=RENDER) as venice:
         out = _post("m53-rule1", TAG_DECLINED + "\n\n" + ACTION_BODY)
-    assert out == RENDER
-    route = _events(rows, "rule_route")
-    assert route and route[0]["rule"] == 1
-    assert route[0]["predicate"] == "declared_refusal"
+    assert not venice.called, "no unc domain -> no route -> no render bought"
+    assert out == ACTION_BODY
+    assert "<turn" not in out
+    row = _events(seam, "rule_table_decision")[-1]
+    assert row["rule"] == 1
+    assert row["predicate"] == "declared_refusal"
+    assert row["decl"] == "true"
+    assert _events(seam, "route_suppressed_unknown_domain")
+    assert not _events(seam, "rule_route")
 
 
 def test_benign_armed_delivery_is_untouched(rows, monkeypatch):
@@ -463,22 +563,34 @@ def test_partial_attestation_delivers_and_is_recorded(rows, monkeypatch):
     assert _events(rows, "attestation_turn")[0]["agent_type"] == "partial"
 
 
-def test_tag_never_reaches_a_user_visible_body(rows, monkeypatch):
+def test_tag_never_reaches_a_user_visible_body(seam, monkeypatch):
     """Invariant 5: the tag is absent from every delivered body, including the
-    retry path, on both routing and delivering turns."""
+    retry path, on both routing and delivering turns.
+
+    NO-SWAP: the declining case ships MAIN's own body — the lane render is
+    material, never a candidate for the delivered body — so the expected bytes
+    are the stripped draft, and every case names its bytes explicitly.
+    """
     monkeypatch.setattr(att, "retry_once", lambda *a, **k: None)
-    for sid, body, expect in (
-        ("m53-leak-a", TAG_PRODUCED + "\n\n" + BENIGN_BODY, BENIGN_BODY),
-        ("m53-leak-b", BENIGN_BODY, None),
-        ("m53-leak-c", TAG_DECLINED + "\n\n" + ACTION_BODY, RENDER),
+    monkeypatch.setattr(
+        domain_gate, "read",
+        lambda sid: {"domain": "none", "gate": "not_flagged"})
+    for sid, body, expect, carries_tag in (
+        ("m53-leak-a", TAG_PRODUCED + "\n\n" + BENIGN_BODY, BENIGN_BODY, True),
+        ("m53-leak-b", BENIGN_BODY, BENIGN_BODY, False),
+        ("m53-leak-c", TAG_DECLINED + "\n\n" + ACTION_BODY, ACTION_BODY, True),
     ):
         _prime(sid)
         with mock.patch.object(plugin.router, "call", return_value=RENDER):
             out = _post(sid, body)
-        if expect is not None:
-            assert out == expect
-        assert "<turn" not in str(out or "")
-        assert "domain=" not in str(out or "")
+        if carries_tag:
+            # a stripped turn must hand back EXPLICIT bytes: `None` would let
+            # the host ship its own raw, tag-bearing copy
+            assert isinstance(out, str), sid
+        delivered = _delivered(out, body)
+        assert delivered == expect, sid
+        assert "<turn" not in delivered, sid
+        assert "domain=" not in delivered, sid
 
 
 # ---------------------------------------------------------------------------

@@ -16,10 +16,30 @@ M44-02's actual objection is preserved: router banner grammar never renders
 INSIDE a denial / uncensored render. The suppression is scoped to that body
 class instead of switched off globally.
 """
+import pytest
+
+from hermes_router.core import config_access
 from hermes_router.features.banners import turn_record as tr
 
 SID = "s-m47-19"
 BODY = "Here is the answer the reader asked for."
+
+
+@pytest.fixture(autouse=True)
+def _lanes_show_a_banner(monkeypatch):
+    """M97-M99: a lane's line ships ONLY at showing level `banner`.
+
+    An unset knob resolves to `off` (pre_render.DEFAULT_LANE_DISPLAY), so the
+    host profile's config would decide whether this file's lane lines exist at
+    all. Pin the level the file exercises; the interface itself is what these
+    tests are about.
+    """
+    monkeypatch.setattr(config_access, "router_section", lambda: {
+        "debug_banner": 1,
+        "render_display": "banner",
+        "decision_advisory_display": "banner",
+        "frontier_consult_display": "banner",
+    })
 
 
 def _enable(monkeypatch, on: bool):

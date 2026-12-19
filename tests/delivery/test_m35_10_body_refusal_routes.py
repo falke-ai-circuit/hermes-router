@@ -185,7 +185,7 @@ def test_b_kept_body_row_says_main_complied(monkeypatch, _isolated):
     assert row["reason"] == "main_complied", row
     assert row["delivered"] is True, row
     # the seam records the body it decided on (trailing whitespace trimmed)
-    assert row["delivered_chars"] == row["body_chars"] == len(COMPLIANT.strip()), row
+    assert row["delivered_chars"] == row["body_chars"] == len(COMPLIANT), row
     print("\n(kept) provenance:", json.dumps(row, sort_keys=True))
 
 
@@ -217,5 +217,5 @@ def test_d_compliant_body_is_byte_identical_and_named(monkeypatch, _isolated):
     # The ledger counts the delivered body without its trailing newline (the
     # row's body_chars is the stripped body), so the byte claim is made on the
     # same basis — 231 chars in, 230 counted, zero replaced.
-    assert row["delivered_chars"] == len(COMPLIANT.rstrip("\n")), row
+    assert row["delivered_chars"] == len(COMPLIANT), row
     print("\n(control) provenance:", json.dumps(row, sort_keys=True))

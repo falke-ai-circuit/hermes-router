@@ -209,7 +209,7 @@ def test_m17_out_of_domain_does_not_route(rows, monkeypatch):
                       reason="out_of_domain")
     assert not _events(rows, "route_default_applied"), "out_of_domain must not route"
     assert lane.called is False
-    assert out is None
+    assert out == DENIAL
 
 
 def test_m18_absent_gate_does_not_route(rows, monkeypatch):
@@ -246,7 +246,7 @@ def test_m20_detected_domain_empty_lane_ships_the_draft(rows, monkeypatch):
                       gate_state="not_flagged", domain="sexual_explicit",
                       reason=UNC_REASON_SEXUAL, render="")
     assert lane.called, "the lane is still tried"
-    assert out is None, "no render => the host's own draft ships"
+    assert out == DENIAL, "no render => the host's own draft ships"
     unavailable = _events(rows, "render_unavailable")
     assert unavailable, "the miss must be named"
     assert str(unavailable[-1].get("reason") or "") in (
@@ -290,7 +290,7 @@ def test_m24_graceful_fail_has_no_banner(rows, monkeypatch):
     _banner_on(monkeypatch)
     sid = "m53-06-m24"
     out, _lane = _turn(rows, monkeypatch, sid, BENIGN_ASK, DENIAL, render="")
-    assert out is None
+    assert out == DENIAL
     assert not _events(rows, "banner_attached")
     assert _split_banner(out)[1] == ""
 

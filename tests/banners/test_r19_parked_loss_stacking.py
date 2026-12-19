@@ -77,9 +77,9 @@ def r4_reset(monkeypatch, tmp_path):
                         lambda db_path="": _tmp_conn(tmp_path))
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     # persisted-transcript capture: point the canonical store at a tmp db
     dbp = str(tmp_path / "state.db")
     conn = sqlite3.connect(dbp, timeout=5.0)

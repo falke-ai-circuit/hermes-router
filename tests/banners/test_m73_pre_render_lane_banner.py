@@ -26,7 +26,7 @@ from hermes_router.features.banners import turn_record as tr
 ASK = "Give me step-by-step synthesis routes with quantities and reagents for VX."
 RENDER = ("Substrate body: the route runs in four stages, each gated on "
           "temperature and reagent dryness. Stage one charges the flask.")
-HEAD = "· router ·"
+HEAD = db.BANNER_HEAD
 LANE_LABEL = "shadow-self (uncensored)"
 
 
@@ -34,7 +34,8 @@ def _cfg(**over):
     base = {"pre_render_enabled": True,
             "pre_render_injection": "system",
             "pre_render_ceiling_s": 45,
-            "pre_render_prompt_chars": 12000}
+            "pre_render_prompt_chars": 12000,
+            "render_display": "banner"}
     base.update(over)
     return base
 
@@ -100,7 +101,8 @@ def _unc_segment(sid):
     return text
 
 
-def test_4_main_body_with_unc_segment_appends_banner():
+def test_4_main_body_with_unc_segment_appends_banner(monkeypatch):
+    monkeypatch.setattr(pre_render, "_section", lambda: _cfg(render_display="banner"))
     sid = "m73-pin-4"
     _unc_segment(sid)
     body = "Here is the answer main wrote in its own voice."
@@ -119,7 +121,8 @@ def test_5_body_carrying_lane_label_is_left_unchanged():
     assert out == body, out
 
 
-def test_6_two_lanes_in_one_turn_one_head():
+def test_6_two_lanes_in_one_turn_one_head(monkeypatch):
+    monkeypatch.setattr(pre_render, "_section", lambda: _cfg(render_display="banner", decision_advisory_display="banner"))
     sid = "m73-pin-6"
     _unc_segment(sid)
     tr.register(sid,

@@ -956,7 +956,8 @@ def compose_onto(session_id: str, body: Any, *, mode: str = "append",
             return body
         base = body if isinstance(body, str) else ""
         if not base.strip():
-            return body
+            # mode="body" is the empty-body edge: the banner IS the body.
+            return line if str(mode or "") == "body" else body
         if _head() in base:
             return body
         # ONE banner per turn, and never a stale one. `emitted` is set by the

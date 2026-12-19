@@ -65,9 +65,9 @@ def r2_reset(monkeypatch, tmp_path):
                         lambda db_path="": _tmp_conn(tmp_path))
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     yield
     decision._HTTP_ERROR_CODE = None
     debug_banner._ANCHOR_BANNERS.clear()

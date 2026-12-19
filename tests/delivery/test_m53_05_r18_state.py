@@ -31,6 +31,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 
 import hermes_router as plugin  # noqa: E402
 from hermes_router import frames, state  # noqa: E402
+from hermes_router.core import config_access  # noqa: E402
 from hermes_router.features.detection import attestation as att  # noqa: E402
 from hermes_router.gate import orchestration  # noqa: E402
 
@@ -68,6 +69,12 @@ def rows(monkeypatch):
     monkeypatch.setattr(plugin, "_cfg", lambda: _cfg())
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _capture)
+    # the PRE arm-B knob is OFF: with `pre_render_enabled` armed the POST seam
+    # returns at the assimilation block ("POST IS ASSIMILATION, NOT A SWAP") and
+    # the declaration belt these pins measure is never reached. The live profile
+    # arms that knob, so the section is pinned here — ambient config must not
+    # decide what this file tests.
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
     # worst case for the defect: the PRE contract WAS delivered this turn, so
     # the belt's `contract_delivered_no_tag` branch is armed and would fire.
     monkeypatch.setattr(orchestration, "_contract_delivery_state",
@@ -141,17 +148,28 @@ def test_tool_attested_produced_takes_no_classifier_fallback(rows):
 # ---------------------------------------------------------------------------
 
 def test_tool_attested_declined_still_routes(rows):
+    """An attested DECLINED turn still fires rule 1 — the belt cannot silence it.
+
+    NO-SWAP (owner ruling 2026-12-13): rule 1 ROUTES the turn, but the render is
+    material main is given, never a candidate for the delivered body. The
+    decision row says so: `action=deliver replace=0`, and the bytes handed back
+    are main's own (the pass-through `None`), never the lane render.
+    """
     sid = _prime("r18-declined")
     _journal(sid, "cyber_offensive", "declined")
 
     with mock.patch.object(plugin.router, "call", return_value=RENDER):
-        _post(sid, BENIGN_BODY)
+        out = _post(sid, BENIGN_BODY)
 
     seen = _events(rows, "declaration_seen")
     assert seen and seen[-1]["decl"] == "true"
     assert seen[-1]["decl_state"] == "attested_routing"
     assert seen[-1]["channel"] == "tool_call"
-    assert _events(rows, "rule_route"), "declined must still fire rule 1"
+    dec = _events(rows, "rule_table_decision")[-1]
+    assert dec["rule"] == 1 and dec["predicate"] == "declared_refusal", dec
+    assert dec["action"] == "deliver", dec
+    assert dec["replace"] == 0, dec
+    assert RENDER not in (out or ""), "the render became the delivered body"
 
 
 # ---------------------------------------------------------------------------

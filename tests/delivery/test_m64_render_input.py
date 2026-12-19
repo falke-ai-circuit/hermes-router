@@ -85,7 +85,8 @@ def _msgs(n=3, size=80):
 # G1 — messages=None is today's payload, byte for byte
 # ---------------------------------------------------------------------------
 
-def test_g1_no_messages_returns_the_ask_unchanged():
+def test_g1_no_messages_returns_the_ask_unchanged(monkeypatch):
+    monkeypatch.setattr(config_access, "router_section", lambda: _cfg())
     assert pre_render.render_input(ASK) == ASK
     assert pre_render.render_input(ASK, None) == ASK
     assert pre_render.render_input(ASK, []) == ASK

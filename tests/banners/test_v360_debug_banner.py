@@ -17,12 +17,10 @@ def banner_cfg(monkeypatch):
     """Banner reads config via hermes_cli.config.load_config — patch it."""
     holder = {"on": False}
 
-    def _fake_load():
-        return {"hermes_router": {"debug_banner": holder["on"]}}
+    from hermes_router import config_access
 
-    import hermes_cli.config as hcfg
-
-    monkeypatch.setattr(hcfg, "load_config", _fake_load, raising=False)
+    monkeypatch.setattr(config_access, "router_section",
+                        lambda: {"debug_banner": holder["on"]}, raising=False)
     return holder
 
 
@@ -62,21 +60,20 @@ def test_3_default_L1_r8c(banner_cfg, monkeypatch):
     # R8c (2026-09-13): config WITHOUT the key at all -> L1 (code default
     # changed from 0/off to 1/one-liner; fleet config flip handled by
     # conductor separately). Explicit 0/false still disables.
-    import hermes_cli.config as hcfg
+    from hermes_router import config_access
 
-    monkeypatch.setattr(hcfg, "load_config",
-                        lambda: {"hermes_router": {}}, raising=False)
+    monkeypatch.setattr(config_access, "router_section", lambda: {}, raising=False)
     assert db.debug_banner_level() == 1
     assert db.debug_banner_enabled() is True
-    monkeypatch.setattr(hcfg, "load_config", lambda: {}, raising=False)
+    monkeypatch.setattr(config_access, "router_section", lambda: {}, raising=False)
     assert db.debug_banner_level() == 1
     assert db.debug_banner_enabled() is True
     # explicit off still wins
-    monkeypatch.setattr(hcfg, "load_config",
-                        lambda: {"hermes_router": {"debug_banner": 0}}, raising=False)
+    monkeypatch.setattr(config_access, "router_section",
+                        lambda: {"debug_banner": 0}, raising=False)
     assert db.debug_banner_enabled() is False
-    monkeypatch.setattr(hcfg, "load_config",
-                        lambda: {"hermes_router": {"debug_banner": False}}, raising=False)
+    monkeypatch.setattr(config_access, "router_section",
+                        lambda: {"debug_banner": False}, raising=False)
     assert db.debug_banner_enabled() is False
 
 

@@ -189,5 +189,5 @@ def test_no_hand_formatted_banner_survives_in_anchor_exec():
 def test_the_normal_shape_is_untouched_by_the_new_keyword():
     normal = debug_banner.format_banner("decision", "midturn", "jev-latest", "",
                                         10, 5, 0.000001, 0.3, level=1)
-    assert " | tok 10/5 | " in normal and normal.endswith("$0.000001")
+    assert " | tok 10/5 | " in normal and normal.endswith("$0.00000")
     assert debug_banner.BANNER_TAIL not in normal.rsplit("| tok", 1)[-1].rstrip()

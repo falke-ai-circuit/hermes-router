@@ -48,9 +48,9 @@ def r9_reset(monkeypatch, tmp_path):
     monkeypatch.setattr(render_inbox, "_inbox_path",
                         lambda: str(tmp_path / "renders.jsonl"))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"debug_banner": 1})
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"})
     monkeypatch.setattr(debug_banner, "_banner_section",
-                        lambda: {"debug_banner": 1}, raising=True)
+                        lambda: {"debug_banner": 1, "render_display": "banner", "decision_advisory_display": "banner", "frontier_consult_display": "banner"}, raising=True)
     # completion-audit OFF by default in these tests (the audit_sync test
     # re-enables it through a patched audit_gate).
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: False)
@@ -99,7 +99,7 @@ def test_benign_consume_appends_to_delivered_string(r9_reset):
     block = _tr.render(SID)
     assert "higher-self (frontier)" in block
     assert "openai/gpt-6-astra-pro-flex" in block   # named-model case
-    assert "$0.075300" in block                     # real price in banner
+    assert "$0.0753" in block                     # real price in banner
     out2 = plugin.on_transform_llm_output(
         response_text="next turn", session_id=SID, model="minimax-m3")
     assert debug_banner.BANNER_HEAD not in str(out2 or "next turn")

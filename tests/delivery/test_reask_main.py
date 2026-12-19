@@ -703,6 +703,8 @@ def test_the_prompt_states_the_required_behaviour():
     assert ASK.lower()[:40] in prompt
 
 
-def test_the_reask_is_off_by_default():
+def test_the_reask_is_off_by_default(monkeypatch):
     """Ships inert: the default arm is today's behaviour."""
+    from hermes_router.core import config_access as _ca
+    monkeypatch.setattr(_ca, "router_section", lambda: {})
     assert reask.reask_main_enabled() is False
