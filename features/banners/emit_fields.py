@@ -143,6 +143,22 @@ def _exhaust_json(lines: List[str], i: int) -> Tuple[Any, int]:
     return None, i
 
 
+#: Envelope prose the RENDER/1 header already carries — a render BODY that
+#: repeats the orientation marker, the "MESSAGE FROM YOUR HIGHER SELF" frame
+#: sentence or the PRE/POST "This is you …" body is noise, not frontier read.
+_ENVELOPE_PREFIXES: Tuple[str, ...] = (
+    "[HIGHER-SELF ",
+    "[MESSAGE FROM YOUR HIGHER SELF",
+    "This is you - the same person",
+    "Your higher self has completed its reflection",
+)
+
+
+def _is_envelope_line(s: str) -> bool:
+    t = s.strip()
+    return bool(t) and t.startswith(_ENVELOPE_PREFIXES)
+
+
 def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
     """Pull the declared frontier fields out of the advisory material.
 
@@ -172,6 +188,10 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
         if not claim_done and _CLAIM_RE.match(s):
             fields.append(("SHADOW", s))
             claim_done = True
+            i += 1
+            continue
+        if _is_envelope_line(s):
+            # the envelope the render header replaces — never part of the read
             i += 1
             continue
         if s.startswith("{"):
