@@ -1411,6 +1411,11 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
     by features.banners.frame. Never truncates, never raises.
     """
     from ..features.banners import frame as _frame
+    try:
+        from ..features.banners import emit_fields as _ef
+        material = _ef.normalise(lane, material)
+    except Exception:  # noqa: BLE001 — the schema never costs a block
+        pass
 
     header = _frame.header_line(
         lane, str(spec.get("alias") or lane), "\u2014",

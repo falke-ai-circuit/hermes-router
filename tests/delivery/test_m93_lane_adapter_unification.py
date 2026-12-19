@@ -241,8 +241,7 @@ REQUIRED_KNOBS = (
     "pre_render_ceiling_s", "pre_render_prompt_chars",
     "pre_render_frame_style", "render_prev_chars", "render_history_chars",
     "unc_template", "render_display", "decision_advisory_display",
-    "frontier_consult_display", "reask_main", "assimilation_placement",
-    "assimilation_frame_wording", "controller_enabled", "element_cited",
+    "frontier_consult_display", "reask_main", "element_cited",
     "resupply_max", "pre_render_gate_wait_s", "work_receipt",
 )
 

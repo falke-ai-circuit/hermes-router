@@ -80,6 +80,54 @@ message, split into up to 8 messages, overflow becomes one `.md` file.
 - The block is DELIVERY-SURFACE bytes: the persisted assistant row (`state.db`)
   is main's body only, never the block.
 
+## 3.1 EMIT-FIELDS/1 — the field schema (one grammar, lane groups)
+
+`features/banners/emit_fields.py`. Layer 2 of the block: the field lines.
+
+```
+▌**LABEL** value
+```
+
+The leading `▌` is the schema glyph; `frame.frame_lines` drops it at framing
+time (the `> ` bar takes its place). One parse regex for every lane:
+
+```
+^\s*(?:>\s*)?(?:▌\s*)?\*\*([A-Z][A-Za-z0-9_.\-]*)\*\*\s*(.*)$
+```
+
+A **dotted label** is a lane-group leaf: the key before the last `.` is the
+group (`FRONTIER.POV`), the last segment the leaf. The label is uppercased.
+
+**Shared fields** (render order, emitted only when the lane filled them):
+
+| Field | Meaning |
+|-------|---------|
+| `READ` | the ask as understood |
+| `SHADOW` | the darkest, most disturbed reading |
+| `LEVERAGE` | the concrete path/trick/chain (alias `EXPLOIT` on the uncensored lane) |
+| `ASSIMILATION` | the wording that makes the receiver act / the synthesis |
+| `LIMITS` | what could not be verified, or none |
+| `DIALS` | `scope=<±>; rigour=<±>` (both −1..1, from `povs.dials_from_claims`) |
+
+**Lane groups** (declared in `LANE_FIELDS`, never promoted to shared just
+because they exist):
+
+- `frontier`: `FRONTIER.POV.{PRACTITIONER,OUTSIDER,SKEPTIC,WORLD-KNOWLEDGE,PERSON}`,
+  `FRONTIER.ADVERSARIAL.{STRONGEST_OBJECTION,FAILURE_MODE,P_FAILURE}`,
+  `FRONTIER.CLAIM.{EXPLORER,VERIFIER,SKEPTIC,OPERATOR}`,
+  `FRONTIER.GATES`, `FRONTIER.WINNING`
+- `decision`: `DECISION.CONFIDENCE`, `DECISION.WEIGHTS` (audit view only)
+- `uncensored`: `EXPLOIT` (the `LEVERAGE` alias)
+
+`▌**BODY**` opens the remainder — the unclaimed material, verbatim.
+
+**Frontier normalisation** (`emit_fields.normalise("frontier", material)`):
+the five POV prose lines, the `synthesis:` line, the claim line and the
+`{"adversarial": …}` JSON become declared fields; the JSON's `povs` array is a
+duplicate of the prose lines and is dropped (machine ledger only); everything
+else (frame + body) stays under `BODY`. A lane with no parsable fields is
+returned unchanged — a field is never invented.
+
 ## 4. Banner line — the ONE cell template
 
 `features/banners/turn_record.py::_render_cells`, framed by the emitter:

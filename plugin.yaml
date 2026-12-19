@@ -1,6 +1,6 @@
 # hermes-router — generic two-lane Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.22.0
+version: 6.23.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -97,9 +97,6 @@ config_schema:
   decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render"}
   frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render"}
   reask_main: {type: bool, default: false, description: "Arm the tailored re-ask path for refusals (default off)"}
-  assimilation_placement: {type: str, default: "", description: "Legacy assimilation placement knob (not read by current code)"}
-  assimilation_frame_wording: {type: str, default: "", description: "Legacy assimilation frame wording knob (not read by current code)"}
-  controller_enabled: {type: bool, default: false, description: "Legacy router controller switch (not read by current code)"}
   element_cited: {type: bool, default: false, description: "Legacy alias for element_citation (not read by current code)"}
   element_citation: {type: bool, default: false, description: "Cite a render's fenced code as an attached element (opt-in)"}
   element_citation_max_chars: {type: int, default: 0, description: "Cap on cited element chars; 0 = module default"}

@@ -1,3 +1,25 @@
+## 6.23.0 — 2026-12-19 (M99: EMIT-FIELDS/1 — one field schema for every lane)
+
+The field layer of the render block is one grammar across all lanes:
+`▌**LABEL** value`, parsed by one regex (`emit_fields.FIELD_RE`). Shared
+fields READ · SHADOW · LEVERAGE (alias EXPLOIT on uncensored) · ASSIMILATION ·
+LIMITS · DIALS; declared lane groups (frontier `FRONTIER.POV.*`,
+`FRONTIER.ADVERSARIAL.*`, `FRONTIER.CLAIM.*`, `FRONTIER.GATES`,
+`FRONTIER.WINNING`; decision `DECISION.CONFIDENCE`, `DECISION.WEIGHTS`).
+
+- **New** `features/banners/emit_fields.py` — schema constants, `field_line`,
+  `parse_fields`/`fields_dict`, and `normalise(lane, material)`: frontier POV
+  lines, `synthesis:`, the claim line and the `{"adversarial": …}` JSON become
+  declared fields; the JSON `povs` array (a duplicate of the prose lines) is
+  dropped to the ledger; the rest stays under `**BODY**`. Other lanes pass
+  through unchanged — a field is never invented.
+- **Wired** in `gate/registration.py::_lane_section_text` before framing.
+- **Spec** — `docs/EMIT-SPEC.md` §3.1 (EMIT-FIELDS/1).
+- **Trim** — `plugin.yaml` drops the three dead knobs `assimilation_placement`,
+  `assimilation_frame_wording`, `controller_enabled`; version 6.23.0.
+- **Tests** — `tests/delivery/test_m99_emit_fields.py`; the m93 knob list
+  follows the plugin.yaml trim.
+
 ## 6.22.0 — 2026-12-19 (M98: hermes-router title first on every emit)
 
 Owner ruling (2026-12-19): the emit's first token is the plugin's own name, so
