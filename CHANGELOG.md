@@ -1,3 +1,27 @@
+## 6.25.0 — 2026-12-20 (M102: banner/render emits on all 3 lanes, fleet-verified)
+
+The unified emit contract (`off | banner | render`, one framed block, plugin-titled
+head) was not actually reaching the delivered body on two of the three lanes:
+
+- **Decision banner never landed** — the orchestrator's POST assimilation arm-B
+  returned `_decl_passthrough()` before R19.2 LEG 3, so `decision_midturn.close_turn`
+  never ran, the verdict rollup was never parked and `compose_line` saw no segments
+  (`banner_compose_line parts=- kept=0`, no `midturn_close_turn` in the log). The
+  rollup is now drained at the registration delivery edge (one choke point, fails
+  open, `task_id="midturn"`), so a decision verdict composes and attaches.
+- **Frontier render repeated the envelope** — the render BODY carried the
+  `[HIGHER-SELF ORIENTATION TURN | …]` marker, the `MESSAGE FROM YOUR HIGHER SELF`
+  frame sentence, the PRE/POST `This is you …` body and the INTEGRATION CONTRACT.
+  `emit_fields._frontier_fields` now drops those lines; the frontier render block
+  is 786 chars instead of 2,303 and carries only the five `FRONTIER.POV.*` fields
+  plus the banner line. The `povs` JSON was already ledger-only.
+- **Diagnostics kept**: `banner_compose_line` / `banner_compose_probe` /
+  `midturn_close_turn` log rows are permanent observability for this seam.
+
+Verified 66/66 cells (11 agents × 3 lanes × {banner, render}) on shadow, conductor
+and the fleet; the audit harness needs `--gap 610` because the decision midturn
+verdict is cooldown-gated 600 s per fork signature.
+
 ## 6.24.0 — 2026-12-19 (M101: ephemeral-seam guard survives the bounded-hook worker)
 
 The M34-01 guard — "a background-review fork is not the user's turn" — read
