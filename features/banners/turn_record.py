@@ -47,6 +47,34 @@ _LANE_LABELS = (
 )
 _ROW_RE = re.compile(r"row=(\d+)")
 
+#: Session-scoped last composed line per lane. `_record()` rebuilds the turn
+#: record whenever the turn key changes (and expires after `_TTL_S`), so a
+#: consult banner parked a few seconds before the delivery row can vanish from
+#: the turn record; the render block then ships its fields with NO bottom
+#: banner line (live: conductor 2026-12-20 07:03:06 frontier render,
+#: `banner_compose_line parts=decision` only, `banner_compose_probe
+#: reason=no_line`). Read ONLY when the turn record has no line for the lane.
+_LAST_LANE: Dict[Tuple[str, str], Tuple[str, float]] = {}
+_LAST_LANE_TTL_S = 1800.0
+
+
+def _remember_lane_line(session_id: str, lane: str) -> None:
+    """Remember this lane's composed line for the session. Never raises."""
+    try:
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        if not sid or not ln:
+            return
+        line = str((_lane_parts(sid) or {}).get(ln) or "")
+        if not line:
+            return
+        with _LOCK:
+            _LAST_LANE[(sid, ln)] = (line, time.time())
+            while len(_LAST_LANE) > _MAX_RECORDS * 4:
+                _LAST_LANE.pop(next(iter(_LAST_LANE)))
+    except Exception:  # noqa: BLE001 — never blocks a lane
+        pass
+
 
 def _probe(event_detail: str, **fields: Any) -> None:
     """TEMPORARY diagnostic trace for banner compose. Never raises."""
@@ -179,12 +207,14 @@ def register(session_id: str, segment: str, *, lane: str = "",
                                      and seg["row"] == _row):
                 segs[i] = {"lane": _lane, "kind": _kind, "row": _row,
                            "text": text, "edge": str(edge or "")}
+                _remember_lane_line(session_id, _lane)
                 return True
         rec["seq"] = int(rec.get("seq") or 0) + 1
         segs.append({"lane": _lane, "kind": _kind, "row": _row,
                      "text": text, "edge": str(edge or "")})
         while len(segs) > 8:  # bound: one turn cannot accumulate unboundedly
             segs.pop(0)
+        _remember_lane_line(session_id, _lane)
         return True
     except Exception:  # noqa: BLE001 — registration never breaks a lane
         return False
@@ -823,9 +853,21 @@ def _lane_parts(session_id: str) -> Dict[str, str]:
 
 
 def lane_banner_line(session_id: str, lane: str) -> str:
-    """One lane's banner line — what the render block prints at its bottom."""
+    """One lane's banner line — what the render block prints at its bottom.
+
+    Fallback: the session's remembered line for the lane when this turn's
+    record holds none (a consult banner parked before a turn-key rebuild).
+    """
     try:
-        return str(_lane_parts(session_id).get(str(lane or "").strip().lower()) or "")
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        line = str(_lane_parts(sid).get(ln) or "")
+        if line:
+            return line
+        rec = _LAST_LANE.get((sid, ln))
+        if rec and (time.time() - float(rec[1])) <= _LAST_LANE_TTL_S:
+            return str(rec[0] or "")
+        return ""
     except Exception:  # noqa: BLE001
         return ""
 

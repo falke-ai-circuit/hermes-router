@@ -1,3 +1,24 @@
+## 6.25.1 — 2026-12-20 (M103: render banner line always present; frontier BODY restored)
+
+- **Banner line could vanish from a render block.** The bottom banner line is read
+  from the turn record (`turn_record.lane_banner_line`), and `_record()` rebuilds
+  that record whenever the turn key changes. A frontier consult banner parked a
+  few seconds before the delivery row was lost to that rebuild: conductor
+  07:03:06 `frontier_display shown=1 material_chars=3008` with
+  `banner_compose_line parts=decision` only and `banner_compose_probe reason=no_line`
+  — the block shipped its five `FRONTIER.POV.*` fields and NO banner line, and the
+  row still reported `banner_open=1 banner_close=1`. `turn_record` now remembers
+  the session's last composed line per lane (30 min TTL) and `lane_banner_line`
+  falls back to it ONLY when the turn record has no line for that lane. The
+  display row's `banner_open`/`banner_close` flags now report whether the section
+  actually carries a `HERMES-ROUTER BANNER/1` line (they were hardcoded 1).
+- **Frontier BODY restored.** The 6.25.0 envelope strip removed the unclaimed prose
+  from the frontier render BODY (the block was five POV fields only, no BODY).
+  Reverted: the frontier render again carries its declared fields AND a BODY with
+  the unclaimed prose, the same block shape as the uncensored/decision lanes. The
+  `povs` JSON drop stays (machine ledger only). `tests/delivery/test_m99_emit_fields.py`
+  10/10.
+
 ## 6.25.0 — 2026-12-20 (M102: banner/render emits on all 3 lanes, fleet-verified)
 
 The unified emit contract (`off | banner | render`, one framed block, plugin-titled

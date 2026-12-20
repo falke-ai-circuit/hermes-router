@@ -1601,8 +1601,14 @@ def _lane_display_pick(body, decision, session_id: str,
         picked["shown_mode"] = mode
         picked["render_shown"] = mode
         picked["shown_chars"] = len(material)
-        picked["banner_open"] = 1
-        picked["banner_close"] = 1
+        # The flags report what the section ACTUALLY carries: the bottom
+        # banner line is only present when the lane's banner line resolved
+        # (turn record this turn, or the session's remembered lane line).
+        # Hardcoding 1 made the row read "banner present" while the block
+        # shipped fields only (live: conductor 07:03:06 frontier render).
+        _has_banner = "HERMES-ROUTER BANNER/1" in str(picked.get("section") or "")
+        picked["banner_open"] = 1 if _has_banner else 0
+        picked["banner_close"] = 1 if _has_banner else 0
         return picked
     except Exception:  # noqa: BLE001 — display may never break a turn
         picked["reason"] = "exception"
