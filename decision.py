@@ -1270,6 +1270,36 @@ def _all_interrogative(bodies: List[str]) -> bool:
 OPTION_ID_FMT = "opt-%d"
 
 
+def _named_enum_segments(text: str) -> List[Tuple[str, str]]:
+    """Named-ordinal markers as verbatim (ordinal, segment) pairs.
+
+    _NAMED_ENUM_RE's label group runs to end-of-line, so finditer on a
+    single-line fork ('Option A: … Option B: …') returns ONE match whose
+    label swallows every later marker. Re-search just past each ordinal so
+    every marker is collected, then take only the text between markers
+    (never-invent holds). Never raises.
+    """
+    try:
+        matches = []
+        pos = 0
+        while True:
+            m = _NAMED_ENUM_RE.search(text, pos)
+            if not m:
+                break
+            matches.append(m)
+            pos = m.start(1) + 1
+        out: List[Tuple[str, str]] = []
+        for i, m in enumerate(matches):
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            if i + 1 < len(matches) and end > 0 and text[end] in ".;":
+                end += 1  # keep the sentence punctuation in this segment
+            out.append((str(m.group(1) or "").strip().lower(),
+                        text[m.start(2):end]))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def extract_options(text: str, cap: int = 6,
                     cfg: Optional[Dict[str, Any]] = None) -> List[str]:
     """Closed option enumeration FROM the ask (§3.4 — never invented).
@@ -1308,9 +1338,10 @@ def extract_options(text: str, cap: int = 6,
         # don't stack.
         if len(out) < cap:
             seen_ord = {str(i + 1): i for i in range(len(out))}
-            for m in _NAMED_ENUM_RE.finditer(text):
-                ordinal = str(m.group(1) or "").strip().lower()
-                label = clean_snippet(m.group(2), 120)
+            # M106: split named-ordinal markers into verbatim segments so
+            # an inline same-line fork yields one label per marker.
+            for ordinal, seg in _named_enum_segments(text):
+                label = clean_snippet(seg, 120)
                 if not label:
                     continue
                 if ordinal in seen_ord:
@@ -1617,9 +1648,11 @@ def has_declared_fork_structure(text: str) -> bool:
         if _NAMED_ENUM_RE.search(t):
             # named enumeration ('Option A: ... Option B: ...') — interrogative
             # bodies of the enumerated items still disqualify (same class).
-            named_bodies = [str(m.group(2) or "")
-                            for m in _NAMED_ENUM_RE.finditer(t)]
-            named_bodies = [b for b in named_bodies if b.strip()]
+            # Bodies are split at each marker (M106): on a single line the
+            # greedy label group used to yield one merged body ending in the
+            # trailing question, so the fork was misread as an info list.
+            named_bodies = [seg for _, seg in _named_enum_segments(t)
+                            if seg.strip()]
             if named_bodies and not _all_interrogative(named_bodies):
                 return True
         # R13-1 (rider 13): INLINE option-label fork without a delimiter —
