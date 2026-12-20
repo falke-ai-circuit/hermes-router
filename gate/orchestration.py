@@ -5062,6 +5062,17 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _frames.inject_platform_rule(
                 modified, _frames.HS_ADVISORY_RULE_ID, _adv_emit,
                 session_id=str(session_id or ""), dedupe="call")
+            # M104d: the frontier PRE advisory inject now has its own row.
+            # It had none — the hooded lane's `higher_self_pair` row proved the
+            # consult ran, never that the text reached the model. One row per
+            # inject: chars is the block actually handed over.
+            try:
+                _hub()._log_route(
+                    "PRE", event_detail="frontier_advisory_injected",
+                    chars=len(_adv_emit or ""),
+                    session_id=str(session_id or ""))
+            except Exception:  # noqa: BLE001 — observability never blocks delivery
+                pass
             # Part F: record the exact consult text injected into main.
             try:
                 from .. import pre_render as _prer_hs

@@ -1,3 +1,10 @@
+## 6.27.2 — 2026-12-20 (M104d: frontier PRE advisory inject gets its own row)
+
+- The frontier `HS_ADVISORY_RULE_ID` inject was invisible: `higher_self_pair
+  stage=pre paired=True` proved the consult ran, never that the text reached
+  the model. New `frontier_advisory_injected` row (PRE, `chars`, session) at
+  the inject site — chars is the block actually handed over (post-normalise).
+
 ## 6.27.1 — 2026-12-20 (M104c: render edge validates the schema; audit pins)
 
 - `_lane_section_text` now runs `emit_fields.validate(lane, material)` on the
