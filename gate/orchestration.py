@@ -2125,6 +2125,38 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     session_id, response_text,
                     ask=(_hub().state.get_last_seen(session_id) or ""),
                     log=_hub()._log_route)
+                # M104e: THE POST SEAM'S EMIT REACHES THE MODEL. In this armed
+                # path the completion-audit gate below is unreachable — this
+                # block returns first — so the post seam had no way to hand its
+                # emit to main's context: the measurement was logged and died
+                # there (completion_audit_delivered = 0 rows). The block is an
+                # EMIT-FIELDS block on the uncensored lane (ASSIMILATION is that
+                # lane's own word for how the render landed), stashed for the
+                # next turn's delivery pass, which injects it as a system
+                # platform rule. Non-binding: the body still ships unchanged.
+                try:
+                    _pe_acc = str((_pt_out or {}).get("acceptance") or "")
+                    _pe_ratio = float((_pt_out or {}).get("ratio") or 0.0)
+                    if _pe_acc or _pe_ratio:
+                        from .. import completion_audit as _ca_pe
+                        from ..features.banners import emit_fields as _ef_pe
+
+                        _pe_block = "\n".join(x for x in (
+                            "[ROUTER POST ASSIMILATION \u2014 uncensored lane; "
+                            "measurement, not a reply]",
+                            _ef_pe.field_line(
+                                "ASSIMILATION",
+                                "acceptance=%s; render_used=%.2f"
+                                % (_pe_acc or "?", _pe_ratio)),
+                            _ef_pe.field_line(
+                                "LIMITS",
+                                "measurement only \u2014 body ships unchanged"),
+                        ) if x)
+                        if _pe_block:
+                            _ca_pe.stash_verdict(str(session_id or ""),
+                                                 _pe_block)
+                except Exception:  # noqa: BLE001 — the emit never costs a delivery
+                    pass
                 # ----------------------------------------------------------
                 # M88 — POST DENIAL DIAGNOSIS + TAILORED RE-ASK ENVELOPE.
                 #

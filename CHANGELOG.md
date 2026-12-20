@@ -1,3 +1,20 @@
+## 6.28.0 — 2026-12-20 (M104e: POST seam emits an EMIT-FIELDS assimilation block and it reaches main's context)
+
+- **POST emission was unreachable in the armed path.** With
+  `pre_render_enabled` on (the live config), `on_transform_llm_output` runs the
+  pre-render POST block and returns `_decl_passthrough()` before the
+  completion-audit gate — so no post emit existed and `completion_audit_delivered`
+  stayed at 0 rows (audit: no `work_mass_gate` / `audit_gate_returned` rows on
+  real sessions).
+- After `pre_render.post_turn`, the seam now builds an EMIT-FIELDS block on the
+  uncensored lane — `▌**ASSIMILATION** acceptance=<cls>; render_used=<ratio>` +
+  `▌**LIMITS** measurement only — body ships unchanged` — and stashes it with
+  `completion_audit.stash_verdict`. The next turn's `_audit_delivery_pass`
+  consumes and injects it as a `system` platform rule (`completion_audit_delivered`).
+  Non-binding: the body still ships unchanged (no swap, no replace).
+- Tests: `test_m58_pre_render` + `m63_no_swap` + `m68_distinctive_carry` +
+  `m90_transcript_divergence` + `m92_unc_template` → 50 passed.
+
 ## 6.27.2 — 2026-12-20 (M104d: frontier PRE advisory inject gets its own row)
 
 - The frontier `HS_ADVISORY_RULE_ID` inject was invisible: `higher_self_pair
