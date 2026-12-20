@@ -206,17 +206,6 @@ def required_keys(lane: Any, direction: str = "request") -> frozenset:
         return frozenset()
 
 
-def has_lane(lane: Any) -> bool:
-    """True when the registry declares ``lane`` in BOTH directions."""
-    try:
-        spec = LANES.get(lane)
-        if not isinstance(spec, dict):
-            return False
-        return all(isinstance(spec.get(d), frozenset) for d in DIRECTIONS)
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def register_lane(lane: str, request: Set[str],
                   assimilation: Set[str]) -> bool:
     """Declare (or replace) one lane in both directions. True when accepted.

@@ -247,7 +247,6 @@ hermes_router:
   pov_mode: auto                   # str | default auto | point-of-view mode for the complexity consult; unset = auto
   stage1: true                     # bool | default true | stage-1 heuristic gate before a consult; unset = on
   rescan_dedupe: true              # bool | default true | dedupe explicit rescans; unset = on
-  unknown_route: route             # str|bool | default route | UNKNOWN-refusal handling: route|filter|off (false reads as off); unset = route
 
   # --- closure pass (agent closing-message revision) -----------------------
   closure_pass:                    # dict | default {} | closure-pass block; unset = enabled
@@ -255,7 +254,6 @@ hermes_router:
 
   # --- decision-lane internals (top-level knobs) ---------------------------
   backend: nous                    # str | default nous | decision backend id; unset = nous
-  decision_mode: ""                # str | default "" | decision mode override; unset = backend decides
   jev_model: ""                    # str | default "" | model id for the jev backend; unset = backend default
   jev_native_model: ""             # str|null | default "" | model id for the jev-native backend; unset = jev-latest
   openrouter_endpoint: ""          # str | default "" | chat-completions URL for the OpenRouter backend; unset = code literal

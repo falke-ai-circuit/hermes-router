@@ -292,11 +292,6 @@ def all_lanes() -> tuple:
     return tuple(_IDS.values())
 
 
-def valid_lane_ids() -> tuple:
-    """Replaces VALID_ROUTE_LANES membership (only spec.valid rows)."""
-    return tuple(s.id for s in _IDS.values() if s.valid)
-
-
 def resolve_contract(lane_id: str) -> Optional[LaneContract]:
     """The lane's contract, or None when it declares none.
 

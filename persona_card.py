@@ -133,21 +133,6 @@ def _scrub(text: str) -> str:
     return text
 
 
-def _strip_md_headers(text: str) -> str:
-    """Strip markdown header markers from a text slice (B1: identity head).
-    Never raises."""
-    try:
-        lines = []
-        for line in str(text or "").split("\n"):
-            stripped = line.lstrip()
-            if stripped.startswith("#"):
-                stripped = stripped.lstrip("#").strip()
-            lines.append(stripped)
-        return "\n".join(lines).strip()
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 # ---------------------------------------------------------------------------
 # R77/R78 — the read card is the AGENT COMPRESSED, and it is install-agnostic.
 #
@@ -306,24 +291,6 @@ def _truncate_clause(text: str, limit: int, marker: str = " …") -> str:
         return (head + marker).strip() if head else t[:limit].rstrip() + marker
     except Exception:  # noqa: BLE001
         return str(text or "")[:max(0, int(limit))]
-
-
-def _prose_slice(path: str, max_chars: int) -> str:
-    """Prose lines from one DNA file: frontmatter, headings, blockquote preamble,
-    table rows and horizontal rules out; clause-bounded. Never raises."""
-    try:
-        if not path or not os.path.isfile(path):
-            return ""
-        raw = _strip_frontmatter(_read_slice(path, PERSONA_MAX_CHARS))
-        lines: list = []
-        for ln in raw.splitlines():
-            s = " ".join(ln.split())
-            if not s or s.startswith(("#", ">", "|", "---")):
-                continue
-            lines.append(s)
-        return _truncate_clause("\n".join(lines), max_chars)
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 def _persona_soul_slice(home: str, max_chars: int) -> str:

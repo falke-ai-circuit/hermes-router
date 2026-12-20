@@ -117,8 +117,8 @@ _V1_KEYS: Tuple[Key, ...] = (
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
     _k("render_history_chars", int, 4000),
-    # M83 Part F: parallel material display for the decision / frontier lanes.
-    # Same vocabulary as render_display (off|pointer|parallel), default off.
+    # M83 Part F: material display for the decision / frontier lanes.
+    # Same vocabulary as render_display (off|banner|render), default off.
     _k("decision_advisory_display", str, "off"),
     _k("frontier_consult_display", str, "off"),
     _k("flinch_reason_gate", bool, True),
@@ -135,7 +135,6 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("rescan_dedupe", bool, True),
     _k("embedding_endpoint", str, "", nullable=True),
     _k("weights_path", str, "", nullable=True),
-    _k("decision_mode", str, "", nullable=True),
     # --- decision-lane knobs (decision.py reads, top level) ---
     # M56: jev_model is REQUIRED — §2 decision jev site. It used to default to
     # the openrouter jev-router id, which made "nobody configured a decision
@@ -440,12 +439,9 @@ _GROUPED_KEYS: Tuple[Key, ...] = (
     # gets a typed default, a load-time validation row and example coverage —
     # an undeclared one gets none of that. Types/defaults equal the in-code
     # literals the readers fall back to.
-    # DEPRECATED (M41-05, spec §F.1): `unknown_route` was the retired body
-    # gate's mode knob. Its reader is deleted and the key has zero hits across
-    # /opt/data/profiles/*/config.yaml, so nothing reads it. The schema entry is
-    # kept for ONE release so an old config carrying the key still validates
-    # instead of failing loudly at load; the next release removes it.
-    _k("unknown_route", (str, bool), "route"),
+    # DEPRECATED: `unknown_route` was the retired body
+ 
+
     _k("closure_pass", dict, {}),
     _k("closure_pass.enabled", bool, True),
 )
@@ -495,12 +491,6 @@ def legacy_paths(path: str) -> Tuple[str, ...]:
                      if old.strip())
     except Exception:  # noqa: BLE001
         return ()
-
-
-def group_of(path: str) -> str:
-    """The declared group a path belongs to ("" for ungrouped/legacy keys)."""
-    head = str(path).split(".", 1)[0]
-    return head if head in GROUPS else ""
 
 
 def keys_in_group(group: str) -> Tuple[Key, ...]:

@@ -30,10 +30,8 @@
    `docs/lanes.md` for the field table): `id`, `phrases` (or a new pack
    entry in `features/patterns/packs/lane-phrases.json`), `pre_patterns`
    if the lane fires mechanically, `marker_strings` (REQUIRED — sentinel
-   firewall; routed turns never re-trigger routing), plus any of
-   `banner_kind` / `budget_profile` /
-   `commands_switch` / `provenance_tag` / `delivery_edges` /
-   `consult_role` the lane needs.
+   firewall; routed turns never re-trigger routing), plus
+   `commands_switch` / `seams` / `contract` the lane needs.
 2. Register it (import-time fail-loud; keep VALID_ROUTE_LANES order).
 3. Fixtures: add phrase/variant rows to the lane-phrases pack.
 4. Witness: every lane output must be recognizable by its

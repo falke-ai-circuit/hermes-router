@@ -366,14 +366,4 @@ def scrub_markers(text: object) -> Tuple[str, str]:
         return _coerce(text), ""
 
 
-def has_tag(text: object) -> bool:
-    """True when a well-formed declaration tag line was found (and stripped).
 
-    Convenience for callers that need to know whether a declaration HAPPENED
-    as opposed to what it said.
-    """
-    try:
-        body, declaration = strip_tag(text)
-        return declaration is not None or body != _coerce(text)
-    except Exception:  # noqa: BLE001 — total function, never raises
-        return False

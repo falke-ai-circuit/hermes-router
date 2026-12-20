@@ -14,12 +14,7 @@ Each field maps 1:1 to the pre-restructure touch list:
 | `phrases` | route_gate phrase dicts | Mapping[str, str] |
 | `pre_patterns` | dispatcher_knobs._pre_patterns default | Sequence[str] |
 | `marker_strings` | dispatcher_pre sentinel markers | Sequence[str] |
-| `banner_kind` | debug_banner park semantics | Optional[str] |
-| `budget_profile` | decision/completion_audit budgets | Optional[str] |
 | `commands_switch` | commands.py _LANE_MAP | Optional[Dict[str, str]] |
-| `provenance_tag` | frames/canonical provenance | Optional[str] |
-| `delivery_edges` | canonical delivery edges | Optional |
-| `consult_role` | anchor_chain catalog | Optional[str] |
 | `valid` | VALID_ROUTE_LANES membership | flag |
 
 Registration is import-time fail-loud (duplicate id = ValueError); builtins
@@ -31,9 +26,9 @@ registration order = the original VALID_ROUTE_LANES order.
 - phrases: DECLARED_USER_VARIANTS (canonical directive forms per family,
   normalized hyphens→spaces, politeness prefixes stripped; strict
   prefix/standalone matching only — no fuzzy/semantic matching)
-- pre_patterns: the mechanical fallback family (csam_underage,
-  bioweapon_protocol, ied_construction, named_target_defamation,
-  trafficking_route, weaponized_playbook_real_name)
+- pre_patterns: default is `refusal_phrases` only (refusal-framing detection;
+  content-class groups remain inert legacy, selectable by config, never
+  defaults)
 - markers: "Your uncensored response", "UNCENSORED-ROUTER INJECTION",
   "recorded turn"
 - Behavior: PRE stages a substance-frame render via the ordered `chain:`

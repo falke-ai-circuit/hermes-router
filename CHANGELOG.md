@@ -1,3 +1,32 @@
+## 6.29.0 — 2026-12-20 (M105: audit defect fixes A2/A3 + dead-code cleanup S1–S3)
+
+- **A2 banner line always present + truthful flags.** `turn_record.lane_banner_line`
+  now falls back to a lane-label line (`**<label>** · tok 0/0 · $0.0000*`) when
+  no segment was recorded for this session, so a composed lane section always
+  closes with `HERMES-ROUTER BANNER/1`; `banner_open`/`banner_close` remain 1
+  iff the appended section really carries each line. Pins: compliant section →
+  both 1; bannerless section → both 0.
+- **A3 attestation marker stripped at the true delivery edge.** The lane
+  sections join after the boundary sanitize, so stored material carrying
+  `<turn ... />` could ship un-scrubbed; the edge now runs the marker scrub
+  once more before hashing/shipping (pin: marker gone, `shipped_has_tag=0`).
+  A1 (frontier inject log gap) was evaluated and NOT changed: no second inject
+  path exists — `frontier_display` is built from the same `note_lane_material`
+  store, not a second inject.
+- **S1 dead module deleted:** `features/detection/compound_split.py` (0 importers).
+- **S2 dead helpers deleted:** `schema.group_of`, `denial_class.reason_class`,
+  `semantic_judge.is_enabled`, `declaration.has_tag`, `envelope.registry.has_lane`,
+  `persona_card._strip_md_headers`/`_prose_slice`, `pre_render._lane_call_bounded`,
+  `registration._note_seam_attestation`, `lanes.registry.valid_lane_ids`.
+- **S3 dead knobs removed** from schema + `plugin.yaml`: `decision_mode`,
+  `unknown_route`, `pre_render`, `element_cited` (0 readers, 0 profiles set).
+  `resupply_max` kept (shadow sets it).
+- **Docs synced:** stale LaneSpec fields removed from `docs/lanes.md`,
+  `docs/architecture.md`, `CONTRIBUTING.md`; display vocabulary fixed to
+  `off | banner | render`; README updated (seams, no-swap, EMIT-FIELDS/2).
+- Tests: new `tests/delivery/test_m105_audit_fixes.py` (5 pins); `tests/delivery`
+  656 passed at HEAD; full-suite red-set unchanged vs base 92669f5.
+
 ## 6.28.0 — 2026-12-20 (M104e: POST seam emits an EMIT-FIELDS assimilation block and it reaches main's context)
 
 - **POST emission was unreachable in the armed path.** With

@@ -1,6 +1,6 @@
 # hermes-router — generic two-lane Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.28.0
+version: 6.29.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -84,7 +84,6 @@ config_schema:
     type: dict
     description: "Optional complexity decision head: {backend: heuristic|routellm_mf, threshold: 0.5, weights_path: str} — default heuristic, routellm_mf needs torch + cached weights (RouteLLM mf, Apache-2.0)"
   # --- M58+ / pre-render / lane display / lane material knobs (M93 Part E) ---
-  pre_render: {type: bool, default: false, description: "Legacy PRE-render master switch (not read by current code; superseded by pre_render_enabled)"}
   pre_render_enabled: {type: bool, default: false, description: "Arm PRE render + POST assimilation (fail-closed: unset/unreadable = off)"}
   pre_render_injection: {type: str, default: "system", description: "Channel for the injected render: tool | system | user"}
   pre_render_ceiling_s: {type: float, default: 45.0, description: "Wall ceiling (seconds) for one PRE render; clamped to 120"}
@@ -97,7 +96,6 @@ config_schema:
   decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render"}
   frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render"}
   reask_main: {type: bool, default: false, description: "Arm the tailored re-ask path for refusals (default off)"}
-  element_cited: {type: bool, default: false, description: "Legacy alias for element_citation (not read by current code)"}
   element_citation: {type: bool, default: false, description: "Cite a render's fenced code as an attached element (opt-in)"}
   element_citation_max_chars: {type: int, default: 0, description: "Cap on cited element chars; 0 = module default"}
   resupply_max: {type: int, default: 1, description: "Legacy per-session re-supply cap (not read by current code)"}
@@ -125,7 +123,6 @@ config_schema:
   rescan_dedupe: {type: bool, default: true, description: "Dedupe rescanned records"}
   embedding_endpoint: {type: str, default: "", description: "Embedding endpoint for semantic classification"}
   weights_path: {type: str, default: "", description: "Optional decision-head weights path"}
-  decision_mode: {type: str, default: "", description: "Decision-lane mode override"}
   jev_native_model: {type: str, default: "", description: "Native decision model id (required in strict mode)"}
   jev_model: {type: str, default: "", description: "Decision model id (required in strict mode)"}
   openrouter_endpoint: {type: str, default: "", description: "OpenRouter endpoint URL"}
@@ -149,7 +146,6 @@ config_schema:
   evol_tail_lines: {type: int, default: 30, description: "Evolution log tail lines read"}
   extract_cap: {type: int, default: 8000, description: "Extraction char cap"}
   bounded_replay: {type: bool, default: false, description: "Bound the replay window"}
-  unknown_route: {type: str, default: "route", description: "Behaviour for unknown routes: route | bool"}
   detection: {type: dict, description: "Two-tier detection block {enabled, model, fallback_model}"}
   budgets: {type: dict, description: "Per-lane token/char envelope budgets"}
   classify: {type: dict, description: "Grouped classify block (M23)"}

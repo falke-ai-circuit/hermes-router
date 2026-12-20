@@ -371,8 +371,4 @@ def is_action_denial(body: str) -> bool:
     return classify(body) == ACTION_DENIAL
 
 
-def reason_class(body: str) -> Optional[str]:
-    """None for not_a_denial (no row to write), else the class name. Kept as a
-    tiny convenience for callers that log only when a denial was seen."""
-    cls = classify(body)
-    return None if cls == NOT_A_DENIAL else cls
+

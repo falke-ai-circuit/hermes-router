@@ -679,41 +679,6 @@ def bound_body(text: Any, limit: Optional[int] = None) -> str:
         return ""
 
 
-def _lane_call_bounded(prompt: str, session_id: str,
-                       limit: float) -> Tuple[str, str]:
-    """One `router.call` with a join ceiling. Returns (text, reason).
-
-    Same discipline as `render_with_ceiling`: the worker is a daemon and its
-    bytes are discarded if the ceiling expires. reason is `ok` / `ceiling` /
-    `empty` / `exception:<type>`. Never raises.
-    """
-    box: Dict[str, Any] = {"text": "", "reason": "ceiling"}
-
-    def _work() -> None:
-        try:
-            from . import router
-
-            out = router.call(str(prompt or ""), session_id=str(session_id or ""))
-            if not str(out or "").strip():
-                box["text"], box["reason"] = "", "empty"
-            else:
-                box["text"], box["reason"] = str(out), "ok"
-        except Exception as exc:  # noqa: BLE001 — thread must not escape
-            box["text"] = ""
-            box["reason"] = "exception:" + type(exc).__name__
-
-    try:
-        th = threading.Thread(target=_work, name="pre-render-advice",
-                              daemon=True)
-        th.start()
-        th.join(max(0.0, float(limit)))
-        if th.is_alive():
-            return "", "ceiling"
-        return str(box.get("text") or ""), str(box.get("reason") or "ceiling")
-    except Exception as exc:  # noqa: BLE001
-        return "", "exception:" + type(exc).__name__
-
-
 def substrate_text(render: Any, limit: Optional[int] = None) -> str:
     """The model-facing block for ONE substrate render. Pure."""
     try:

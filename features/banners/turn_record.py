@@ -862,11 +862,36 @@ def _lane_parts(session_id: str) -> Dict[str, str]:
         return {}
 
 
-def lane_banner_line(session_id: str, lane: str) -> str:
-    """One lane's banner line — what the render block prints at its bottom.
+def _fallback_lane_line(lane: str) -> str:
+    """The lane's banner line when no segment was recorded for this session.
 
-    Fallback: the session's remembered line for the lane when this turn's
-    record holds none (a consult banner parked before a turn-key rebuild).
+    M105 (owner rule: the banner line is ALWAYS present): a render block may
+    never ship its fields with no closing line. The fallback uses the ONE cell
+    template with the lane's own label and an explicitly unpriced zero cost —
+    it names the lane and claims no measurement it does not have. Never raises.
+    """
+    try:
+        ln = str(lane or "").strip().lower()
+        label = ln or "router"
+        for _lab, _ln in _LANE_LABELS:
+            if _ln == ln:
+                label = _lab
+                break
+        return _render_cells({
+            "label": label, "trigger": "", "actions": 1, "model": "",
+            "ti": 0, "to": 0, "cost": 0.0, "star": True, "extra": [],
+            "detail": "", "shim_model": "", "shim_provider": "",
+        })
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def lane_banner_line(session_id: str, lane: str) -> str:
+    """One lane's banner line — ALWAYS present in a render block's bottom.
+
+    Order: this turn's record line; the session's remembered line (a consult
+    banner parked before a turn-key rebuild); then the lane-label fallback so
+    the closing banner line is never absent (M105).
     """
     try:
         sid = str(session_id or "")
@@ -877,7 +902,7 @@ def lane_banner_line(session_id: str, lane: str) -> str:
         rec = _LAST_LANE.get((sid, ln))
         if rec and (time.time() - float(rec[1])) <= _LAST_LANE_TTL_S:
             return str(rec[0] or "")
-        return ""
+        return _fallback_lane_line(ln)
     except Exception:  # noqa: BLE001
         return ""
 

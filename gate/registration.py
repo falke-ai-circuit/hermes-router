@@ -70,16 +70,6 @@ _BOUNDARY_ATT_LOGGED: set = set()
 _SEAM_ATT_SEEN: set = set()
 
 
-def _note_seam_attestation(session_id: str, body_len: int) -> None:
-    """Mark that the POST seam recorded this body's attestation."""
-    try:
-        _SEAM_ATT_SEEN.add((str(session_id or ""), int(body_len)))
-        if len(_SEAM_ATT_SEEN) > 2048:
-            _SEAM_ATT_SEEN.clear()
-    except Exception:  # noqa: BLE001 — bookkeeping never blocks
-        pass
-
-
 def _hub_dispatcher_armed() -> bool:
     """True when this profile is inside the attestation pilot.
 
@@ -935,6 +925,24 @@ def on_transform_llm_output_guarded(**kwargs):
             final = str(_ld_base or "") + _lane_sections
         except Exception:  # noqa: BLE001 — a display never costs a turn
             pass
+    # M105: the lane sections join AFTER the delivery boundary sanitize above,
+    # so an attestation marker carried by stored lane material (a render body
+    # that still holds `<turn ... />`) would reach the wire un-scrubbed. Run
+    # the same marker vocabulary once more at the true edge, before hashing,
+    # shipping and the record emit.
+    try:
+        if isinstance(final, str) and "<turn" in final.lower():
+            _final_clean, _final_marker, _ = _sanitize_delivery(
+                final, session_id=str(kwargs.get("session_id") or ""))
+            if isinstance(_final_clean, str):
+                final = _final_clean
+            if _final_marker and _turn is not None:
+                try:
+                    _turn.withhold("marker_leak_withheld")
+                except Exception:  # noqa: BLE001
+                    pass
+    except Exception:  # noqa: BLE001 — the boundary never breaks delivery
+        pass
     # M35-17 — THE ONE EMIT POINT (§2.1). After the boundary strip has produced
     # the exact bytes leaving this function, and before the provenance row
     # closes: this is the only place that knows the segments, the decision and

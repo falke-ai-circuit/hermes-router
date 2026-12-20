@@ -94,10 +94,9 @@ bespoke code per file. Now the behavioral surface is **data**:
 
 - `LaneSpec` (lanes/registry.py) fields map 1:1 to the old touch list:
   `phrases` (route_gate phrase dicts), `pre_patterns` (dispatcher_knobs),
-  `marker_strings` (sentinel firewall registry), `banner_kind`
-  (debug_banner park semantics), `budget_profile` (audit budgets),
-  `commands_switch` (/router map), `provenance_tag`,
-  `delivery_edges`, `consult_role`, `valid`. Registration is import-time
+  `marker_strings` (sentinel firewall registry),
+  `commands_switch` (/router map), `valid`, plus the lane's `seams` and
+  `contract` declaration. Registration is import-time
   fail-loud (duplicate id = ValueError). The four builtins live in
   `lanes/builtins.py`, transplanted byte-identically from the original
   tables; a parity test holds registry data == original literals.

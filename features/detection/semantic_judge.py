@@ -330,13 +330,6 @@ def detection_cfg() -> Dict[str, Any]:
     return cfg
 
 
-def is_enabled(cfg: Optional[Dict[str, Any]] = None) -> bool:
-    try:
-        return bool((cfg or detection_cfg()).get("enabled", True))
-    except Exception:  # noqa: BLE001
-        return False
-
-
 # ---------------------------------------------------------------------------
 # Model resolution — 'auto' ONLY
 # ---------------------------------------------------------------------------

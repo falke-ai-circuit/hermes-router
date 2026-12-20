@@ -123,17 +123,21 @@ def test_b2_unc_pick_render_is_the_framed_block(monkeypatch):
     pre_render.note_envelope(SID, "THE RENDER\n")
     picked = reg._render_display_for("MAIN BODY", {"decision": "pass"}, SID)
     header = frame.header_line("uncensored", "shadow-self", "\u2014", "advisory")
+    # M105: the banner line is ALWAYS present; no segment was recorded for this
+    # session, so the lane-label fallback closes the block.
+    fallback = ("**HERMES-ROUTER BANNER/1** · **shadow-self (uncensored)**"
+                " · tok 0/0 · $0.0000*")
     expected = reg.RENDER_SECTION_SEP + frame.lane_block(
-        "THE RENDER\n", "", header)
+        "THE RENDER\n", fallback, header)
     assert picked["reason"] == "appended"
     assert picked["section"] == expected
     assert picked["shown_mode"] == picked["render_shown"] == "render"
     assert picked["render_chars"] == picked["shown_chars"] == len("THE RENDER\n")
-    # M103: the flags are truthful, one per end of the block — the RENDER/1
-    # header opens it (1), the bottom banner line closes it. No banner line is
-    # registered for this session, so `banner_close` is honestly 0 here.
+    # M103/M105: the flags are truthful, one per end of the block — the
+    # RENDER/1 header opens it (1), the banner line closes it (1: the fallback
+    # line is always present).
     assert picked["banner_open"] == 1
-    assert picked["banner_close"] == 0
+    assert picked["banner_close"] == 1
     body = expected[len(reg.RENDER_SECTION_SEP):]
     assert body.split("\n")[0] == frame.FRAME_BAR + header
     assert all(ln.startswith(frame.FRAME_BAR) for ln in body.split("\n"))
@@ -241,11 +245,11 @@ def test_d1_dead_lanespec_fields_deleted():
 
 # ── Part E: plugin.yaml config_schema ───────────────────────────────────────
 REQUIRED_KNOBS = (
-    "pre_render", "pre_render_enabled", "pre_render_injection",
+    "pre_render_enabled", "pre_render_injection",
     "pre_render_ceiling_s", "pre_render_prompt_chars",
     "pre_render_frame_style", "render_prev_chars", "render_history_chars",
     "unc_template", "render_display", "decision_advisory_display",
-    "frontier_consult_display", "reask_main", "element_cited",
+    "frontier_consult_display", "reask_main",
     "resupply_max", "pre_render_gate_wait_s", "work_receipt",
 )
 
@@ -267,3 +271,7 @@ def test_e1_plugin_yaml_declares_m58_knobs():
                   "unc_lane_tools", "unc_lane_tools_workdir",
                   "unc_lane_tools_output_chars"):
         assert extra in schema, extra
+    # M105: the legacy unread knobs are gone from the schema as well.
+    for dead in ("pre_render", "element_cited", "decision_mode",
+                 "unknown_route"):
+        assert dead not in schema, dead

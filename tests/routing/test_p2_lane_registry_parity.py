@@ -82,8 +82,11 @@ def _orig_markers():
 def test_lane_ids_and_validity():
     ids = [s.id for s in R.all_lanes()]
     assert ids == ["shadow", "higher-pre", "higher-post", "decision"]
-    assert R.valid_lane_ids() == ("shadow", "higher-pre", "higher-post",
-                                  "decision")
+    assert R.all_ids() == ("shadow", "higher-pre", "higher-post",
+                           "decision")
+    # M105: valid_lane_ids() deleted (0 callers); valid rows are the contract's
+    # own `valid` flag on all_lanes().
+    assert not hasattr(R, "valid_lane_ids")
 
 
 def test_phrases_byte_identical():

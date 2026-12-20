@@ -1,6 +1,6 @@
 # hermes-router
 
-A Hermes Agent plugin that adds four optional, fail-open lanes to every turn:
+A Hermes Agent plugin that adds three optional, fail-open lanes to every turn:
 an uncensored render lane (shadow), a frontier advisory lane (higher self,
 PRE + POST), and a decision lane (R19, dark by default) — plus a `/router`
 command surface and validated `router_status`/`router_control` agent tools.
@@ -112,6 +112,20 @@ Registered lane data lives in `lanes/builtins.py` (phrase tables from
 | `higher-pre` | declared higher-self phrases | "HIGHER-SELF ORIENTATION TURN" | `frontier` → complexity.enabled |
 | `higher-post` | (POST audit hook) | "HIGHER-SELF COMPLETION-AUDIT TURN" | `frontier` → complexity.enabled |
 | `decision` | declared midturn decision target | — | — |
+
+## Seams and delivery
+
+Three seams: **PRE** (`on_llm_request`) injects advisories/renders; **MID**
+(`on_llm_execution`) executes a staged request; **POST**
+(`on_transform_llm_output`) swaps refusal-shaped output and appends the
+delivery display. Seam envelopes follow `docs/EMIT-SPEC.md` (EMIT-FIELDS/2):
+declared fields, validated, never rewritten. **No-swap contract**: the main
+body ships byte-identical; any lane display (render/frontier/decision) is
+appended after it, and a lane section always closes with the banner line
+(`HERMES-ROUTER BANNER/1`). Marker tags never reach the delivered body.
+Lanes: uncensored (`shadow`), frontier (`higher-pre`/`higher-post`), decision
+(`decision`). Display knobs (`render_display`, `decision_advisory_display`,
+`frontier_consult_display`) take `off | banner | render`.
 
 ## Troubleshooting
 

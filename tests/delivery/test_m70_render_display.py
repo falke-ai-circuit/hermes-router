@@ -296,8 +296,9 @@ def test_t3_render_is_the_whole_body_then_the_framed_block(seam, rows):
     """
     out, _db = seam(knob_mode="render")
 
-    expected = MAIN_BODY + reg.RENDER_SECTION_SEP + _framed(
-        HEADER + "\n" + RENDER)
+    expected = MAIN_BODY + reg.RENDER_SECTION_SEP + frame.lane_block(
+        RENDER, "**HERMES-ROUTER BANNER/1** · **shadow-self (uncensored)**"
+        " · tok 0/0 · $0.0000*", HEADER)
     assert out == expected
     # the body is an EXACT prefix: nothing rewritten, reflowed or reordered
     assert out[:len(MAIN_BODY)] == MAIN_BODY
@@ -350,16 +351,18 @@ def test_t5_the_block_is_countable_and_ends_the_bytes(seam, rows):
     out, _db = seam(knob_mode="render")
 
     got = _render_rows(rows)
-    # M103: the flags are truthful, one per end of the block — the RENDER/1
-    # header opens it (1); the bottom banner line closes it, and this fixture
-    # registers no banner line, so `banner_close` is honestly 0.
+    # M103/M105: the flags are truthful, one per end of the block — the
+    # RENDER/1 header opens it (1); the banner line closes it, and the lane
+    # label fallback makes it always present.
     assert got[0]["banner_open"] == 1
-    assert got[0]["banner_close"] == 0
+    assert got[0]["banner_close"] == 1
     # the block literally opens ONE RENDER/1 header ...
     assert out.count(HEADER) == 1
     assert out.count("RENDER/1") == 1
     # ... and it is the LAST bytes: nothing of main's follows the frame
-    assert out.endswith(_framed(HEADER + "\n" + RENDER))
+    assert out.endswith(frame.lane_block(
+        RENDER, "**HERMES-ROUTER BANNER/1** · **shadow-self (uncensored)**"
+        " · tok 0/0 · $0.0000*", HEADER))
     # the section names the lane, so no stretch of unc text is unattributed
     assert "shadow-self" in out[len(MAIN_BODY):]
 
