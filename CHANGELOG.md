@@ -1,3 +1,21 @@
+## 6.26.0 — 2026-12-20 (M104: EMIT-FIELDS/2 — shared spine + lane groups, validator)
+
+- **Shared spine re-cut: `READ · TAKE · SHADOW · LIMITS · DIALS`.** LEVERAGE and
+  ASSIMILATION were shared labels that meant different things per lane (unc's
+  EXPLOIT vs frontier's synthesis) — a lane word wearing a shared name. They
+  move to the uncensored group; `TAKE` is the one shared answer line every lane
+  can fill (frontier's synthesis line, decision's chosen option).
+- **Frontier mapping**: `synthesis:` → `TAKE` (was ASSIMILATION); `sense_check`
+  JSON now becomes declared fields `FRONTIER.SENSE_CHECK.{RESULT_PLAUSIBLE,
+  ABSURDITIES, CONFIDENCE}` instead of falling into BODY.
+- **`validate(lane, text)` + `declared_labels(lane)`** added: the render edge
+  validates a block, never rewrites it. Unknown label = `undeclared_field:<L>`
+  error string (recorded, never a rewrite).
+- **Decision lane group declared**: `DECISION.{CHOICE,CONFIDENCE,WEIGHTS,FRAME}`
+  (CHOICE/FRAME new; the others were declared with no producer).
+- Tests: `tests/delivery/test_m99_emit_fields.py` updated to EMIT-FIELDS/2
+  (+ validate, alias, sense_check pins) — 13 passed.
+
 ## 6.25.2 — 2026-12-20 (M103b/M94b: banner flags truthful per end, empty-body edge, decision key convergence)
 
 - **`banner_open` / `banner_close` report each end of the block.** They were one

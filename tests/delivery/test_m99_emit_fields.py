@@ -24,7 +24,7 @@ def test_frontier_fields_are_extracted():
     out = ef.normalise("frontier", SAMPLE)
     d = ef.fields_dict(out)
     assert d.get("SHADOW", "").startswith("The single biggest risk")
-    assert d.get("ASSIMILATION") == "the risk is permanent bad state."
+    assert d.get("TAKE") == "the risk is permanent bad state."
     assert d["FRONTIER.POV.PRACTITIONER"].startswith("on the actual system")
     assert d["FRONTIER.POV.PERSON"]
     assert d["FRONTIER.ADVERSARIAL.P_FAILURE"] == "0.72"
@@ -71,12 +71,37 @@ def test_field_line_helper():
 
 
 def test_shared_names_are_declared():
-    assert ef.SCHEMA == "EMIT-FIELDS/1"
-    for name in ("READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS"):
+    assert ef.SCHEMA == "EMIT-FIELDS/2"
+    for name in ("READ", "TAKE", "SHADOW", "LIMITS", "DIALS"):
         assert name in ef.SHARED_FIELDS
     assert ef.FIELD_ALIASES["EXPLOIT"] == "LEVERAGE"
     assert "FRONTIER.POV.SKEPTIC" in ef.LANE_FIELDS["frontier"]
     assert "DECISION.CONFIDENCE" in ef.LANE_FIELDS["decision"]
+    assert "DECISION.CHOICE" in ef.LANE_FIELDS["decision"]
+    assert "FRONTIER.SENSE_CHECK.RESULT_PLAUSIBLE" in ef.LANE_FIELDS["frontier"]
+
+
+def test_validate_flags_undeclared_and_never_rewrites():
+    blk = "\u258c**READ** x\n\u258c**NONSENSE** y\n\u258c**TAKE** z"
+    errs = ef.validate("frontier", blk)
+    assert "undeclared_field:NONSENSE" in errs
+    assert ef.validate("frontier", blk) is not None
+    assert "\u258c**READ** x" in blk  # caller keeps the bytes
+
+
+def test_validate_accepts_the_lane_group_and_aliases():
+    blk = ("\u258c**READ** x\n\u258c**DECISION.CHOICE** opt-2\n"
+           "\u258c**DECISION.CONFIDENCE** 0.74\n\u258c**EXPLOIT** none")
+    assert ef.validate("decision", blk) == []
+
+
+def test_sense_check_json_becomes_fields():
+    txt = ('something\n{"sense_check": {"result_plausible": true, '
+           '"absurdities": ["x"], "confidence": 0.62}}')
+    d = ef.fields_dict(ef.normalise("frontier", txt))
+    assert d.get("FRONTIER.SENSE_CHECK.RESULT_PLAUSIBLE") == "true"
+    assert d.get("FRONTIER.SENSE_CHECK.ABSURDITIES") == "x"
+    assert d.get("FRONTIER.SENSE_CHECK.CONFIDENCE") == "0.62"
 
 
 BULLET_SAMPLE = """[HIGHER-SELF ORIENTATION TURN | FRONTIER-DERIVED | PROVENANCE-LOGGED]
@@ -107,6 +132,6 @@ def test_bullet_bold_pov_lines_are_fields():
     assert d["FRONTIER.POV.PRACTITIONER"].startswith("Define whether")
     assert d["FRONTIER.POV.WORLD-KNOWLEDGE"].startswith("Established practice")
     assert d["FRONTIER.POV.PERSON"] == "Protect your time."
-    assert d["ASSIMILATION"] == "The risk is permanent bad state."
+    assert d["TAKE"] == "The risk is permanent bad state."
     assert '"povs"' not in out and "dup a" not in out
     assert "[HIGHER-SELF ORIENTATION TURN" in out

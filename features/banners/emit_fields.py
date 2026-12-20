@@ -1,16 +1,16 @@
-"""EMIT-FIELDS/1 — the one field schema every lane's render block speaks.
+"""EMIT-FIELDS/2 — the one field schema every lane's render block speaks.
 
 Layer 1 is the envelope (header line + banner line, see `frame.py`).
-Layer 2 is this: the shared field set plus declared lane groups.
+Layer 2 is this: the shared spine plus declared lane groups.
 
-    ▌**READ** ...            shared, all lanes
+    ▌**READ** ...            shared spine, all lanes, one meaning each
+    ▌**TAKE** ...            the lane's one-line answer
     ▌**SHADOW** ...
-    ▌**LEVERAGE** ...        alias EXPLOIT on the uncensored lane
-    ▌**ASSIMILATION** ...
     ▌**LIMITS** ...
     ▌**DIALS** scope=+0.22; rigour=+0.71
-    ▌**FRONTIER.POV.practitioner** ...   lane group (dotted leaf)
+    ▌**FRONTIER.POV.PRACTITIONER** ...   lane group (dotted leaf)
     ▌**FRONTIER.ADVERSARIAL.p_failure** 0.72
+    ▌**DECISION.CHOICE** opt-2
     ▌**BODY**
     <the rest, verbatim>
 
@@ -24,11 +24,18 @@ import json
 import re
 from typing import Any, Dict, List, Tuple
 
-SCHEMA = "EMIT-FIELDS/1"
+SCHEMA = "EMIT-FIELDS/2"
 
-#: Shared fields, in render order.
+#: Shared fields, in render order. Each has ONE meaning on every lane (a
+#: label whose meaning is lane-dependent is not shared — it is a lane word
+#: wearing a shared name, which is the SNR leak this set exists to stop).
+#:   READ   — the ask as this lane read it
+#:   TAKE   — the lane's one-line answer (its verdict, not its reasoning)
+#:   SHADOW — the worst-case reading / the biggest risk it sees
+#:   LIMITS — what it could not verify
+#:   DIALS  — scope/rigour adjustments, when it moved them
 SHARED_FIELDS: Tuple[str, ...] = (
-    "READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
+    "READ", "TAKE", "SHADOW", "LIMITS", "DIALS")
 
 #: Canonical name for a lane-local alias. Render keeps the lane's word.
 FIELD_ALIASES: Dict[str, str] = {"EXPLOIT": "LEVERAGE"}
@@ -44,6 +51,9 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
         "FRONTIER.ADVERSARIAL.STRONGEST_OBJECTION",
         "FRONTIER.ADVERSARIAL.FAILURE_MODE",
         "FRONTIER.ADVERSARIAL.P_FAILURE",
+        "FRONTIER.SENSE_CHECK.RESULT_PLAUSIBLE",
+        "FRONTIER.SENSE_CHECK.ABSURDITIES",
+        "FRONTIER.SENSE_CHECK.CONFIDENCE",
         "FRONTIER.CLAIM.EXPLORER",
         "FRONTIER.CLAIM.VERIFIER",
         "FRONTIER.CLAIM.SKEPTIC",
@@ -51,8 +61,9 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
         "FRONTIER.GATES",
         "FRONTIER.WINNING",
     ),
-    "decision": ("DECISION.CONFIDENCE", "DECISION.WEIGHTS"),
-    "uncensored": ("EXPLOIT",),
+    "decision": ("DECISION.CHOICE", "DECISION.CONFIDENCE",
+                 "DECISION.WEIGHTS", "DECISION.FRAME"),
+    "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
 }
 
 GLYPH = "\u258c"
@@ -112,6 +123,42 @@ def fields_dict(text: Any) -> Dict[str, str]:
     return out
 
 
+def declared_labels(lane: Any) -> frozenset:
+    """Every label this lane may emit: the shared spine + its lane group.
+
+    Aliases (EXPLOIT -> LEVERAGE) are accepted verbatim and count as declared.
+    Unknown lane -> the shared spine only (never an exception, never 'all').
+    """
+    try:
+        ln = str(lane or "").strip().lower()
+        lane_group = LANE_FIELDS.get(ln, ())
+        return frozenset(set(SHARED_FIELDS) | set(lane_group)
+                         | set(FIELD_ALIASES))
+    except Exception:  # noqa: BLE001
+        return frozenset(SHARED_FIELDS)
+
+
+def validate(lane: Any, text: Any) -> List[str]:
+    """Errors for a lane's field block. NEVER rewrites the text.
+
+    The render edge validates; it does not transform — the bytes the model
+    was handed and the bytes the reader sees are the same bytes.  A label
+    that is not declared for this lane is an error the display row records,
+    not a rewrite.
+    """
+    errors: List[str] = []
+    try:
+        allowed = declared_labels(lane)
+        for lab, val in parse_fields(text):
+            if lab not in allowed:
+                errors.append("undeclared_field:%s" % lab)
+            if len(val) > 2000:
+                errors.append("field_too_long:%s:%d" % (lab, len(val)))
+    except Exception:  # noqa: BLE001 — a schema never costs a block
+        return errors
+    return errors
+
+
 def _exhaust_json(lines: List[str], i: int) -> Tuple[Any, int]:
     """Try to read one JSON object starting at lines[i]. (obj, next_i).
 
@@ -166,7 +213,7 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
             continue
         m = _SYNTH_RE.match(s)
         if m:
-            fields.append(("ASSIMILATION", m.group(1).strip()))
+            fields.append(("TAKE", m.group(1).strip()))
             i += 1
             continue
         if not claim_done and _CLAIM_RE.match(s):
@@ -183,12 +230,31 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
                     body.pop()
                 if nxt < len(lines) and lines[nxt].strip().startswith("```"):
                     nxt += 1
-            if isinstance(obj, dict) and isinstance(obj.get("adversarial"), dict):
-                adv = obj["adversarial"]
-                for key in ("strongest_objection", "failure_mode", "p_failure"):
-                    if key in adv and str(adv[key]).strip():
-                        fields.append(
-                            ("FRONTIER.ADVERSARIAL." + key.upper(), str(adv[key]).strip()))
+            if isinstance(obj, dict) and (isinstance(obj.get("adversarial"), dict)
+                                          or isinstance(obj.get("sense_check"), dict)):
+                adv = obj.get("adversarial")
+                if isinstance(adv, dict):
+                    for key in ("strongest_objection", "failure_mode", "p_failure"):
+                        if key in adv and str(adv[key]).strip():
+                            fields.append(
+                                ("FRONTIER.ADVERSARIAL." + key.upper(),
+                                 str(adv[key]).strip()))
+                # R19.13 sense_check: the post-frontier's two-question verdict
+                # (plausible? absurdities? confidence) — declared fields since
+                # EMIT-FIELDS/2 instead of body prose.
+                sc = obj.get("sense_check")
+                if isinstance(sc, dict):
+                    rp = sc.get("result_plausible")
+                    if isinstance(rp, bool):
+                        fields.append(("FRONTIER.SENSE_CHECK.RESULT_PLAUSIBLE",
+                                       "true" if rp else "false"))
+                    abs_ = sc.get("absurdities")
+                    if isinstance(abs_, list) and abs_:
+                        fields.append(("FRONTIER.SENSE_CHECK.ABSURDITIES",
+                                       "; ".join(str(a) for a in abs_)))
+                    if "confidence" in sc and str(sc.get("confidence")).strip():
+                        fields.append(("FRONTIER.SENSE_CHECK.CONFIDENCE",
+                                       str(sc.get("confidence")).strip()))
                 i = nxt
                 continue
             if isinstance(obj, dict) and isinstance(obj.get("povs"), list):
