@@ -81,6 +81,8 @@ KNOB_PREV_CHARS = "render_prev_chars"
 #: M92 — the RENDER/1 render contract block. DEFAULT OFF: an unset/unknown knob
 #: leaves the payload byte-identical to today.
 KNOB_TEMPLATE = "unc_template"
+#: M107 — compact RENDER/1 contract variant. Only honoured when `unc_template` is on.
+KNOB_TEMPLATE_COMPACT = "unc_template_compact"
 TEMPLATE_LABEL = "=== RENDER CONTRACT (RENDER/1) ==="
 
 INJECTIONS = ("tool", "system", "user")
@@ -490,12 +492,20 @@ def unc_template_enabled() -> bool:
     return _knob_flag(KNOB_TEMPLATE)
 
 
+def unc_template_compact_enabled() -> bool:
+    """`unc_template_compact` — use the M107 compact contract? Default OFF."""
+    return _knob_flag(KNOB_TEMPLATE_COMPACT)
+
+
 def _template_block() -> str:
     """The contract block appended to the render payload, or "" when off."""
     try:
         if unc_template is None or not unc_template_enabled():
             return ""
-        body = str(unc_template.block() or "")
+        if unc_template_compact_enabled():
+            body = str(unc_template.block_compact() or "")
+        else:
+            body = str(unc_template.block() or "")
         if not body:
             return ""
         return TEMPLATE_LABEL + "\n" + body
