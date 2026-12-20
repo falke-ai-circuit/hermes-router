@@ -5047,8 +5047,20 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # model's own turn. It goes through the one boundary on `system`;
             # the envelope text (frame + body) is preserved — the fix moves the
             # emission, it does not silence it.
+            # M104: the injected advisory is the EMIT-FIELDS block — the same
+            # bytes the render edge will show (normalise is idempotent, so
+            # the render's own call returns this text unchanged). Inject ==
+            # render for the frontier lane now, not a scraper's afterthought.
+            _adv_emit = advisory
+            try:
+                from .features.banners import emit_fields as _ef_hs
+                _norm_f = _ef_hs.normalise("frontier", advisory)
+                if _norm_f:
+                    _adv_emit = _norm_f
+            except Exception:  # noqa: BLE001 — the schema never costs a block
+                _adv_emit = advisory
             _frames.inject_platform_rule(
-                modified, _frames.HS_ADVISORY_RULE_ID, advisory,
+                modified, _frames.HS_ADVISORY_RULE_ID, _adv_emit,
                 session_id=str(session_id or ""), dedupe="call")
             # Part F: record the exact consult text injected into main.
             try:
@@ -5063,7 +5075,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 else:
                     _trig_f = ""
                 _prer_hs.note_lane_material(str(session_id or ""),
-                                            "frontier", advisory,
+                                            "frontier", _adv_emit,
                                             trigger=_trig_f)
             except Exception:  # noqa: BLE001
                 pass

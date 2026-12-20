@@ -1776,10 +1776,13 @@ def _instinct_fire(session_id: str, tool_name: str, text: str,
 
 def _render_execution_fork_note(verdict: Dict[str, Any],
                                 envelope: Dict[str, Any]) -> str:
-    """R34-8b 'execution' register: the fork note ONLY. <=400 chars: the
-    fork, the recorded choice, and ONE continue-the-task instruction. No
-    option menu, no why_not, no invitation to choose. Never raises."""
+    """R34-8b 'execution' register: the fork note as an EMIT-FIELDS block.
+    <=400 chars: the recorded choice, confidence, frame/fork, the advisory
+    limit, and ONE continue-the-task instruction. No option menu, no why_not,
+    no invitation to choose. Never raises."""
     try:
+        from .features.banners import emit_fields as _ef
+
         choice = str((verdict or {}).get("choice") or "")
         try:
             label = str(_dec.choice_label(verdict, envelope) or "").strip()
@@ -1787,10 +1790,17 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
             label = ""
         shown = label or choice
         fork = str((envelope or {}).get("fork_class") or "").strip()
-        head = ("%s fork=%s; recorded choice: %s (%s). %s"
-                % (FORK_NOTE_HEAD, fork or "unspecified", shown or "none",
-                   "%.2f" % float((verdict or {}).get("confidence") or 0.0),
-                   FORK_NOTE_DIRECTIVE))
+        conf = float((verdict or {}).get("confidence") or 0.0)
+        lines = [
+            FORK_NOTE_HEAD,
+            _ef.field_line("DECISION.CHOICE", shown or "none"),
+            _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
+            _ef.field_line("DECISION.FRAME",
+                           "execution" + ("; fork=%s" % fork if fork else "")),
+            _ef.field_line("LIMITS", "advisory only — never a command"),
+            FORK_NOTE_DIRECTIVE,
+        ]
+        head = "\n".join(x for x in lines if x)
         if len(head) > FORK_NOTE_MAX_CHARS:
             head = head[:FORK_NOTE_MAX_CHARS - 1].rstrip() + "…"
         return head
@@ -1827,8 +1837,15 @@ def _render_collapsed_route(verdict: Dict[str, Any],
         if len(label) > 60:
             cut = label[:60]
             label = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "…"
-        return "%s take %s (advisory only — never a command)." % (
-            ADVISORY_HEADER, label)
+        # M104: the advisory is an EMIT-FIELDS block — the same schema the
+        # render edge parses, so inject == render byte for byte.
+        from .features.banners import emit_fields as _ef
+
+        conf = float((verdict or {}).get("confidence") or 0.0)
+        _lines = [ADVISORY_HEADER,
+                  _ef.field_line("TAKE", label),
+                  _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf)]
+        return "\n".join(x for x in _lines if x)
     except Exception:  # noqa: BLE001
         return ""
 

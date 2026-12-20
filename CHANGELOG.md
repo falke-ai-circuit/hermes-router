@@ -1,3 +1,15 @@
+## 6.27.0 — 2026-12-20 (M104b: decision + frontier advisories are EMIT-FIELDS blocks — inject == render)
+
+- **Decision lane advisory now renders as a field block** (was prose):
+  execution register = `FORK_NOTE_HEAD` → `DECISION.CHOICE` / `DECISION.CONFIDENCE`
+  / `DECISION.FRAME` / `LIMITS` → directive (still ≤400 chars); impulse register
+  = `ADVISORY_HEADER` → `TAKE` → `DECISION.CONFIDENCE`. Same string is injected
+  and noted as lane material, so the injected bytes == the rendered bytes.
+- **Frontier advisory is normalised before injection** (`emit_fields.normalise`
+  is idempotent — verified on the m99 sample) so the text handed to main is the
+  text the render edge shows, instead of the raw consult body.
+- Tests: `test_r34_item8b_frame_register` + `test_r34_11_items_1_to_5` 15 passed.
+
 ## 6.26.0 — 2026-12-20 (M104: EMIT-FIELDS/2 — shared spine + lane groups, validator)
 
 - **Shared spine re-cut: `READ · TAKE · SHADOW · LIMITS · DIALS`.** LEVERAGE and
