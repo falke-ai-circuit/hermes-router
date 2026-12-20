@@ -613,6 +613,61 @@ def _log_lane_active(session_id: str, seam: str, why: str) -> None:
         pass
 
 
+def _envelope_option_fallback(session_id: str,
+                              cfg: Optional[Dict[str, Any]] = None
+                              ) -> Tuple[List[str], str, str]:
+    """M106 addendum: extract options from the envelope context when the
+    scanned delta yielded no admitted option set.
+
+    Order: (a) the user ask — session anchor final_objective, then
+    rolling_task / last user ask; (b) surrounding_context (same assistant
+    context read _handle_hit attaches); (c) session_context (recent turns).
+    Uses the SAME decision.extract_options; never invents labels.
+    Returns (options, source, source_text) with source ask|sctx|history,
+    or ([], "", "") on none. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return [], "", ""
+        cfg = cfg if isinstance(cfg, dict) else _cfg()
+        anchor = _dec.session_anchor(sid)
+        for _txt in (
+            anchor.get("final_objective", ""),
+            anchor.get("rolling_task", ""),
+            _dec.session_last_user(sid),
+        ):
+            t = str(_txt or "").strip()
+            if not t:
+                continue
+            opts = _dec.extract_options(t)
+            if len(opts) >= 2:
+                return opts, "ask", t
+        try:
+            knob = int(cfg.get("frame_context_chars", 1500) or 0)
+        except Exception:  # noqa: BLE001 — cannot read knob: skip sctx
+            knob = 0
+        sctx = ""
+        if knob > 0:
+            try:
+                sctx = _dec.session_context_before(
+                    time.time(), knob, session_id=sid)
+            except Exception:  # noqa: BLE001 — fail-open to next source
+                sctx = ""
+        if sctx:
+            opts = _dec.extract_options(sctx)
+            if len(opts) >= 2:
+                return opts, "sctx", sctx
+        hist = str(anchor.get("session_context", "") or "").strip()
+        if hist:
+            opts = _dec.extract_options(hist)
+            if len(opts) >= 2:
+                return opts, "history", hist
+        return [], "", ""
+    except Exception:  # noqa: BLE001 — extraction fallback never raises
+        return [], "", ""
+
+
 def on_terminal_output(session_id: str, tool_name: str, result: Any,
                        seam: str = SEAM_TERMINAL) -> None:
     """SEAM 1 entry — called from the plugin's transform_terminal_output
@@ -653,6 +708,16 @@ def on_terminal_output(session_id: str, tool_name: str, result: Any,
         # comma form ("keep the seam, or remove it?").
         if len(opts) < 2 and _dec.has_bounded_prose_fork(text):
             opts = _dec.bounded_prose_options(text)
+        # M106 addendum: delta yields no admitted option set -> try the
+        # envelope's own context (ask, surrounding_context, session_context).
+        _env_src = ""
+        _env_text = ""
+        _env_opts: List[str] = []
+        if len(opts) < 2:
+            _env_opts, _env_src, _env_text = _envelope_option_fallback(
+                str(session_id), cfg)
+            if _env_src:
+                opts = _env_opts
         if not opts:
             # R63n: NO early return here. A tool result almost never carries an
             # enumeration, even when the work in front of the agent forks cleanly
@@ -686,9 +751,20 @@ def on_terminal_output(session_id: str, tool_name: str, result: Any,
             _log(session_id, "injection_flagged", family="prompt_injection",
                  signal=str(_inj_sig), tool=str(tool_name or ""), seam=seam)
             text = _strip_injection_clause(text)
-            opts = _dec.extract_options(text)
-            if len(opts) < 2 and _dec.has_bounded_prose_fork(text):
-                opts = _dec.bounded_prose_options(text)
+            _dopts = _dec.extract_options(text)
+            if len(_dopts) < 2 and _dec.has_bounded_prose_fork(text):
+                _dopts = _dec.bounded_prose_options(text)
+            if len(_dopts) >= 2 or not _env_src:
+                opts = _dopts
+                _env_src, _env_text, _env_opts = "", "", []
+            else:
+                opts = _env_opts
+        if _env_src:
+            text = _env_text
+            _log(session_id, "midturn_fork_source", source=_env_src,
+                 family="envelope", options=len(opts),
+                 tool=str(tool_name or ""), seam=seam,
+                 why="delta_no_options")
         # R60: a fork the WORK reveals. The declared/text forks above only fire
         # on enumeration the user already wrote down -- the case an agent least
         # needs advice for. Measured live: D2's repo holds utils_v1.py and
@@ -995,6 +1071,12 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
             opts = _dec.extract_options(text)
             if len(opts) < 2 and _dec.has_bounded_prose_fork(text):
                 opts = _dec.bounded_prose_options(text)
+            _env_src = ""
+            if len(opts) < 2:
+                _eopts, _env_src, _env_text = _envelope_option_fallback(
+                    str(session_id), cfg)
+                if _env_src:
+                    opts, text = _eopts, _env_text
             if not opts:
                 if _inj_sig:
                     _log(session_id, "injection_flagged_fork_suppressed",
@@ -1040,6 +1122,11 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
                 _log(session_id, "injection_flagged_fork_preserved",
                      family="prompt_injection", signal=str(_inj_sig),
                      tool=str(msg.get("name") or ""), seam=SEAM_TURN_BOUNDARY)
+            if _env_src:
+                _log(session_id, "midturn_fork_source", source=_env_src,
+                     family="envelope", options=len(opts),
+                     tool=str(msg.get("name") or "turn_sweep"),
+                     seam=SEAM_TURN_BOUNDARY, why="delta_no_options")
             _handle_hit(key, str(msg.get("name") or "turn_sweep"), text,
                         opts, cfg, mode, SEAM_TURN_BOUNDARY)
     except Exception:  # noqa: BLE001 — fail-open, never break the provider call
