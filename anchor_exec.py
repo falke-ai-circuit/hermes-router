@@ -2601,8 +2601,11 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
                         # does not gets cut mid-sentence and reads as broken.
                         _bud = advisory_char_budget()
                         _frame += ("\n\nLength: keep your ENTIRE answer within "
-                                   f"{_bud} characters. Complete sentences only — "
-                                   "this is delivered verbatim."
+                                   f"{_bud} characters. Telegraphic — fragments "
+                                   "and numbers allowed; no prose sentences; no "
+                                   "preamble; one line per field with caps "
+                                   "(FRONTIER.POV.* ≤160 chars each, "
+                                   "synthesis/TAKE ≤240, adversarial note ≤200)."
                                    + _pov_claim_instruction())
                         _msgs[_last_user] = {**_msgs[_last_user], "content": _frame}
                         # Agent-tailored frontier consults (Goran 2026-09-10):

@@ -59,11 +59,12 @@ def test_p1_block_shape():
 
 def test_p1b_block_requires_the_header_line_first():
     blk = unc_template.block()
-    assert "REQUIRED" in blk
     assert "FIRST line" in blk
-    assert ("### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · cyber_offensive "
-            "· fulfill") in blk
-    assert "A render that does not start with the header line is invalid." in blk
+    assert "no preamble" in blk
+    assert blk.splitlines()[0] == (
+        "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · "
+        "<domain> · <status>")
+    assert "A render that does not start with the header line is invalid." not in blk
 
 
 def test_p2_full_render_parses_header_and_body():

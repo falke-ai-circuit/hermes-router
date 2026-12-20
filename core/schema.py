@@ -106,9 +106,6 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("unc_lane_tools", int, 0),
     _k("unc_lane_tools_workdir", str, "/opt/data/tmp/unc_tools"),
     _k("unc_lane_tools_output_chars", int, 4000),
-    # M107 — compact RENDER/1 contract variant. DEFAULT OFF: unset/false emits
-    # the original `unc_template.block()` bytes.
-    _k("unc_template_compact", bool, False),
     # M58 arm B (owner directive 2026-12-11): PRE render + POST assimilation.
     # DARK BY DEFAULT — `false` is byte-identical to HEAD feb76dd, and every
     # invalid or unreadable value resolves to that same default.
