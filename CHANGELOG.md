@@ -1,3 +1,16 @@
+## 6.27.1 — 2026-12-20 (M104c: render edge validates the schema; audit pins)
+
+- `_lane_section_text` now runs `emit_fields.validate(lane, material)` on the
+  block it is about to frame and logs `emit_schema_error` (lane, errors, first)
+  when a label is not declared for that lane. The block is never rewritten —
+  validation records, the bytes stand.
+- New `tests/delivery/test_m104_emit_schema_audit.py` (7 pins): decision
+  execution/impulse blocks validate, decision block survives the render edge
+  unchanged (normalise is a no-op for a non-frontier block), frontier block is
+  validated + idempotent, every lane declares the shared spine, unc template
+  fields all declared, undeclared label errors.
+- Tests: the 4 audit/delivery files → 58 passed.
+
 ## 6.27.0 — 2026-12-20 (M104b: decision + frontier advisories are EMIT-FIELDS blocks — inject == render)
 
 - **Decision lane advisory now renders as a field block** (was prose):

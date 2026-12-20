@@ -1464,6 +1464,20 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
         material = _ef.normalise(lane, material)
     except Exception:  # noqa: BLE001 — the schema never costs a block
         pass
+    # M104: the render edge VALIDATES the block against the lane's declared
+    # fields. It never rewrites it (the bytes shown are the bytes injected).
+    # An undeclared label is a row, not a silent pass.
+    try:
+        _errs = _ef.validate(lane, material)
+        if _errs:
+            _lg = _hub_log_route()
+            if _lg is not None:
+                _lg("POST", event_detail="emit_schema_error",
+                    lane=str(lane), errors=len(_errs),
+                    first=str(_errs[0])[:80],
+                    session_id=str(session_id or ""))
+    except Exception:  # noqa: BLE001 — telemetry never breaks a block
+        pass
 
     header = _frame.header_line(
         lane, str(spec.get("alias") or lane), "\u2014",
