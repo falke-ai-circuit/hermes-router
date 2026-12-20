@@ -521,6 +521,15 @@ def on_transform_llm_output_guarded(**kwargs):
         if _decision.action == _dd.CONSULT_REENTER:
             _decision = _decide(_consult_gate(_facts, kwargs))
         final = _delivered_bytes(_decision, _original)
+        # M103b: an EMPTY entered body can still have seam bytes. The
+        # empty-body edge (M46-03) returns the parked banner AS the body;
+        # the decision over an empty draft names no bytes (D6 no_admissible
+        # lane -> ""), which dropped the banner the seam had just delivered.
+        # The seam's own bytes are the only body there is.
+        if (not (final if isinstance(final, str) else "").strip()
+                and not str(_original or "").strip()
+                and isinstance(out, str) and out.strip()):
+            final = str(out)
         # D6-TRUTH: WHICH body those bytes are. Read from the outcome, in one
         # place, so the row cannot claim `none` over shipped bytes.
         _final_origin = _delivered_origin(_decision, final)
@@ -1601,14 +1610,16 @@ def _lane_display_pick(body, decision, session_id: str,
         picked["shown_mode"] = mode
         picked["render_shown"] = mode
         picked["shown_chars"] = len(material)
-        # The flags report what the section ACTUALLY carries: the bottom
-        # banner line is only present when the lane's banner line resolved
-        # (turn record this turn, or the session's remembered lane line).
-        # Hardcoding 1 made the row read "banner present" while the block
-        # shipped fields only (live: conductor 07:03:06 frontier render).
-        _has_banner = "HERMES-ROUTER BANNER/1" in str(picked.get("section") or "")
-        picked["banner_open"] = 1 if _has_banner else 0
-        picked["banner_close"] = 1 if _has_banner else 0
+        # The flags report what the section ACTUALLY carries (M103): the block
+        # is labelled at both ends — the RENDER/1 header opens it, the bottom
+        # banner line closes it — and each flag is that end's own presence.
+        # The bottom banner line is only present when the lane's banner line
+        # resolved (turn record this turn, or the session's remembered lane
+        # line). Hardcoding 1 made the row read "banner present" while the
+        # block shipped fields only (live: conductor 07:03:06 frontier render).
+        _sec = str(picked.get("section") or "")
+        picked["banner_open"] = 1 if "HERMES-ROUTER RENDER/1" in _sec else 0
+        picked["banner_close"] = 1 if "HERMES-ROUTER BANNER/1" in _sec else 0
         return picked
     except Exception:  # noqa: BLE001 — display may never break a turn
         picked["reason"] = "exception"

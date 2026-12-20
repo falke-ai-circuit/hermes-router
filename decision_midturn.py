@@ -43,6 +43,7 @@ beyond cap still recorded); global decision breaker unchanged.
 Every public entry is fail-open and never raises.
 """
 import json
+import os
 import re
 import sys
 import threading
@@ -1433,6 +1434,62 @@ def _bare_session_id(s: str) -> str:
         return s
 
 
+_CONV_SID_CACHE: Dict[str, str] = {}
+_CONV_SID_CACHE_MAX = 256
+
+
+def _conversation_session_id(key: str) -> str:
+    """M94b: map a gateway conversation key onto its Hermes session id.
+
+    `transform_terminal_output` is invoked with `task_id` = the gateway
+    conversation key (`agent:main:telegram:dm:7947899549`) and no
+    `session_id`; the `llm_execution` edge keys on `agent.session_id`
+    (`20261115_145839_d70852e8`). The two are related only in the profile's
+    `gateway_routing` table (session_key -> entry_json.session_id), so a
+    verdict staged under the conversation key was invisible to
+    flush_and_scan — 7 midturn_verdict rows and 0 midturn_advisory_injected
+    on the telegram session, i.e. the decision lane fired but its advisory
+    never reached the model call.
+
+    "" when the key is unknown or the store is unreadable — the caller keeps
+    the raw key (fail-open, never raises). Result is cached (bounded).
+    """
+    try:
+        hit = _CONV_SID_CACHE.get(key)
+        if hit is not None:
+            return hit
+        import json as _json
+        import sqlite3
+
+        from .core.session_store import _state_db_path as _dbp
+
+        dbp = str(_dbp() or "")
+        if not dbp or not os.path.exists(dbp):
+            return ""
+        conn = sqlite3.connect("file:%s?mode=ro" % dbp, uri=True, timeout=2.0)
+        try:
+            cur = conn.execute(
+                "SELECT entry_json FROM gateway_routing WHERE session_key = ? "
+                "ORDER BY updated_at DESC LIMIT 1", (key,))
+            row = cur.fetchone()
+        finally:
+            conn.close()
+        sid = ""
+        if row and row[0]:
+            try:
+                sid = str((_json.loads(row[0]) or {}).get("session_id") or "").strip()
+            except Exception:  # noqa: BLE001 — malformed row is not a mapping
+                sid = ""
+        if sid and re.fullmatch(r"[A-Za-z0-9._\-]+", sid) and len(sid) <= 128:
+            if len(_CONV_SID_CACHE) >= _CONV_SID_CACHE_MAX:
+                _CONV_SID_CACHE.clear()
+            _CONV_SID_CACHE[key] = sid
+            return sid
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _sanitize_session_key(raw: Any) -> str:
     """v4.11.4 FIX 3: accept only keys matching the platform session-id
     shape (non-empty, bounded, no whitespace/control chars — a stale or
@@ -1457,6 +1514,16 @@ def _sanitize_session_key(raw: Any) -> str:
         elif s.startswith("sessions:"):
             s = s[len("sessions:"):]
         s = _bare_session_id(s)
+        if ":" in s:
+            # M94b: a gateway conversation key ('agent:main:telegram:dm:<chat>')
+            # has no sid-shaped tail; the only relation between it and the
+            # Hermes session id the llm_execution edge keys on is the profile's
+            # gateway_routing table. Without this the terminal-seam verdict is
+            # filed under a key the flush never reads (measured: 7 verdicts, 0
+            # midturn_advisory_injected on the telegram session).
+            _sid = _conversation_session_id(s)
+            if _sid:
+                s = _sid
         if not s or len(s) > 128:
             return ""
         if re.search(r"[\s\x00-\x1f]", s):

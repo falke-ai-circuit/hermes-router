@@ -208,6 +208,10 @@ def register(session_id: str, segment: str, *, lane: str = "",
                 segs[i] = {"lane": _lane, "kind": _kind, "row": _row,
                            "text": text, "edge": str(edge or "")}
                 _remember_lane_line(session_id, _lane)
+                # A changed segment means the record's content is NEW: the
+                # previous emission (if any) delivered a different line, so
+                # the emitted guard must not suppress this one.
+                rec["emitted"] = False
                 return True
         rec["seq"] = int(rec.get("seq") or 0) + 1
         segs.append({"lane": _lane, "kind": _kind, "row": _row,
@@ -215,6 +219,12 @@ def register(session_id: str, segment: str, *, lane: str = "",
         while len(segs) > 8:  # bound: one turn cannot accumulate unboundedly
             segs.pop(0)
         _remember_lane_line(session_id, _lane)
+        # A NEW segment on an already-emitted record (a verdict that landed
+        # after the turn's first delivery) is an undelivered banner: the
+        # compose_onto `emitted` guard would otherwise suppress it on the very
+        # edge that must carry it. Measured: a verdict parked after turn close
+        # appended to NO body (`emitted=True attached_at==n`).
+        rec["emitted"] = False
         return True
     except Exception:  # noqa: BLE001 — registration never breaks a lane
         return False

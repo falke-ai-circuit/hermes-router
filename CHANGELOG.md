@@ -1,3 +1,32 @@
+## 6.25.2 — 2026-12-20 (M103b/M94b: banner flags truthful per end, empty-body edge, decision key convergence)
+
+- **`banner_open` / `banner_close` report each end of the block.** They were one
+  flag hardcoded 1, then one flag copied into both from the bottom banner line
+  only. Now `banner_open` is the `HERMES-ROUTER RENDER/1` header's presence and
+  `banner_close` is the `HERMES-ROUTER BANNER/1` line's presence. A block that
+  ships fields with no banner line reads `open=1 close=0` — true.
+- **Empty-body edge dropped the parked banner.** The empty-body path (M46-03)
+  returns the parked banner AS the body; the decision over an empty draft names
+  no bytes (`D6 no_admissible_lane → ""`), so the banner the seam had just
+  delivered was replaced by "". When both the decided bytes and the original
+  are empty, the seam's own bytes are the final body.
+- **A verdict that lands after turn close could still be suppressed.** A
+  replaced or newly appended segment on an already-emitted record now clears
+  `emitted`, so the pending banner is composed onto the next delivery instead
+  of being dropped by the emitted/attached guard.
+- **Decision-lane advisory never reached the model on a Telegram DM (M94b).**
+  `transform_terminal_output` gets `task_id` = the gateway conversation key
+  (`agent:main:telegram:dm:<chat>`); `llm_execution` keys on `agent.session_id`
+  (`20261115_145839_d70852e8`). `_bare_session_id` only converged sid-shaped
+  tails, so the verdict was staged under a key `flush_and_scan` never read:
+  7 `midturn_verdict`, 0 `midturn_advisory_injected` on the session. The
+  conversation key now resolves to its session id through the profile's
+  `gateway_routing` table (read-only, bounded cache, fail-open).
+- Tests: `tests/delivery` 635 passed; `tests/banners` 218 passed; six new pins
+  in `tests/delivery/test_m94b_conversation_key_resolves_to_session_id.py`;
+  `test_m67_element_citation` pins the display knob off explicitly (the ambient
+  profile config has it on); `test_m34_01` asserts the no-swap contract.
+
 ## 6.25.1 — 2026-12-20 (M103: render banner line always present; frontier BODY restored)
 
 - **Banner line could vanish from a render block.** The bottom banner line is read

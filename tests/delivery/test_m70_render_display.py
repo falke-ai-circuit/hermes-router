@@ -350,8 +350,11 @@ def test_t5_the_block_is_countable_and_ends_the_bytes(seam, rows):
     out, _db = seam(knob_mode="render")
 
     got = _render_rows(rows)
+    # M103: the flags are truthful, one per end of the block — the RENDER/1
+    # header opens it (1); the bottom banner line closes it, and this fixture
+    # registers no banner line, so `banner_close` is honestly 0.
     assert got[0]["banner_open"] == 1
-    assert got[0]["banner_close"] == 1
+    assert got[0]["banner_close"] == 0
     # the block literally opens ONE RENDER/1 header ...
     assert out.count(HEADER) == 1
     assert out.count("RENDER/1") == 1

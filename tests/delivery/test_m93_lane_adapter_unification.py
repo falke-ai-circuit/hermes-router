@@ -129,7 +129,11 @@ def test_b2_unc_pick_render_is_the_framed_block(monkeypatch):
     assert picked["section"] == expected
     assert picked["shown_mode"] == picked["render_shown"] == "render"
     assert picked["render_chars"] == picked["shown_chars"] == len("THE RENDER\n")
-    assert picked["banner_open"] == 1 and picked["banner_close"] == 1
+    # M103: the flags are truthful, one per end of the block — the RENDER/1
+    # header opens it (1), the bottom banner line closes it. No banner line is
+    # registered for this session, so `banner_close` is honestly 0 here.
+    assert picked["banner_open"] == 1
+    assert picked["banner_close"] == 0
     body = expected[len(reg.RENDER_SECTION_SEP):]
     assert body.split("\n")[0] == frame.FRAME_BAR + header
     assert all(ln.startswith(frame.FRAME_BAR) for ln in body.split("\n"))

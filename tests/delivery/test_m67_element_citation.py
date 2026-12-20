@@ -378,6 +378,10 @@ def test_t15_the_seam_returns_the_cited_body_end_to_end(knob_on, monkeypatch,
 
     monkeypatch.setattr(reg, "orchestration", _Orch)
     monkeypatch.setattr(reg, "_decide", lambda _facts: decision)
+    # M97 contract: the display knob is an explicit opt-in read from config.
+    # Pin it OFF here so the seam cares about the citation only — the ambient
+    # profile config has the display on and would append a render section.
+    monkeypatch.setattr(pre_render, "_section", lambda: {})
     pre_render.note_envelope(sid, RENDER)
 
     out = reg.on_transform_llm_output(response_text=MAIN_BODY, session_id=sid,
@@ -410,6 +414,10 @@ def test_t1b_knob_off_seam_output_hashes_identically_with_and_without_a_render(
 
     monkeypatch.setattr(reg, "orchestration", _Orch)
     monkeypatch.setattr(reg, "_decide", lambda _facts: decision)
+    # M97 contract: the display knob is an explicit opt-in read from config.
+    # Pin it OFF here — the hash pin is about the knob-off seam, and the
+    # ambient profile config has the display on.
+    monkeypatch.setattr(pre_render, "_section", lambda: {})
 
     def _run(sid):
         reg.reset_decided_for_tests()

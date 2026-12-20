@@ -141,10 +141,13 @@ def test_ephemeral_body_never_rewrites_the_delivered_row(persisted_turn,
 
 def test_user_turn_still_routes_on_an_ordinary_thread(persisted_turn,
                                                       monkeypatch):
-    """The gate is seam-shaped, not a blanket block: the real turn still routes.
+    """The gate is seam-shaped, not a blanket block: the real turn still ships.
 
-    (The persisted row here is the PRE-substitution body, so routing must run
-    and the delivered render must land on that row.)
+    No-swap contract (owner ruling 2026-12-13): the router never REPLACES a
+    body — the render is material shown beside the answer, never the answer.
+    So "routes" here is the delivery-edge half only: the user's ordinary turn
+    is not skipped as an ephemeral seam, and the bytes the user receives are
+    the body the model produced (the engine is never handed a substitution).
     """
     persisted_body = "No. I won't take that further."
     db = persisted_turn
@@ -152,6 +155,9 @@ def test_user_turn_still_routes_on_an_ordinary_thread(persisted_turn,
     c.execute("UPDATE messages SET content=? WHERE role='assistant'", (persisted_body,))
     c.commit()
     c.close()
+    logged = []
+    monkeypatch.setattr(plugin, "_log_route",
+                        lambda e, **f: logged.append(dict(f)))
     monkeypatch.setattr(plugin.router, "call",
                         lambda prompt, **kwargs: "THE DELIVERED RENDER")
 
@@ -159,9 +165,15 @@ def test_user_turn_still_routes_on_an_ordinary_thread(persisted_turn,
         response_text=persisted_body, session_id=SID,
         model="glm-5.3-flash", platform="api")
 
-    assert out == "THE DELIVERED RENDER", "a user-facing turn must still route"
-    assert _assistant_rows(db) == ["THE DELIVERED RENDER"], (
-        "the render must land on the row that produced the text")
+    skipped = [r for r in logged
+               if str(r.get("event_detail") or "").endswith("seam_skip")
+               or r.get("reason") == "ephemeral_seam_not_user_turn"]
+    assert not skipped, "an ordinary turn must never be skipped as an ephemeral seam"
+    assert out in (None, persisted_body), (
+        "the user's own bytes ship — the render is a display section, never "
+        "a substitution: got %r" % (out,))
+    assert _assistant_rows(db) == [persisted_body], (
+        "the delivered row is the body the model produced")
 
 
 # ---------------------------------------------------------------------------
