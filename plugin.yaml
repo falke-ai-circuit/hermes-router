@@ -95,7 +95,7 @@ config_schema:
   # --- M58+ / pre-render / lane display / lane material knobs (M93 Part E) ---
   pre_render_enabled: {type: bool, default: false, description: "Arm PRE render + POST assimilation (fail-closed: unset/unreadable = off)"}
   pre_render_injection: {type: str, default: "system", description: "Channel for the injected render: tool | system | user"}
-  pre_render_ceiling_s: {type: float, default: 45.0, description: "Wall ceiling (seconds) for one PRE render; clamped to 120"}
+  pre_render_ceiling_s: {type: float, default: 45.0, description: "Wall ceiling (seconds) for one PRE render; clamped to 165"}
   pre_render_prompt_chars: {type: int, default: 12000, description: "Injected render body ceiling in chars (head+tail, explicit omission)"}
   pre_render_frame_style: {type: str, default: "advisory", description: "Frame used by substrate_text: advisory | handover | shadow_self | neutral"}
   render_prev_chars: {type: int, default: 0, description: "Prior-render material block ceiling in chars; 0 = off"}

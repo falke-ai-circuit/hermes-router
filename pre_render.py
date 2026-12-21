@@ -119,7 +119,12 @@ CARD_LABEL = "=== VOICE CARD ==="
 HISTORY_OMITTED_NOTE = "[earlier messages omitted: %d chars]"
 #: Hard bounds on the knob reads — a typo in YAML must not buy an unbounded
 #: prompt or an unbounded wait.
-MAX_CEILING_S = 120.0
+#: The clamp used to be 120 s while the render had ALREADY been paid for: a
+#: render that overshot was abandoned and its bytes thrown away. 165 s is the
+#: hook work budget (HOST_HOOK_KILL_S 180 - 15 margin) — the most the turn can
+#: wait without outliving the hook that is holding the request open. A ceiling
+#: above it would not buy a render, it would lose the whole hook call.
+MAX_CEILING_S = 165.0
 MAX_PROMPT_CHARS = 40000
 
 #: One rule id per channel role. The marker is what lets a replay attribute

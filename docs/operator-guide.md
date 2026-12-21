@@ -106,7 +106,7 @@ Fail-open is silent by design — the turn always delivers. Signs to check:
 | `frontier_consult_display` | `off` | frontier lane emit level: `off | banner | render` |
 | `pre_render_enabled` | false | arm PRE render + POST assimilation (fail-closed: unset/unreadable = off) |
 | `pre_render_injection` | `system` | channel for the injected render: tool / system / user |
-| `pre_render_ceiling_s` | 45.0 | wall ceiling (seconds) for one PRE render; clamped to 120 |
+| `pre_render_ceiling_s` | 45.0 | wall ceiling (seconds) for one PRE render; clamped to 165 |
 | `pre_render_prompt_chars` | 12000 | injected render body ceiling in chars (head+tail) |
 | `render_history_chars` | 4000 | conversation-history block ceiling for the render prompt; 0 = off |
 | `render_prev_chars` | 0 (off) | prior-render material block ceiling; 0 = off (read directly from the section) |

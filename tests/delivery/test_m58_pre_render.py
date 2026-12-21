@@ -335,6 +335,26 @@ def test_knob_defaults_and_bounds(monkeypatch):
     assert pre_render.prompt_chars() == 12000
 
 
+def test_ceiling_clamp_never_outlives_the_hook_budget(monkeypatch):
+    """The clamp is the hook work budget, not a number someone liked.
+
+    A ceiling past `HOOK_WORK_BUDGET_S` would abandon the whole hook call
+    instead of the render: the clamp must stay at or below the budget, and
+    it must be wide enough that a slow render is no longer thrown away at
+    the old 120 s wall.
+    """
+    from hermes_router.core.turn_provenance import (
+        HOST_HOOK_KILL_S, HOOK_WORK_BUDGET_S)
+
+    assert pre_render.MAX_CEILING_S <= HOOK_WORK_BUDGET_S
+    assert pre_render.MAX_CEILING_S < HOST_HOOK_KILL_S
+    assert pre_render.MAX_CEILING_S >= 150.0
+
+    monkeypatch.setattr(pre_render, "_section",
+                        lambda: {"pre_render_ceiling_s": 150})
+    assert pre_render.ceiling_s() == 150.0
+
+
 def test_bounded_body_states_the_omitted_count():
     body = "a" * 5000
     out = pre_render.bound_body(body, 1000)
