@@ -1459,7 +1459,7 @@ RENDER_SECTION_SEP = "\n\n"
 
 
 def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
-                       session_id: str = "") -> str:
+                       session_id: str = "", blocks=None) -> str:
     """The ONE render block for every lane (owner ruling 2026-12-19).
 
     Template: RENDER/1 header (the material's own when it carries one) + the
@@ -1471,7 +1471,14 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
         from ..features.banners import emit_fields as _ef
         # M113 D2: the displayed block is the COMPOSED field block — frame
         # prose stripped, shared spine first, lane group next, body last.
-        material = _ef.compose(lane, material)
+        # M114: a turn that produced several blocks composes EACH block on its
+        # own and joins them — compose dedupes by label per call, so composing
+        # the joined text dropped every later block's same-labelled fields.
+        if blocks and len(blocks) > 1:
+            _parts = [_ef.compose(lane, b) for b in blocks]
+            material = "\n\n".join(p for p in _parts if str(p).strip())
+        else:
+            material = _ef.compose(lane, material)
     except Exception:  # noqa: BLE001 — the schema never costs a block
         pass
     # M104: the render edge VALIDATES the block against the lane's declared
@@ -1628,8 +1635,12 @@ def _lane_display_pick(body, decision, session_id: str,
         if material.strip() in text:
             picked["reason"] = "body_is_material"
             return picked
+        _blocks = [str(b) for b in (rec.get("blocks") or [])
+                   if str(b or "").strip()]
+        if not _blocks:
+            _blocks = [material]
         picked["section"] = _lane_section_text(
-            lane, material, spec, str(session_id or ""))
+            lane, material, spec, str(session_id or ""), blocks=_blocks)
         picked["reason"] = "appended"
         picked["shown_mode"] = mode
         picked["render_shown"] = mode
