@@ -1,6 +1,6 @@
 # hermes-router — three-lane, no-swap Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.30.0
+version: 6.30.1
 manifest_version: 2
 api_version: 1
 license: MIT

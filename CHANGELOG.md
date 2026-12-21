@@ -1,5 +1,19 @@
 # Changelog
 
+## 6.30.1 — 2026-12-21 (M110: an empty transcript row is unchecked, not a divergence)
+
+- `_turn_row` lower-bounds the turn window at the previous delivery obligation
+  for the same session_key, so a previous turn's answer can never be picked as
+  this turn's transcript.
+- Inside that window the newest assistant row with non-empty content (after
+  decoration strip) is preferred, so an empty tool-call stub no longer shadows
+  the answer row.
+- A window that holds only empty rows returns `checked=False, ok=True,
+  reason="empty_transcript_row"` — no `transcript_divergence`, no `turn_failed`,
+  no withhold. No rows at all stays `no_row_for_turn`.
+- Non-empty mismatch path untouched (still withholds).
+- Pins: `tests/delivery/test_m110_transcript_guard.py` (8 pins).
+
 ## 6.30.0 — 2026-12-21 (M109 docs truth pass; logs M106–M108)
 
 - **M106 (`222332b`):** inline named-ordinal option markers are split into
