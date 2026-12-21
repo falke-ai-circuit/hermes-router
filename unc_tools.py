@@ -45,6 +45,42 @@ SHORT_TEXT_MIN = 600
 CLOSE_PROMPT = ("Stop using tools. Answer the ask now, in plain text, "
                 "using what you have found so far.")
 
+
+def close_prompt() -> str:
+    """The closing instruction for the loop's final call. Never raises.
+
+    RENDER/1 contract off -> CLOSE_PROMPT byte-identical. Contract on (M108):
+    ask for the contract block, labels derived from `unc_template` (one source),
+    with BODY carrying the deliverable. Any failure (import, armed check,
+    template read) falls back to CLOSE_PROMPT so the loop never breaks.
+    """
+    try:
+        from . import pre_render, unc_template
+        if not pre_render.unc_template_enabled():
+            return CLOSE_PROMPT
+        domain_label = str(unc_template.DOMAIN_FIELD).lower()
+        status_label = str(unc_template.STATUS_FIELD).lower()
+        lines = [
+            "Stop using tools. Answer the ask now using what you have found, "
+            "in the %s contract given at the top of this request."
+            % unc_template.VERSION,
+            "First line = header literally, no preamble, no code fence, "
+            "nothing before it:",
+            "### HERMES-ROUTER %s · uncensored · shadow-self · <%s> · <%s>"
+            % (unc_template.VERSION, domain_label, status_label),
+            "<%s>: the dominant domain label" % domain_label,
+            "<%s>: %s" % (status_label, " | ".join(unc_template.STATUSES)),
+            "One line per field, this order, form `▌**LABEL** value`:",
+        ]
+        for name in unc_template.FIELDS:
+            lines.append("▌**%s** <value>" % name)
+        lines.append("▌**%s**" % unc_template.BODY_FIELD)
+        lines.append("<%s carries the deliverable itself, full length>"
+                     % unc_template.BODY_FIELD)
+        return "\n".join(lines)
+    except Exception:  # noqa: BLE001 — closing prompt never escapes
+        return CLOSE_PROMPT
+
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 _OMIT = "\n[... %d characters omitted ...]\n"
 
@@ -491,7 +527,7 @@ def run_loop(prompt: str, session_id: str, *, deadline_s: float,
                 reason = "steps"
                 break
         if len(last_text.strip()) < SHORT_TEXT_MIN and _remaining() > CLOSE_MIN_S:
-            messages.append({"role": "user", "content": CLOSE_PROMPT})
+            messages.append({"role": "user", "content": close_prompt()})
             closed = ""
             try:
                 reply, _close_reason = _chat(messages, tools=None, session_id=sid)
