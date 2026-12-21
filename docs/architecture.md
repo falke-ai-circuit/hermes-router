@@ -146,14 +146,17 @@ the delivered body on `post_llm_call`.
 
 1. **PRE**: declared midturn target (`route_gate.py:2204`) claims the turn;
    frame built from `state.db` FTS + `evol.jsonl` tail.
-2. **MID**: `decision_midturn.on_terminal_output:671` (fork detection on
-   terminal tool output) and `decision_midturn.on_post_tool_call:2378`
+2. **MID**: `decision_midturn.on_terminal_output:674` (fork detection on
+   terminal tool output) and `decision_midturn.on_post_tool_call:2514`
    (reflex, every tool) stage at most one pending advisory per session
    (latest wins).
 3. **POST**: verdict/confidence ladder → non-binding envelope via the
    parked-banner path, `lane="decision"`, row into
    `hermes-router-decisions.jsonl`; `decision_advisory_display` controls
-   off/banner/render.
+   off/banner/render. Both builders emit `DECISION.OPTIONS` + `DECISION.WEIGHTS`
+   alongside `DECISION.CHOICE` / `CONFIDENCE` / `FORK` / `FRAME`; several
+   advisories in one turn accumulate in the lane-material store (≤4 blocks /
+   4000 chars) and each block is composed separately at the render edge.
 
 ## Load-bearing invariants
 

@@ -57,8 +57,9 @@ per-lane display knobs default `off`.
   values `off | banner | render`, default `off`). With `off` (default) there
   is no visible router marker in the body; provenance lives in the route log,
   not the message. With `render` the appended block shows the exact material
-  the lane injected (`pre_render.read_lane_material:634`, turn-bound) — never
-  truncated, no length knob.
+  the lane injected (`pre_render.read_lane_material:670`, turn-bound) — never
+  truncated, no length knob. A turn that injected several blocks on one lane
+  accumulates up to 4 blocks / 4000 chars and renders each block.
 - Route decisions log to the route log (default `<profile>/uncensored-router.log`,
   legacy `/tmp/uncensored-router-<profile>.log`), one event per line:
   - `anchor_route_fired lane=… reason=…` (PRE consult dispatched)

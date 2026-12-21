@@ -1,4 +1,4 @@
-# Module map (measured at 80c580f, M108)
+# Module map (measured at 80c580f, M108; rows for emit_fields, decision_midturn, pre_render and registration refreshed at af170cd, M115)
 
 Every non-test module in the repository, with size/AST columns generated from
 the tree and a one-sentence responsibility verified against the code. The
@@ -55,7 +55,7 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
-| `features/banners/emit_fields.py` | 12.2 | 313 | 8/0 | EMIT-FIELDS/2 field schema, `normalise()`, `validate()` (`:141`). |
+| `features/banners/emit_fields.py` | 19.2 | 476 | 11/0 | EMIT-FIELDS/2 field schema, `normalise()`, `validate()` (`:144`), the one builder `compose()` (`:392`) + `strip_envelope()` (`:363`). |
 | `features/banners/frame.py` | 5.8 | 155 | 8/0 | The one emit frame: `FRAME_BAR = "> "` first byte of every line, `header_line`, `lane_block`. |
 | `features/banners/turn_record.py` | 45.7 | 1093 | 38/0 | Banner record/compose; `_render_cells:760` is the only banner-text producer, `compose_line:910`, `lane_banner_line:889`. |
 | `features/banners/lifecycle.py` | 39.4 | 801 | 5/2 | BannerLifecycle park/consume and the delivery chokepoint. |
@@ -91,7 +91,7 @@ Root `dispatcher_*.py` are re-export shims (held by `tests/test_architecture_doc
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
 | `gate/orchestration.py` | 295.8 | 5333 | 67/0 | Per-turn orchestrator: all seam bodies (`on_llm_request:343`, `on_llm_execution:4789`, `on_transform_llm_output:1657`, `on_transform_terminal_output:5279`), pass dispatch, hub accessors. |
-| `gate/registration.py` | 105.7 | 2183 | 37/0 | Composition root (`register:2062`), hook/middleware/tools wiring, `LANE_DISPLAY_SPECS:1546`, `_lane_display_pick:1574`, legacy hub alias surface. |
+| `gate/registration.py` | 106.4 | 2196 | 37/0 | Composition root (`register:2062`), hook/middleware/tools wiring, `LANE_DISPLAY_SPECS:1555`, `_lane_display_pick:1583`, `_lane_section_text:1461` (per-block compose, `blocks=`), legacy hub alias surface. |
 | `gate/turn_close.py` | 4.7 | 105 | 2/0 | `on_post_llm_call` turn-close edge (observes the delivered body). |
 
 ### `api/` — L4 command/tool surface
@@ -121,8 +121,8 @@ Root `dispatcher_*.py` are re-export shims (held by `tests/test_architecture_doc
 | `anchor_exec.py` | 149.1 | 3071 | 59/0 | Frontier consult execution: prompt frame (`build_orientation_frame:2207`), backend calls, usage/cost rows. |
 | `route_gate.py` | 117.9 | 2437 | 53/1 | Phrase tables, declared-route detection, model-override detection (`detect_model_override:172`), `/router` switch semantics. |
 | `router_core.py` | 116.3 | 2335 | 63/1 | Turn core: pending consult record (`pending_model_swap:2100`, `peek_pending_swap:2115`), lane enablement, backend plumbing. |
-| `decision_midturn.py` | 114.3 | 2429 | 51/1 | Midturn decision seams: `on_terminal_output:671` (fork detection), `on_post_tool_call:2378` (reflex, every tool). |
-| `pre_render.py` | 83.5 | 1919 | 53/0 | PRE render pipeline: `enabled:372`, `ceiling_s:402`, `run_pre_render:1400`, `inject_render:1614`, lane material (`note_lane_material:607`, `read_lane_material:634`), `post_turn:1821`. |
+| `decision_midturn.py` | 120.0 | 2565 | 54/1 | Midturn decision seams: `on_terminal_output:674` (fork detection), `on_post_tool_call:2514` (reflex, every tool); emits `DECISION.OPTIONS` + `DECISION.WEIGHTS`. |
+| `pre_render.py` | 85.4 | 1955 | 53/0 | PRE render pipeline: `enabled:372`, `ceiling_s:407` (clamp `MAX_CEILING_S = 165.0`), `run_pre_render:1436`, `inject_render:1650`, lane material (`note_lane_material:617`, `read_lane_material:670`, per-turn block accumulation), `post_turn:1857`. |
 | `reflex_lane.py` | 67.9 | 1481 | 43/0 | Reflex lane: cause -> verdict on every tool result. |
 | `persona_card.py` | 47.9 | 1192 | 31/0 | Persona-card loading/caching. |
 | `reask.py` | 47.7 | 1077 | 23/0 | Tailored re-ask path (`reask_main`, default off). |

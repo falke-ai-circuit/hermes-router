@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.31.0 — 2026-12-21 (M112–M114: render ceiling, one emit, per-block render)
+
+- **M112 (`9a9190e`):** `pre_render.MAX_CEILING_S` raised 120 -> 165 s
+  (`HOST_HOOK_KILL_S 180 - 15`): a render is no longer abandoned at 120 s
+  after it has already been paid for; `pre_render_ceiling_s` still clamps at
+  165. Pin: `tests/delivery/test_m58_pre_render.py`.
+- **M113 (`58ffb3d`):** one emit, both edges — `emit_fields.compose()` /
+  `strip_envelope()` build the shared-first EMIT-FIELDS/2 block once, used at
+  inject and at render; `LANE_FIELDS["decision"]` declares `DECISION.OPTIONS`
+  and `DECISION.WEIGHTS` (both decision builders emit them); frontier parsing
+  accepts the qualified `FRONTIER.POV.` prefix; `note_lane_material`
+  accumulates blocks per (session, lane, turn) (sha dedupe, cap 4 blocks /
+  4000 chars, oldest dropped). Pins: `tests/delivery/test_m113_unified_emit.py`.
+- **M114 (`af170cd`):** a turn with two verdicts renders BOTH blocks —
+  `_lane_section_text(..., blocks=)` composes each block separately and joins
+  with `\n\n` (compose dedupes by label per call). Pins:
+  `tests/delivery/test_m114_lane_block_aggregation.py`.
+
 ## 6.30.1 — 2026-12-21 (M110: an empty transcript row is unchecked, not a divergence)
 
 - `_turn_row` lower-bounds the turn window at the previous delivery obligation

@@ -96,6 +96,10 @@ VALID_ROUTE_LANES order.
   (`confidence_threshold` 0.5 default); advisories are non-binding envelopes
   delivered via the parked-banner path (`lane="decision"`), tagged
   `[decision-lane advisory]`, excluded from future retrieval (self-citation
-  guard). `decision.enabled` defaults **false**; `decision.midturn` takes
+  guard). Both builders emit the declared fields `DECISION.OPTIONS` and
+  `DECISION.WEIGHTS` alongside `DECISION.CHOICE` / `CONFIDENCE` / `FORK` /
+  `FRAME`. `decision.enabled` defaults **false**; `decision.midturn` takes
   `off|shadow|on` (default `off`). Display per `decision_advisory_display`.
-  Ledger: `hermes-router-decisions.jsonl`.
+  Several advisories in one turn accumulate (cap 4 blocks / 4000 chars) and
+  render as separate composed blocks. Ledger:
+  `hermes-router-decisions.jsonl`.

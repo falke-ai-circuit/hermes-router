@@ -4,9 +4,10 @@ A Hermes Agent plugin that adds three optional, fail-open lanes to every turn:
 an uncensored render lane (shadow), a frontier advisory lane (higher self,
 PRE + POST), and a decision lane (R19, dark by default) — plus a `/router`
 command surface and validated `router_status`/`router_control` agent tools.
-It never rewrites the user's message; it envelopes, substitutes renders, or
-consults — and **always fails open**: every failure degrades to normal agent
-pass-through. The plugin never crashes a turn.
+It never rewrites the user's message and never replaces the answer body; it
+envelopes, shows renders beside the answer, or consults — and **always fails
+open**: every failure degrades to normal agent pass-through. The plugin never
+crashes a turn.
 
 Reference docs: `docs/architecture.md` (layers, seams, contracts) ·
 `docs/module-map.md` (measured per-module map) · `docs/mechanisms.md`

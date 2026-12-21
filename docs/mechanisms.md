@@ -1,6 +1,7 @@
 # Mechanisms
 
-One short section per named mechanism, measured at `80c580f` (M108). Read this
+One short section per named mechanism, measured at `80c580f` (M108); sections
+1, 8 and 9 refreshed at `af170cd` (M115, M112-M114 truth pass). Read this
 first when maintaining the router. Architecture map: `docs/architecture.md`.
 Lane reference: `docs/lanes.md`.
 
@@ -92,12 +93,16 @@ Lane reference: `docs/lanes.md`.
 ## 8. Lane material + display picker
 
 - **What:** the exact material a lane injected is stored turn-bound at the
-  inject point (`pre_render.note_lane_material:607`,
-  `read_lane_material:634`: the stored turn must equal the current turn).
-  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1546`,
-  `_lane_display_pick:1574`, `_lane_display_row:1654`,
-  `_lane_section_text:1461`.
-- **Where:** `pre_render.py`, `gate/registration.py`.
+  inject point (`pre_render.note_lane_material:617`,
+  `read_lane_material:670`: the stored turn must equal the current turn).
+  Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
+  blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
+  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1555`,
+  `_lane_display_pick:1583`, `_lane_display_row:1667`,
+  `_lane_section_text:1461` (composes each block with
+  `emit_fields.compose`, joins multi-block turns with `\n\n`).
+- **Where:** `pre_render.py`, `gate/registration.py`,
+  `features/banners/emit_fields.py`.
 - **Invariant:** the render value is what was actually injected this turn —
   never a re-ask or log read.
 - **Failure mode:** no turn-matched material -> `no_material` skip.
@@ -108,7 +113,8 @@ Lane reference: `docs/lanes.md`.
   - **RENDER/1** — the uncensored model's *input* prompt contract
     (`unc_template.py`).
   - **EMIT-FIELDS/2** — the delivered *field schema*
-    (`features/banners/emit_fields.py:27`, validator `validate:141`).
+    (`features/banners/emit_fields.py:27`, validator `validate:144`,
+    the one builder `compose:392` / `strip_envelope:363`).
   - **BANNER/1** — the delivered banner line, produced only by
     `features/banners/turn_record.py::_render_cells:760`.
   Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every

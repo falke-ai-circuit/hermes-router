@@ -86,7 +86,7 @@ message, split into up to 8 messages, overflow becomes one `.md` file.
 - The block is DELIVERY-SURFACE bytes: the persisted assistant row (`state.db`)
   is main's body only, never the block.
 
-## 3.1 EMIT-FIELDS/1 — the field schema (one grammar, lane groups)
+## 3.1 EMIT-FIELDS/2 — the field schema (one grammar, lane groups)
 
 `features/banners/emit_fields.py`. Layer 2 of the block: the field lines.
 
@@ -122,10 +122,22 @@ because they exist):
   `FRONTIER.ADVERSARIAL.{STRONGEST_OBJECTION,FAILURE_MODE,P_FAILURE}`,
   `FRONTIER.CLAIM.{EXPLORER,VERIFIER,SKEPTIC,OPERATOR}`,
   `FRONTIER.GATES`, `FRONTIER.WINNING`
-- `decision`: `DECISION.CONFIDENCE`, `DECISION.WEIGHTS` (audit view only)
+- `decision`: `DECISION.OPTIONS`, `DECISION.WEIGHTS`, `DECISION.CHOICE`,
+  `DECISION.CONFIDENCE`, `DECISION.FORK`, `DECISION.FRAME`
 - `uncensored`: `EXPLOIT` (the `LEVERAGE` alias)
 
 `▌**BODY**` opens the remainder — the unclaimed material, verbatim.
+
+**One builder for both edges — `emit_fields.compose(lane, material)` (M113):**
+the displayed block and the injected string are the same bytes. `compose`
+runs `strip_envelope` (drops only the known higher-self frame sentences —
+marker line, `[MESSAGE FROM YOUR HIGHER SELF …]` paragraph, the
+`This is you - …` / `INTEGRATION CONTRACT: …` paragraph, trailing split
+marker), then `normalise` on the frontier lane, then `parse_fields`; it
+orders shared spine first, then `LANE_FIELDS[lane]`, then any other seen
+label, with `BODY` last; a line already emitted as a field is not repeated in
+the body; no field is invented; never raises. With no field lines the
+(envelope-stripped) text is returned as it came in.
 
 **Frontier normalisation** (`emit_fields.normalise("frontier", material)`):
 the five POV prose lines, the `synthesis:` line, the claim line and the
@@ -163,6 +175,13 @@ model context this turn**. It is recorded at the inject point via
 read turn-bound (`read_lane_material`: the stored turn must equal the current
 turn — an earlier turn's material is never displayed).
 
+**Per-turn block accumulation (M113).** Blocks accumulate within one
+`(session, lane, turn)`: an identical sha is dropped (dedupe), the record is
+capped at 4 blocks / 4000 total chars, oldest dropped first (the newest block
+is kept even when it alone exceeds the char cap). A new turn replaces the
+record. `read_lane_material` returns the joined `text` plus the `blocks`
+list.
+
 | lane | material recorded |
 |------|-------------------|
 | uncensored | the render body — injected as the substrate frame (`kind="render"`) |
@@ -181,7 +200,7 @@ decision, session_id, lane)`:
 | field | value |
 |-------|-------|
 | `reason` | `knob_off` (mode off) · `banner_level` (mode banner; `section=""`) · `body_empty` · `no_material` · `body_is_material` · `appended` · `exception` |
-| `section` | the bytes to append — `_lane_section_text(lane, material, spec, session_id)` = `RENDER_SECTION_SEP + frame.lane_block(material, banner_line, header)`; `""` otherwise |
+| `section` | the bytes to append — `_lane_section_text(lane, material, spec, session_id, blocks=)` = `RENDER_SECTION_SEP + frame.lane_block(material, banner_line, header)`; `""` otherwise. With more than one block, each block is composed on its own (`emit_fields.compose`) and the composed blocks are joined with `\n\n` (M114: `compose` dedupes by label per call, so composing the joined text would drop every later block's same-labelled fields); single-block turns keep the `compose(lane, material)` path |
 | `mode` / `shown_mode` / `render_shown` | the knob value; `render` when appended |
 | `render_chars` / `shown_chars` | `len(material)` — equal by definition when appended |
 | `render_sha` / `material_sha` | sha256 of the material |
