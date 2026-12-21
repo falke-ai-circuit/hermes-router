@@ -73,8 +73,12 @@ Consequences, both of them learned the hard way:
 M97 replaced the old `debug_banner: 0..3` ladder with per-lane emit levels
 `off | banner | render` — see `docs/EMIT-SPEC.md` §1. `off` = nothing,
 `banner` = this file's banner line only, `render` = the lane's full framed
-block with the banner line at its bottom. The `debug_banner` level ladder is
-legacy and is scheduled for removal (EMIT-SPEC §8 item 4).
+block with the banner line at its bottom.
+
+The `debug_banner` 0-3 ladder remains as the developer verbosity switch
+(`debug_banner.py:91`; bool true→1 / false→0); the per-lane
+`off | banner | render` is the user-facing emit contract. They are different
+surfaces — see `docs/EMIT-SPEC.md` §8 item 4 (still OPEN at 80c580f).
 
 ## 5. Delivery invariants
 

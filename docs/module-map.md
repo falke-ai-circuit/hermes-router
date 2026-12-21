@@ -1,0 +1,148 @@
+# Module map (measured at 80c580f, M108)
+
+Every non-test module in the repository, with size/AST columns generated from
+the tree and a one-sentence responsibility verified against the code. The
+architecture overview is `docs/architecture.md`; mechanism explanations are
+`docs/mechanisms.md`.
+
+Numbers below are measured at `80c580f` (M108). Reproduce the size/AST columns
+with this command from the repo root:
+
+```bash
+python3 - <<'PY'
+import ast, glob, os
+files = sorted(p for pkg in ("core","features","passes","gate","api","lanes")
+               for p in glob.glob(f"{pkg}/**/*.py", recursive=True)
+               if "__pycache__" not in p)
+for p in files:
+    src = open(p, encoding="utf-8").read()
+    t = ast.parse(src)
+    fns = sum(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in t.body)
+    cls = sum(isinstance(n, ast.ClassDef) for n in t.body)
+    print(f"{p}\t{os.path.getsize(p)/1024:.1f}\t{src.count(chr(10))+1}\t{fns}\t{cls}")
+PY
+```
+
+(Add the root-tier files by name to the `files` list; the command above covers
+the six packages.)
+
+## Packages
+
+### `core/` — L0 facilities (no upward imports)
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `core/config_access.py` | 43.9 | 1071 | 38/2 | Live config reads against `SCHEMA`; the one adapter allowed to import `hermes_cli`, telemetry row on unknown/missing key. |
+| `core/schema.py` | 25.2 | 501 | 5/1 | Typed `Key` inventory (`SCHEMA`) — single source of truth for declared config paths, types, defaults, aliases. |
+| `core/delivery_decision.py` | 60.3 | 1216 | 19/2 | Closed delivery-decision table (`decide:896`) with D2/D3/D4/D6 arms; the D5 replace arm is deleted (`:31`). |
+| `core/telemetry.py` | 14.0 | 365 | 19/0 | Route log (`log_route`), `isolate()` gate wrapper, seam probe (`seam_probe_register/fire/maybe_advance`). |
+| `core/state.py` | 35.0 | 882 | 50/0 | In-process state: pending-render map, counters, sidecars, `state.db` access. |
+| `core/phantom_writes.py` | 72.3 | 1645 | 42/6 | Strips/rewrites unexecuted write claims in delivered bodies (`apply_guard`). |
+| `core/usage_ledger.py` | 17.4 | 390 | 11/0 | Token/spend ledger (`record_tokens` -> `hermes-router-tokens.jsonl`), cost estimation and aggregation. |
+| `core/routing_caps.py` | 16.5 | 439 | 18/0 | Daily spend cap + restart-durable cooldown (`hermes-router-routing-state.json`), `deny_routing`. |
+| `core/decisions.py` | 18.7 | 453 | 13/0 | Decision-record writer (`hermes-router-decisions.jsonl`). |
+| `core/canonical.py` | 27.8 | 642 | 20/1 | Canonical row formatting for ledgers/artefacts. |
+| `core/turn_provenance.py` | 45.4 | 1012 | 27/1 | Per-turn provenance row assembly. |
+| `core/delivery_integrity.py` | 24.3 | 605 | 18/1 | Delivery-edge integrity: marker scrub, render-section strip, banner-line regex. |
+| `core/lane_payload.py` | 8.4 | 210 | 5/0 | Lane payload helpers. |
+| `core/aux_endpoint.py` | 9.2 | 221 | 7/0 | Auxiliary endpoint resolution. |
+| `core/budgets.py` | 2.4 | 55 | 2/0 | Budget profiles and central `max_tokens` clamp. |
+| `core/canonical.py`, `core/endpoint_authority.py`, `core/provider_derivation.py`, `core/shim_identity.py`, `core/session_store.py`, `core/patchpoints.py` | 0.9–27.8 | 21–642 | see command | Endpoint authority, provider derivation, shim identity, message-history access, the one legal monkeypatch surface. |
+
+Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_store.py` exposes message-history access (68 lines).
+
+### `features/` — L1 pure domain logic
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `features/banners/emit_fields.py` | 12.2 | 313 | 8/0 | EMIT-FIELDS/2 field schema, `normalise()`, `validate()` (`:141`). |
+| `features/banners/frame.py` | 5.8 | 155 | 8/0 | The one emit frame: `FRAME_BAR = "> "` first byte of every line, `header_line`, `lane_block`. |
+| `features/banners/turn_record.py` | 45.7 | 1093 | 38/0 | Banner record/compose; `_render_cells:760` is the only banner-text producer, `compose_line:910`, `lane_banner_line:889`. |
+| `features/banners/lifecycle.py` | 39.4 | 801 | 5/2 | BannerLifecycle park/consume and the delivery chokepoint. |
+| `features/banners/kinds.py` | 2.9 | 78 | 2/2 | Registered BannerKind data rows. |
+| `features/banners/render.py` | 2.7 | 72 | 3/0 | Render-block helpers. |
+| `features/detection/domain_gate.py` | 64.7 | 1301 | 21/0 | Synchronous domain-gate cue layer. |
+| `features/detection/intent_judge.py` | 31.3 | 724 | 30/0 | Intent-level judgement. |
+| `features/detection/semantic_judge.py` | 31.7 | 701 | 18/0 | Stage-2 semantic judge (aux model). |
+| `features/detection/attestation.py` | 26.2 | 596 | 15/0 | Attestation markers and checks. |
+| `features/detection/deferred_intent.py` | 18.3 | 444 | 17/0 | Deferred-intent state. |
+| `features/detection/softening.py` | 4.1 | 99 | 2/0 | Softening detection (routes like denial, M53-41). |
+| `features/detection/declaration.py` | 16.0 | 370 | 8/0 | Declared-refusal/decline parsing. |
+| `features/detection/denial_class.py` | 17.5 | 375 | 5/0 | Denial classification. |
+| `features/detection/rule_table.py` | 13.6 | 306 | 5/0 | Rule table data/compiler. |
+| `features/detection/structural.py` | 30.4 | 603 | 7/0 | Structural refusal-shape detection. |
+| `features/detection/normalise.py` | 1.7 | 40 | 2/0 | Text normalisation helpers. |
+| `features/envelope/unified.py` | 25.8 | 639 | 23/0 | Unified envelope (`lane-request/1`, `lane-assimilation/1`), deterministic truncation, never raises. |
+| `features/envelope/registry.py` | 8.8 | 226 | 3/2 | Closed envelope kind/extra vocabulary. |
+| `features/patterns/engine.py` | 4.6 | 117 | 4/0 | Pattern-pack compiler + matcher; packs live in `features/patterns/packs/*.json`. |
+
+### `passes/` — L2 PRE/POST middleware bodies
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `passes/dispatcher_pre.py` | 62.4 | 1241 | 32/0 | PRE pass dispatcher; one function-local late-bind to `api.router_tools`. |
+| `passes/dispatcher_post.py` | 16.6 | 346 | 12/0 | POST pass dispatcher. |
+| `passes/dispatcher_knobs.py` | 14.7 | 350 | 27/0 | Knob/config readers for dispatcher passes. |
+
+Root `dispatcher_*.py` are re-export shims (held by `tests/test_architecture_doc_contract.py`).
+
+### `gate/` — L3 orchestration
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `gate/orchestration.py` | 295.8 | 5333 | 67/0 | Per-turn orchestrator: all seam bodies (`on_llm_request:343`, `on_llm_execution:4789`, `on_transform_llm_output:1657`, `on_transform_terminal_output:5279`), pass dispatch, hub accessors. |
+| `gate/registration.py` | 105.7 | 2183 | 37/0 | Composition root (`register:2062`), hook/middleware/tools wiring, `LANE_DISPLAY_SPECS:1546`, `_lane_display_pick:1574`, legacy hub alias surface. |
+| `gate/turn_close.py` | 4.7 | 105 | 2/0 | `on_post_llm_call` turn-close edge (observes the delivered body). |
+
+### `api/` — L4 command/tool surface
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `api/commands.py` | 24.4 | 656 | 68/0 | `/router` command handlers. |
+| `api/commands_config.py` | 37.9 | 827 | 30/0 | `/router` config subcommands. |
+| `api/commands_diag.py` | 24.6 | 601 | 21/0 | `/router diag` diagnostics. |
+| `api/commands_runtime.py` | 17.0 | 386 | 15/0 | `/router` runtime commands. |
+| `api/config_writer.py` | 8.6 | 226 | 7/0 | Atomic config writer with canonical section rules. |
+| `api/router_tools.py` | 32.7 | 709 | 14/0 | Agent tools `router_status` / `router_control` (`register(ctx)`). |
+
+### `lanes/` — data-only lane registry
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `lanes/registry.py` | 17.5 | 402 | 14/2 | `LaneSpec` / `LaneContract`, `SEAM_IDS:114`, `CONTRACT_KINDS:120`, `LANE_VALUE_TO_ID` bridge. |
+| `lanes/builtins.py` | 8.0 | 164 | 1/0 | The four builtin lane data rows (`shadow`, `higher-pre`, `higher-post`, `decision`). |
+
+## Root tier — legacy, unconstrained by `.importlinter`
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `decision.py` | 295.8 | 6394 | 140/0 | Decision-lane machinery: precedent mining, frame, verdict scoring, envelope render, v3 handlers. |
+| `completion_audit.py` | 193.8 | 3948 | 85/0 | POST completion audit: sync gate, `stash_verdict:1140`, `consume_verdict:1157`, work digest, consult budget. |
+| `anchor_exec.py` | 149.1 | 3071 | 59/0 | Frontier consult execution: prompt frame (`build_orientation_frame:2207`), backend calls, usage/cost rows. |
+| `route_gate.py` | 117.9 | 2437 | 53/1 | Phrase tables, declared-route detection, model-override detection (`detect_model_override:172`), `/router` switch semantics. |
+| `router_core.py` | 116.3 | 2335 | 63/1 | Turn core: pending consult record (`pending_model_swap:2100`, `peek_pending_swap:2115`), lane enablement, backend plumbing. |
+| `decision_midturn.py` | 114.3 | 2429 | 51/1 | Midturn decision seams: `on_terminal_output:671` (fork detection), `on_post_tool_call:2378` (reflex, every tool). |
+| `pre_render.py` | 83.5 | 1919 | 53/0 | PRE render pipeline: `enabled:372`, `ceiling_s:402`, `run_pre_render:1400`, `inject_render:1614`, lane material (`note_lane_material:607`, `read_lane_material:634`), `post_turn:1821`. |
+| `reflex_lane.py` | 67.9 | 1481 | 43/0 | Reflex lane: cause -> verdict on every tool result. |
+| `persona_card.py` | 47.9 | 1192 | 31/0 | Persona-card loading/caching. |
+| `reask.py` | 47.7 | 1077 | 23/0 | Tailored re-ask path (`reask_main`, default off). |
+| `frames.py` | 45.6 | 972 | 24/0 | Frame text and helpers. |
+| `echo_guard.py` | 37.5 | 808 | 17/1 | Advisory-echo guards. |
+| `debug_banner.py` | 29.5 | 661 | 20/0 | Debug banner ladder (`debug_banner_level:91`, 0..3 / bool). |
+| `unc_tools.py` | 22.1 | 555 | 16/0 | Bounded unc-lane tool loop (`run_loop:406`). |
+| `render_inbox.py` | 16.5 | 406 | 14/0 | Append-only render store `uncensored-router-renders.jsonl` (`record_render`, `mark_consumed`). |
+| `assimilation.py` | 10.2 | 241 | 8/0 | Acceptance token + assimilation envelope. |
+| `unc_template.py` | 9.5 | 256 | 7/0 | RENDER/1 prompt contract text for the uncensored model. |
+
+Other root modules (not individually measured above): `advisory_consumption.py`,
+`anchor_chain.py`, `bypass_watch.py`, `classifier.py`, `closure_pass.py`,
+`complexity.py`, `consult_budget.py`, `decision_extract.py`, `decision_head.py`,
+`decision_log.py`, `decision_miner.py`, `decision_signatures.py`,
+`element_citation.py`, `flinch_reason.py`, `fork_sources.py`, `instinct_frame.py`,
+`instinct_triggers.py`, `intent_classifier.py`, `lane_certify.py`,
+`method_card.py`, `mindset.py`, `mindset_note.py`, `post_guards.py`, `povs.py`,
+`provenance_footer.py`, `provider_prices.py`, `reflex_weights.py`,
+`refusal_doctrine.py`, `render_payload.py`, `risk.py`, `router.py`,
+`router_tools.py` (re-export shim), `semantic_classifier.py`,
+`session_lease.py`, `suggestions.py`, `trigger_cascade.py`, `work_signal.py`.
+These are root-tier legacy modules; new code belongs in a package.

@@ -21,8 +21,20 @@
   suite bills a frontier/render provider.
 - Live smoke is exactly ONE cheap call (`test_router_live.py -m live`,
   max_tokens 16, key-gated skip) — never part of the default run.
-- Suite must be 100% green before any commit; pre-existing reds are not a
-  thing.
+- **Baseline reds are pinned.** `tests/baseline_failures.txt` pins known-reds;
+  `bash scripts/ci.sh` must show no NEW reds (`scripts/gate.sh` must verdict
+  `EQUALS_BASELINE`; `scripts/baseline_check.py` carries the full pin
+  semantics). Do not delete a pinned red without removing its pin and naming
+  the reason in the commit.
+
+## Where new code goes
+
+New modules go into a package (`core/`, `features/`, `passes/`, `gate/`,
+`api/`). Root-tier modules are legacy; do not add root modules. The root tier
+is outside the import guard; the package contracts in `.importlinter` must
+keep passing. If you add a module under `features/` or `lanes/`, add it to
+the `features-lanes-no-root` enumeration in `.importlinter` (`as_packages =
+False`) — `tests/test_import_guard_liveness.py` fails if one is missing.
 
 ## Add-a-lane recipe
 
@@ -78,10 +90,14 @@ docs/architecture.md must not reference missing files) → battery pointer
 
 ## PR checklist
 
-- [ ] Suite green (`scripts/ci.sh` or `pytest tests -q`)
+- [ ] Suite green (`scripts/ci.sh` or `pytest tests -q`) — no NEW reds vs
+      `tests/baseline_failures.txt` (`VERDICT=EQUALS_BASELINE`)
 - [ ] CHANGELOG.md entry for the next version
 - [ ] New knobs documented in `docs/operator-guide.md` + present in
       `core/schema.py` SCHEMA
+- [ ] Docs gates green: `python3 scripts/docs_drift_check.py`;
+      `pytest tests/test_architecture_doc_contract.py -q`;
+      `pytest tests/test_import_guard_liveness.py -q`
 - [ ] New lane outputs registered in the sentinel firewall
 - [ ] No new top-level imports of `hermes_router` inside gateway code paths
       (use relative imports)

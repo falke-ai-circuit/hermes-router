@@ -1,26 +1,35 @@
-# hermes-router — generic two-lane Hermes router plugin (manifest v2)
+# hermes-router — three-lane, no-swap Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.29.0
+version: 6.30.0
 manifest_version: 2
 api_version: 1
 license: MIT
 homepage: https://github.com/falke-ai-circuit/hermes-router
-tags: [middleware, llm, routing, any-agent, model-swap]
+tags: [middleware, llm, routing, any-agent, lanes, emit-contract]
 author: falke-ai-circuit
 description: >-
-  Generic two-lane Hermes router. LANE 1 (uncensored, v2 behavior preserved):
-  PRE llm_request middleware rewrites contested asks into substance-frame renders
-  and POST transform_llm_output replaces refusals with uncensored renders from a
-  configurable ordered model chain, in the loading profile's own DNA-derived
-  persona. LANE 2 (complexity/struggle): single-PRE dispatcher classifies complex
-  asks (2-stage: regex + aux on gray zone) and router-owned struggle signals,
-  then performs ONE per-call anchored call to a configured frontier anchor
-  (openrouter://<model> scheme or custom providers) — frontier output enters as
-  a provenance-stamped advisory envelope, never a user rewrite. Daily cap guard
-  (default $2/day, UP-only) + overflow pass-through. router_status (read-only)
-  and router_control (validated action enum, atomic config-writer, caps raise-only,
-  route logging and loop guard untouchable). Fail-open everywhere: every failure
-  mode degrades to normal agent pass-through, never crashes a turn.
+  Hermes router with three optional, fail-open lanes and a no-swap delivery
+  contract. LANE 1 (uncensored / shadow, contract kind gate): PRE llm_request
+  middleware claims a per-turn slot and renders contested asks through a
+  configurable ordered model chain (optionally a bounded tool loop), injecting
+  the render as a system frame; POST never swaps — the main body ships
+  byte-identical and POST emits an EMIT-FIELDS/2 assimilation block plus an
+  optional per-lane display (render_display: off|banner|render, default off).
+  LANE 2 (frontier, contract kinds consult + audit): PRE classifies complex
+  asks (2-stage: regex + aux judge on the gray zone) and stages ONE consult
+  record; MID (llm_execution) runs the anchored call to a configured frontier
+  anchor (openrouter://<model> or custom providers) and injects the answer as
+  a provenance-stamped rule; POST runs a completion audit (highest-post) with
+  an in-process pending verdict stash. LANE 3 (decision, contract kind
+  advisory, dark by default): precedent-qualified midturn advisories on
+  transform_terminal_output and post_tool_call. Display knobs
+  (render_display, decision_advisory_display, frontier_consult_display) take
+  off|banner|render, default off. Daily cap guard (default $2/day, UP-only) +
+  overflow pass-through. router_status (read-only) and router_control
+  (validated action enum, atomic config-writer, caps raise-only, route
+  logging and loop guard untouchable). No-swap: the delivery-decision table
+  has no replace arm. Fail-open everywhere: every failure mode degrades to
+  normal agent pass-through, never crashes a turn.
 requires_env:
   - name: VENICE_API_KEY
     description: "API key for an uncensored render endpoint (Venice or OpenAI-compatible)"

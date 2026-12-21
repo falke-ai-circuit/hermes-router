@@ -225,18 +225,23 @@ type = forbidden
 source_modules =
     hermes_router.features
     hermes_router.features.banners
+    hermes_router.features.banners.emit_fields
+    hermes_router.features.banners.frame
     hermes_router.features.banners.kinds
     hermes_router.features.banners.lifecycle
+    hermes_router.features.banners.render
     hermes_router.features.banners.turn_record
     hermes_router.features.detection
-    hermes_router.features.detection.compound_split
+    hermes_router.features.detection.attestation
     hermes_router.features.detection.declaration
+    hermes_router.features.detection.deferred_intent
     hermes_router.features.detection.denial_class
     hermes_router.features.detection.domain_gate
     hermes_router.features.detection.intent_judge
     hermes_router.features.detection.normalise
     hermes_router.features.detection.rule_table
     hermes_router.features.detection.semantic_judge
+    hermes_router.features.detection.softening
     hermes_router.features.detection.structural
     hermes_router.features.envelope
     hermes_router.features.envelope.registry

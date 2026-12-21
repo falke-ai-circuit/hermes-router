@@ -9,6 +9,12 @@ One vocabulary for every lane: **`off | banner | render`**.
 One frame: the Telegram blockquote bar is the **first byte of every line**.
 One emit: `features/banners/frame.py`.
 
+Vocabulary disambiguation (three different objects, three names — do not
+conflate): **RENDER/1** = the uncensored model's *input* prompt contract
+(`unc_template.py`); **EMIT-FIELDS/2** = the delivered *field schema*
+(`features/banners/emit_fields.py:27`); **BANNER/1** = the delivered banner
+line (`features/banners/turn_record.py::_render_cells`).
+
 ## 1. Levels (per lane, set in plugin.yaml)
 
 | lane | knob | values | default |
@@ -185,8 +191,10 @@ Invariants:
 
 - Never edits the body. Never truncates. Never raises (any failure → body unchanged).
 - One row per turn per lane: `_lane_display_row` with the lane's own event
-  (`render_display` / `decision_display` / `frontier_display`); a silent turn is
-  still countable (`render_display_skipped` + reason).
+  (`render_display` / `decision_display` / `frontier_display` — these are the
+  event names in `LANE_DISPLAY_SPECS`; the KNOB names are the §1 table:
+  `render_display` / `decision_advisory_display` / `frontier_consult_display`);
+  a silent turn is still countable (`render_display_skipped` + reason).
 - Delivery row: `delivered_source = main+render` when a block was appended,
   the underlying source otherwise; `render_shown` / `render_chars` / `render_sha`
   carried on the D6 truth row.
@@ -216,16 +224,35 @@ separate small commit with the suite green.
 
 | # | What | Why it is legacy | Action |
 |---|------|------------------|--------|
-| 1 | `pointer` / `parallel` in fleet `config.yaml` (all 11 profiles = `parallel`) | retire vocabulary; unknown → off, so leaving them silently turns every lane off | set each knob to an explicit `off \| banner \| render` as part of the rollout |
-| 2 | `_render_display_for` + `_render_display_row` (uncensored-only twins of `_lane_display_for` / `_lane_display_row`) | two emit paths for one contract | one loop over `LANE_DISPLAY_SPECS` (uncensored, decision, frontier), delete the twins + the `_render_extras` special-case block |
-| 3 | `RENDER_OPEN_BANNER` / `RENDER_CLOSE_BANNER` / `_render_section_text` | replaced by the framed block | already deleted from code; drop the docstring mention in `_lane_display_pick` and any test residue |
-| 4 | `debug_banner.debug_banner_level()` 0..3 ladder + `record_turn(knob_level=…)` | second, older "levels" axis that the per-lane `off\|banner\|render` replaces; BANNER-SPEC §4 describes it | collapse to a boolean (`debug_banner_enabled`) or delete; rewrite BANNER-SPEC §4 to point here |
-| 5 | `pre_render._ENV` / `note_envelope` / `read_envelope` | old single-slot envelope store, superseded by the unified lane-material store `_LANE_MATERIAL` (`note_lane_material` / `read_lane_material`) | move remaining readers (chain state, prev-render) onto the unified store, then delete `_ENV` |
-| 6 | plugin.yaml knobs `assimilation_placement`, `assimilation_frame_wording` | description says "not read by current code" | delete both keys |
-| 7 | `reask.py` + `reask_main` knob | re-ask retired by owner ruling | delete module + knob + call sites |
-| 8 | `echo_guard.strip_advisory_echo` advisory-tail cut (`_JSON_TAIL_RE`, `_POV_SECTION_RE`, `_ADVISORY_JSON_KEYS`, `_SCRUB_TOKENS`) inside a render block | it cuts from the first `povs`/`synthesis`/`adversarial` key to EOF — a frontier material legitimately contains those words | skip lines inside a framed block (line starts with the bar / after `> **RENDER/1`), then delete the U+200B example padding |
-| 9 | `core/delivery_decision.py::strip_marker_lines` moving own banner lines to the tail | the tail is now the render block; a reorder there breaks the frame | confirm it leaves framed lines where they are (the `_is_own_banner_line` quote-strip already exists) and drop the move |
+| 1 | `pointer` / `parallel` in fleet `config.yaml` | retire vocabulary; unknown → off, so leaving them silently turns every lane off | **OPEN (unverified in repo)** — fleet config is outside this repo; verify before relying on it. Set each knob to an explicit `off \| banner \| render` as part of the rollout |
+| 2 | `_render_display_for` + `_render_display_row` (uncensored-only twins of `_lane_display_for` / `_lane_display_row`) | two emit paths for one contract | **OPEN** — measured at 80c580f: both live at `gate/registration.py:1690` and `:1511` (called at `:628`); one loop over `LANE_DISPLAY_SPECS` still to do |
+| 3 | `RENDER_OPEN_BANNER` / `RENDER_CLOSE_BANNER` / `_render_section_text` | replaced by the framed block | **DONE** — measured: no definitions remain in code (`tests/delivery/test_m70_render_display.py:562` pins `_render_section_text` absent) |
+| 4 | `debug_banner.debug_banner_level()` 0..3 ladder + `record_turn(knob_level=…)` | second, older "levels" axis that the per-lane `off\|banner\|render` replaces; BANNER-SPEC §4 describes it | **OPEN** — measured: `debug_banner.py:91` still returns 0..3 (bool true→1/false→0); BANNER-SPEC §4 now points here |
+| 5 | `pre_render._ENV` / `note_envelope` / `read_envelope` | old single-slot envelope store, superseded by the unified lane-material store `_LANE_MATERIAL` (`note_lane_material` / `read_lane_material`) | **OPEN** — measured: `_ENV`, `note_envelope:816`, `read_envelope:858` still live in `pre_render.py` |
+| 6 | plugin.yaml knobs `assimilation_placement`, `assimilation_frame_wording` | description says "not read by current code" | **DONE** — measured: neither key appears in `plugin.yaml` or `core/schema.py` |
+| 7 | `reask.py` + `reask_main` knob | re-ask retired by owner ruling | **OPEN** — measured: `reask.py` exists and `reask_main` is in `plugin.yaml:98` |
+| 8 | `echo_guard.strip_advisory_echo` advisory-tail cut (`_JSON_TAIL_RE`, `_POV_SECTION_RE`, `_ADVISORY_JSON_KEYS`, `_SCRUB_TOKENS`) inside a render block | it cuts from the first `povs`/`synthesis`/`adversarial` key to EOF — a frontier material legitimately contains those words | **OPEN** — measured: all four symbols and `strip_advisory_echo:428` still live in `echo_guard.py` |
+| 9 | `core/delivery_decision.py::strip_marker_lines` moving own banner lines to the tail | the tail is now the render block; a reorder there breaks the frame | **OPEN** — measured: `strip_marker_lines:848` and `_is_own_banner_line:825` (quote-strip) both still live |
 
 Verification after each removal: `pytest tests/delivery tests/banners
 tests/higher_self -q -m "not live"` at the known baseline, plus one shadow
 canary on all three lanes (banner + render) confirming the frame is intact.
+
+## 9. Verification probe (copy-pasteable)
+
+Hermetic pins for the frame, banner cells, and field schema:
+
+```bash
+python3 -m pytest \
+  tests/higher_self/test_banner_template_compliance.py \
+  tests/delivery/test_m104_emit_schema_audit.py \
+  tests/delivery/test_m70_render_display.py -q -m "not live"
+```
+
+For a live delivered body: fire one declared on-demand consult, read the
+DELIVERED body, and unescape `\u00b7` before searching for the `·` separator
+(the API body carries the escape, so a literal search reports zero heads on a
+body that has one). Pass = one `**HERMES-ROUTER BANNER/1**` head, canonical
+`tok N/M` and `$<d>` cells, and — with the lane knob set to `render` — a framed
+block whose last line is the banner line and whose material equals the injected
+lane material (`pre_render.read_lane_material`).

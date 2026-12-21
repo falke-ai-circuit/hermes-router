@@ -1,3 +1,27 @@
+# Changelog
+
+## 6.30.0 — 2026-12-21 (M109 docs truth pass; logs M106–M108)
+
+- **M106 (`222332b`):** inline named-ordinal option markers are split into
+  per-marker labels, so each option keeps its own label instead of sharing one
+  inline blob.
+- **M106 addendum (`8e9d267`):** envelope-context option extraction falls back
+  to ask / session context / history when the inline option marker is absent.
+- **M107 (`9803f46`, `cae59e9`):** the compact RENDER/1 emit contract replaces
+  the old RENDER/1 contract on all lanes; `unc_template_compact` was dropped;
+  the frontier frame is telegraphic.
+- **M108 (`80c580f`):** the unc tool loop's closing call keeps the RENDER/1
+  contract, so the loop's final answer still satisfies the same contract as
+  the single-pass render.
+- **Docs truth pass (metadata only, no behaviour change):** `docs/architecture.md`
+  rewritten (six-tier + root tier, enforced contracts, seams, per-turn flow,
+  no-swap invariants, state/log table), new `docs/module-map.md` (measured at
+  80c580f) and `docs/mechanisms.md`, `docs/lanes.md`, `docs/EMIT-SPEC.md`,
+  `docs/BANNER-SPEC.md`, `docs/operator-guide.md`, `README.md`,
+  `CONTRIBUTING.md`, `plugin.yaml` (description/version/tags) updated;
+  `.importlinter` enumeration fixed (dead `compound_split` dropped, six live
+  feature modules added).
+
 ## 6.29.0 — 2026-12-20 (M105: audit defect fixes A2/A3 + dead-code cleanup S1–S3)
 
 - **A2 banner line always present + truthful flags.** `turn_record.lane_banner_line`

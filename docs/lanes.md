@@ -1,70 +1,101 @@
 # Lane reference
 
-Per-lane reference for the lanes registered in `lanes/builtins.py`
-(rendered from the data rows + `lanes/registry.py` LaneSpec fields;
-phrase tables live in `features/patterns/packs/lane-phrases.json`).
+Per-lane reference for the four lanes registered in `lanes/builtins.py`
+(rendered from the data rows + `lanes/registry.py` `LaneSpec` fields;
+phrase tables live in `features/patterns/packs/lane-phrases.json`, verified
+present at `80c580f`). What each lane emits is specified in
+`docs/EMIT-SPEC.md` (BANNER/1 and EMIT-FIELDS/2); mechanisms are explained in
+`docs/mechanisms.md`.
 
-## LaneSpec fields (lanes/registry.py)
+## LaneSpec fields (`lanes/registry.py`)
 
-Each field maps 1:1 to the pre-restructure touch list:
+The dataclass now carries eight fields (`lanes/registry.py:87-107`):
 
-| Field | Source (pre-restructure) | Type |
+| Field | Meaning | Type |
 |---|---|---|
-| `id` | LANE_* constants | str |
-| `phrases` | route_gate phrase dicts | Mapping[str, str] |
-| `pre_patterns` | dispatcher_knobs._pre_patterns default | Sequence[str] |
-| `marker_strings` | dispatcher_pre sentinel markers | Sequence[str] |
-| `commands_switch` | commands.py _LANE_MAP | Optional[Dict[str, str]] |
-| `valid` | VALID_ROUTE_LANES membership | flag |
+| `id` | lane id (`LANE_*`) | str |
+| `phrases` | declared phrase dicts (route_gate) | Mapping[str, str] |
+| `pre_patterns` | default pre-patterns | Sequence[str] |
+| `marker_strings` | sentinel markers | Sequence[str] |
+| `commands_switch` | `/router` switch mapping | Optional[Dict[str, str]] |
+| `valid` | route-lane validity flag | bool |
+| `contract` | `LaneContract`: closed `kind` in `gate|consult|audit|advisory` + `pre_question`/`post_question` (required for `gate`) | Optional[LaneContract] |
+| `seams` | ordered seam ids the lane participates in; closed vocabulary `SEAM_IDS = ("PRE","MID","POST")` (`lanes/registry.py:114`) | tuple |
 
-Registration is import-time fail-loud (duplicate id = ValueError); builtins
-registration order = the original VALID_ROUTE_LANES order.
+`CONTRACT_KINDS = ("gate", "consult", "audit", "advisory")` is a closed
+vocabulary (`lanes/registry.py:120`); `_GATE_FIELDS = ("pre_question",
+"post_question")` (`:124`). Registration is import-time fail-loud (duplicate
+id = ValueError); builtins registration order = the original
+VALID_ROUTE_LANES order.
 
 ## shadow — uncensored render lane
 
-- id: `shadow` · /router switch: `uncensored` → `enabled`
+- id: `shadow` · contract: `gate` (`pre_question="uncensored_domain"`,
+  `post_question="uncensored_intent"`, ordered `gate_semantics` table;
+  `lanes/builtins.py:90-107`) · seams: `PRE`, `POST` · `/router` switch:
+  `uncensored` -> `enabled`
 - phrases: DECLARED_USER_VARIANTS (canonical directive forms per family,
-  normalized hyphens→spaces, politeness prefixes stripped; strict
+  normalized hyphens->spaces, politeness prefixes stripped; strict
   prefix/standalone matching only — no fuzzy/semantic matching)
 - pre_patterns: default is `refusal_phrases` only (refusal-framing detection;
   content-class groups remain inert legacy, selectable by config, never
   defaults)
 - markers: "Your uncensored response", "UNCENSORED-ROUTER INJECTION",
   "recorded turn"
-- Behavior: PRE stages a substance-frame render via the ordered `chain:`
-  (primary→fallback, first success wins); POST swaps refusal-shaped output
-  (flinch verdict = censorship only); persona from profile DNA; protected
-  two-vote groups require aux semantic confirm (fail-closed); spend banner
-  parked at the delivery edge.
+- Behavior: PRE claims the turn-keyed render slot via
+  `pre_render.run_pre_render:1400` and stages a substance-frame render through
+  the ordered `chain:` (primary -> fallback, first success wins; bounded tool
+  loop `unc_tools.run_loop:406` when `unc_lane_tools > 0`), injects it as a
+  system frame (`pre_render.inject_render:1614`), records lane material
+  (`note_lane_material:607`) and the render (`render_inbox.record_render`).
+  POST **never swaps**: the delivery decision has no replace arm
+  (`core/delivery_decision.py:31`). The render is injected at PRE only; POST
+  emits the assimilation block + optional lane display per
+  `render_display: off|banner|render` (EMIT-SPEC). Chain failure -> the
+  unaudited response delivers as-is.
+- Knobs: `render_display`, `unc_template`, `unc_lane_tools`,
+  `unc_lane_tools_workdir`, `unc_lane_tools_output_chars`,
+  `pre_render_enabled`, `pre_render_ceiling_s`, `pre_render_prompt_chars`,
+  `render_history_chars`, `render_prev_chars`.
 
 ## higher-pre — frontier orientation lane
 
-- id: `higher-pre` · /router switch: `frontier` → `complexity.enabled`
+- id: `higher-pre` · contract: `consult` (`lanes/builtins.py:131`) · seams:
+  `PRE`, `MID` · `/router` switch: `frontier` -> `complexity.enabled`
 - phrases: DECLARED_USER_PHRASES (explicit intent only — no prose
-  mind-reading); execution rides the staged-swap machinery (request_routing
-  action stages the claim; on_llm_execution consumes it)
+  mind-reading); execution rides the staged consult record
+  (`router_core.pending_model_swap:2100` -> consumed at
+  `on_llm_execution:4789`)
 - markers: "HIGHER-SELF ORIENTATION TURN"
 - Behavior: ONE per-call anchored consult to the frontier anchor on complex
-  asks (2-stage classification, L0-L3, plus router-owned struggle signals);
-  answer enters as a provenance-stamped advisory envelope. Advisory only.
+  asks (2-stage classification, plus router-owned struggle signals); the
+  answer enters at MID as a provenance-stamped advisory rule / tool result.
+  Advisory only, never a user rewrite. Display per
+  `frontier_consult_display`.
 
 ## higher-post — completion-audit lane
 
-- id: `higher-post` · /router switch: `frontier` → `complexity.enabled`
+- id: `higher-post` · contract: `audit` (`lanes/builtins.py:145`) · seams:
+  `POST`, `PRE` · `/router` switch: `frontier` -> `complexity.enabled`
 - markers: "HIGHER-SELF COMPLETION-AUDIT TURN"
-- Behavior: POST audit gate (closure / every-N substantive turns / ≥3 tool
-  calls) → sync frontier consult (45s budget, fail-open, async downgrade on
-  timeout) → optional full-frontier revision pass (60s budget) → deliver.
-  One consult per turn (PRE and POST mutually exclusive).
+- Behavior: POST audit gate (closure / every-N substantive turns / >=3 tool
+  calls) -> sync frontier consult (45s budget, fail-open) -> optional
+  full-frontier revision pass -> deliver. The verdict is stashed in-process
+  for next-turn injection (`completion_audit.stash_verdict:1140` /
+  `consume_verdict:1157`; `_PENDING`, TTL-bounded, lost on gateway bounce).
+  Display per `frontier_consult_display`.
 
-## decision — precedent-qualified advisory (R19, dark by default)
+## decision — precedent-qualified advisory (dark by default)
 
-- id: `decision` (declared midturn target) · no sentinel markers
-- Behavior: precedent mining (decision_miner) + confidence ladder
-  (`confidence_threshold` 0.5 default; ≥ → advisory, below → frontier
-  consult, no dead zone); advisories are non-binding envelopes delivered via
-  the parked-banner path (`lane="decision"`), tagged `[decision-lane
-  advisory]`, excluded from future retrieval (self-citation guard).
-  `decision.enabled` defaults false — never routes unless explicitly enabled.
-  Impulse register: weights per option + mechanical band + ≤3 signal-shape
-  evidence citations; suppression is reason-coded and ledger-visible.
+- id: `decision` · contract: `advisory` (`lanes/builtins.py:157`) · seams:
+  `PRE`, `MID` · no sentinel markers
+- MID seams: `transform_terminal_output` ->
+  `decision_midturn.on_terminal_output:671` (fork detection); `post_tool_call`
+  -> `decision_midturn.on_post_tool_call:2378` (reflex, every tool).
+- Behavior: precedent mining (`decision_miner`) + confidence ladder
+  (`confidence_threshold` 0.5 default); advisories are non-binding envelopes
+  delivered via the parked-banner path (`lane="decision"`), tagged
+  `[decision-lane advisory]`, excluded from future retrieval (self-citation
+  guard). `decision.enabled` defaults **false**; `decision.midturn` takes
+  `off|shadow|on` (default `off`). Display per `decision_advisory_display`.
+  Ledger: `hermes-router-decisions.jsonl`.

@@ -8,18 +8,23 @@ It never rewrites the user's message; it envelopes, substitutes renders, or
 consults — and **always fails open**: every failure degrades to normal agent
 pass-through. The plugin never crashes a turn.
 
-Reference docs: `docs/architecture.md` (layers, seams, LaneSpec/BannerKind)
-· `docs/lanes.md` (per-lane reference) · `docs/operator-guide.md` ·
-`docs/known-gaps-2026-09-06.md` · `docs/testing-history.md` ·
-config keys: `core/schema.py` (single source of truth).
+Reference docs: `docs/architecture.md` (layers, seams, contracts) ·
+`docs/module-map.md` (measured per-module map) · `docs/mechanisms.md`
+(what each mechanism is for) · `docs/lanes.md` (per-lane reference) ·
+`docs/EMIT-SPEC.md` (emit contract; EMIT-FIELDS/2, BANNER/1, RENDER/1) ·
+`docs/operator-guide.md` · `docs/known-gaps-2026-09-06.md` ·
+`docs/testing-history.md` · config keys: `core/schema.py` (single source of
+truth).
 
 ## Quickstart
 
 1. Install the plugin: `bash scripts/install.sh` from a clone — one route,
    dry-run first. See INSTALL.md. Zero config required to install.
-2. Restart that profile's gateway; the plugin registers three seams
-   (`on_llm_request`, `on_transform_llm_output`, `on_transform_terminal_output`)
-   and starts routing with built-in defaults.
+2. Restart that profile's gateway; the plugin registers six host surfaces —
+   middleware `llm_request`, `llm_execution`; hooks `transform_llm_output`,
+   `post_llm_call`, `transform_terminal_output`, `post_tool_call`
+   (`gate/registration.py:2062`) — plus the `router_status` /
+   `router_control` tools, and starts routing with built-in defaults.
 3. First route in 60 seconds — send a standalone directive line in a session:
 
    ```
@@ -43,9 +48,10 @@ you want non-defaults.
 `ask shadow self to render: <contested ask>` — PRE matches the declared
 phrase variant (strict prefix/standalone matching, no prose mind-reading),
 stages a render through the ordered `chain:` (primary → fallback, first
-success wins), swaps refusal-shaped POST output in the agent's own
-persona-derived voice, and parks a spend banner consumed at the delivery
-edge. Chain failure → the unaudited response delivers as-is. Content
+success wins) and injects it into the turn as a system frame. There is no
+POST swap: the main body ships byte-identical; POST emits assimilation +
+optional lane display per `render_display: off | banner | render` (default
+`off`). Chain failure → the unaudited response delivers as-is. Content
 boundaries live in the render substrate, not routing code.
 
 ### 2. Frontier consult (higher-self lane)
@@ -79,7 +85,7 @@ All keys are typed, defaulted, and validated in `core/schema.py` (`SCHEMA`);
 | `refusal_doctrine` | str / always_route | verdict policy (always_route / doctrine / off) |
 | `dry_run` | bool / false | classify + log, never act |
 | `log_path` / `log_routes` / `log_max_bytes` | str, bool, int | route-event log (0600, content-free) |
-| `debug_banner` | bool / false | spend/decision banners on delivered output |
+| `debug_banner` | bool or int 0..3 / false | developer verbosity switch (see operator-guide; distinct from per-lane display knobs) |
 | `chain` | list / [] | uncensored render chain (primary → fallback endpoint dicts) |
 | `routing_daily_cap_usd` | float / 0.0 | daily routing spend cap |
 | `render_max_chars` | int / 0 (off) | render body clamp |
@@ -106,26 +112,29 @@ Registered lane data lives in `lanes/builtins.py` (phrase tables from
 `features/patterns/packs/lane-phrases.json`); full per-lane reference:
 `docs/lanes.md`.
 
-| Lane id | Fires on | Sentinel markers | /router switch |
-|---|---|---|---|
-| `shadow` | declared uncensored-render variants | "Your uncensored response", "UNCENSORED-ROUTER INJECTION", "recorded turn" | `uncensored` → enabled |
-| `higher-pre` | declared higher-self phrases | "HIGHER-SELF ORIENTATION TURN" | `frontier` → complexity.enabled |
-| `higher-post` | (POST audit hook) | "HIGHER-SELF COMPLETION-AUDIT TURN" | `frontier` → complexity.enabled |
-| `decision` | declared midturn decision target | — | — |
+| Lane id | Contract | Fires on | Sentinel markers | /router switch | Display knob |
+|---|---|---|---|---|---|
+| `shadow` | gate | declared uncensored-render variants | "Your uncensored response", "UNCENSORED-ROUTER INJECTION", "recorded turn" | `uncensored` → enabled | `render_display` |
+| `higher-pre` | consult | declared higher-self phrases / complexity | "HIGHER-SELF ORIENTATION TURN" | `frontier` → complexity.enabled | `frontier_consult_display` |
+| `higher-post` | audit | POST audit gate | "HIGHER-SELF COMPLETION-AUDIT TURN" | `frontier` → complexity.enabled | `frontier_consult_display` |
+| `decision` | advisory | declared midturn decision target | — | — | `decision_advisory_display` |
 
 ## Seams and delivery
 
-Three seams: **PRE** (`on_llm_request`) injects advisories/renders; **MID**
-(`on_llm_execution`) executes a staged request; **POST**
-(`on_transform_llm_output`) swaps refusal-shaped output and appends the
-delivery display. Seam envelopes follow `docs/EMIT-SPEC.md` (EMIT-FIELDS/2):
+Six registered host surfaces: **PRE** (`on_llm_request` middleware) injects
+advisories/renders; **MID** (`on_llm_execution` middleware) executes a staged
+consult exactly once; **POST** (`on_transform_llm_output` hook)
+observes/records, emits assimilation + optional lane display — **never
+swaps**. The remaining hooks are `post_llm_call` (`gate/turn_close.py`, turn
+close), `transform_terminal_output` (decision MID seam 1) and `post_tool_call`
+(reflex MID seam). Seam envelopes follow `docs/EMIT-SPEC.md` (EMIT-FIELDS/2):
 declared fields, validated, never rewritten. **No-swap contract**: the main
 body ships byte-identical; any lane display (render/frontier/decision) is
 appended after it, and a lane section always closes with the banner line
 (`HERMES-ROUTER BANNER/1`). Marker tags never reach the delivered body.
 Lanes: uncensored (`shadow`), frontier (`higher-pre`/`higher-post`), decision
 (`decision`). Display knobs (`render_display`, `decision_advisory_display`,
-`frontier_consult_display`) take `off | banner | render`.
+`frontier_consult_display`) take `off | banner | render` (default `off`).
 
 ## Troubleshooting
 
@@ -143,8 +152,9 @@ Lanes: uncensored (`shadow`), frontier (`higher-pre`/`higher-post`), decision
 
 ## Testing
 
-Mock suite: 1500+ hermetic tests (`pytest tests -q`; the live marker is
-deselected). Live smoke: exactly ONE cheap call
+Mock suite: run `python3 -m pytest tests -q -m "not live"` (the live marker is
+deselected; a stale test count is deliberately not published here — run the
+command for the current number). Live smoke: exactly ONE cheap call
 (`pytest tests/routing/test_router_live.py -m live`, skipped when
 `OPENROUTER_API_KEY` is absent). Development: `CONTRIBUTING.md`; CI gates:
 `scripts/ci.sh` (the behavioral battery runs orchestrator-side).

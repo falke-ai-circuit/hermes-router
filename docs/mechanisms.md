@@ -1,0 +1,166 @@
+# Mechanisms
+
+One short section per named mechanism, measured at `80c580f` (M108). Read this
+first when maintaining the router. Architecture map: `docs/architecture.md`.
+Lane reference: `docs/lanes.md`.
+
+## 1. Render ceiling + slot
+
+- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:402`,
+  `pre_render_ceiling_s`, default 45.0s, clamped to 120s at
+  `MAX_CEILING_S = 120.0`) and a per-turn shared slot. `run_pre_render:1400`
+  runs order: knob -> gate -> shared slot -> render -> record. The slot is
+  claimed BEFORE the call and spent even if the render is abandoned, so a
+  ceiling-abandoned render cannot let POST buy a second one.
+- **Where:** `pre_render.py`. `UNC_TOOLS_MARGIN_S = 1.0` keeps the tool loop
+  inside the ceiling.
+- **Invariant:** one render attempt per turn; no second purchase after an
+  abandoned render.
+- **Failure mode:** ceiling elapsed -> no render injected, fail-open delivery.
+
+## 2. Render store
+
+- **What:** append-only JSONL inbox at
+  `<profile>/uncensored-router-renders.jsonl`
+  (`render_inbox.INBOX_FILENAME:31`), `MAX_RENDER_CHARS 40000`,
+  `MAX_FILE_BYTES 8M`, rotation keeping 200 lines. Entry points:
+  `record_render`, `update_last_post_render`, `read_renders_for_session`,
+  `peek_unconsumed_post`, `mark_consumed`.
+- **Where:** `render_inbox.py`.
+- **Invariant:** exists because the POST transform fires after the transcript
+  persists — the agent's own state and the delivered message would diverge
+  without it.
+- **Failure mode:** unreadable/corrupt file -> empty reads, never raises.
+
+## 3. Staged swap / consult record
+
+- **What:** PRE stages a pending record; MID consumes it and runs the anchored
+  call. Entries: `router_core.pending_model_swap:2100`,
+  `peek_pending_swap:2115`, `consume_pending_swap:2130`. Orphan recovery:
+  `_recover_orphan_anchor_swap` (`gate/orchestration.py:1304`).
+- **Where:** `router_core.py`, `gate/orchestration.py`, `anchor_exec.py`.
+- **Invariant:** the word "swap" is the historical seam name; **no lane body is
+  swapped** (no-swap contract, `core/delivery_decision.py:31`).
+- **Failure mode:** record lost on gateway bounce (in-process only); next turn
+  simply has no consult.
+
+## 4. Unified envelope
+
+- **What:** `lane-request/1` and `lane-assimilation/1` envelopes with a closed
+  `extras` vocabulary, deterministic truncation carrying a `trimmed` record;
+  never raises (`features/envelope/unified.py`). Kind/extra vocabulary lives
+  in `features/envelope/registry.py`.
+- **Where:** `features/envelope/`.
+- **Invariant:** malformed input degrades to an empty/trimmed envelope, never
+  an exception into the turn.
+- **Failure mode:** all exceptions swallowed -> empty envelope.
+
+## 5. Assimilation + stash
+
+- **What:** `assimilation.py` emits the session's `acceptance` token; the
+  delivery decision READS that token — never recomputes it
+  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1140` /
+  `consume_verdict:1157` hold a verdict for next-turn injection in `_PENDING`
+  (TTL-bounded).
+- **Where:** `assimilation.py`, `completion_audit.py`.
+- **Invariant:** single source for the acceptance token; stash is in-process
+  and TTL-bounded.
+- **Failure mode:** gateway bounce drops `_PENDING` and `_LAST_ACCEPTANCE`
+  (named limitation, fail-open).
+
+## 6. Delivery decision table
+
+- **What:** closed decision table (`core/delivery_decision.py`,
+  `decide():896`): D2 MARKER_VOID, D3 GATE_UNCONSULTED, D4 COMPLIANT_DELIVER,
+  D6 NONCOMPLIANT_NO_LANE. **D5 NONCOMPLIANT_REPLACE is deleted** (`:31`).
+  Order is priority: D2 before D3 before D4 before D6.
+- **Where:** `core/delivery_decision.py`.
+- **Invariant:** total, ordered, and no arm edits or replaces the body.
+- **Failure mode:** unknown facts -> passthrough delivery (D4/D6 semantics).
+
+## 7. Work override
+
+- **What:** `_work_override = render_present and entered_ok and
+  turn_write_evidence and not _att_refused` (`core/delivery_decision.py:1083`
+  region). A declared `<turn declined>` still wins; a judged/lexical refusal
+  no longer suppresses observed write evidence.
+- **Where:** `core/delivery_decision.py`.
+- **Invariant:** observed write evidence overrides a soft refusal classification
+  but never an explicit user-visible decline.
+- **Failure mode:** missing attestation -> override false -> normal decision.
+
+## 8. Lane material + display picker
+
+- **What:** the exact material a lane injected is stored turn-bound at the
+  inject point (`pre_render.note_lane_material:607`,
+  `read_lane_material:634`: the stored turn must equal the current turn).
+  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1546`,
+  `_lane_display_pick:1574`, `_lane_display_row:1654`,
+  `_lane_section_text:1461`.
+- **Where:** `pre_render.py`, `gate/registration.py`.
+- **Invariant:** the render value is what was actually injected this turn —
+  never a re-ask or log read.
+- **Failure mode:** no turn-matched material -> `no_material` skip.
+
+## 9. Emit schemas
+
+- **What:** three distinct objects with three names (do not conflate):
+  - **RENDER/1** — the uncensored model's *input* prompt contract
+    (`unc_template.py`).
+  - **EMIT-FIELDS/2** — the delivered *field schema*
+    (`features/banners/emit_fields.py:27`, validator `validate:141`).
+  - **BANNER/1** — the delivered banner line, produced only by
+    `features/banners/turn_record.py::_render_cells:760`.
+  Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every
+  line). Specs: `docs/EMIT-SPEC.md`, `docs/BANNER-SPEC.md`.
+- **Where:** `unc_template.py`, `features/banners/`.
+- **Invariant:** one frame, one banner producer, one field grammar.
+- **Failure mode:** an undeclared label is logged (`emit_schema_error`) but
+  bytes are never rewritten (`gate/registration._lane_section_text`).
+
+## 10. Config access / schema
+
+- **What:** `core/schema.py` holds the typed `Key` inventory (`SCHEMA`);
+  `core/config_access.get(config, key_path)` validates the path, returns the
+  typed default on miss and emits a telemetry row (`config_key_unknown` /
+  `config_key_missing` / `config_key_type_mismatch`). `router_section()` is
+  read live per dispatch, so knob changes need no gateway restart.
+  `strict_config`, `required`, `legacy` aliases are all declared in schema.
+  `render_display` and `unc_template` are read directly from the section by
+  `pre_render.py`, not through `SCHEMA` (verified at `80c580f`).
+- **Where:** `core/schema.py`, `core/config_access.py`.
+- **Invariant:** unknown/missing knob is never a silent `None`; the typed
+  default is returned.
+- **Failure mode:** unreadable config -> beacon defaults (e.g. display knobs
+  resolve to `off`).
+
+## 11. Telemetry
+
+- **What:** `core/telemetry.py:192 log_route` writes to the route log
+  (`/tmp/uncensored-router-<profile>.log` legacy fleet convention; resolved
+  via `config_access.route_log_path`); `isolate()` wraps gates and records
+  `router.swallow` rows; `seam_probe_register/fire/maybe_advance` judge dead
+  seams once per process.
+- **Where:** `core/telemetry.py`.
+- **Invariant:** logging never raises into a turn.
+- **Failure mode:** unwritable log -> write swallowed.
+
+## 12. Usage ledger / pricing
+
+- **What:** `core/usage_ledger.py:74 record_tokens` appends to
+  `hermes-router-tokens.jsonl`; `estimate_cost:262`, `aggregate:307`,
+  `tag_last_render_initiator:340`. Pricing lives in `provider_prices.py` and
+  the `pricing` config block.
+- **Where:** `core/usage_ledger.py`.
+- **Invariant:** every billed call has a spend row; estimated costs carry `*`.
+- **Failure mode:** no token counts -> no spend cell (never `tok 0/0`).
+
+## 13. Caps
+
+- **What:** `core/routing_caps.py:47 STATE_FILENAME =
+  hermes-router-routing-state.json`; `routing_cap_usd:199`, `gate_cap_check:296`,
+  `agent_spend:305`, `record_cooldown:317` (restart-durable), `deny_routing:409`.
+- **Where:** `core/routing_caps.py`.
+- **Invariant:** caps raise-only via `router_control`; logging and loop guard
+  are untouchable.
+- **Failure mode:** cap reached -> overflow pass-through / deny_routing.
