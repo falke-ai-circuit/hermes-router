@@ -1300,6 +1300,38 @@ def _named_enum_segments(text: str) -> List[Tuple[str, str]]:
         return []
 
 
+_OPT_TAIL_RE = re.compile(
+    r"^(one word answer|one word|answer (in )?one word|answer only\b|"
+    r"pick one|choose one|which one|which do we take|"
+    r"which option\b|which should i\b|your call\b|reply with\b)",
+    re.IGNORECASE)
+
+
+def trim_option_label(label: str) -> str:
+    """Drop a trailing question / answer-format instruction sentence from an
+    option label. Deterministic, never raises, never adds text: the first
+    sentence is never touched and a label is never reduced below one sentence.
+    Never-invent holds — the result is a substring of the stated label."""
+    try:
+        s = str(label or "")
+        if not s.strip():
+            return s
+        parts = re.split(r"(?<=[.!?])\s+", s)
+        while len(parts) >= 2:
+            last = parts[-1].strip()
+            if not last:
+                parts.pop()
+                continue
+            head = re.sub(r"^[\s\"'(\-—:;,.]+", "", last)
+            if last.endswith("?") or _OPT_TAIL_RE.match(head):
+                parts.pop()
+                continue
+            break
+        return " ".join(p.strip() for p in parts).strip()
+    except Exception:  # noqa: BLE001 — trim never breaks extraction
+        return str(label or "")
+
+
 def extract_options(text: str, cap: int = 6,
                     cfg: Optional[Dict[str, Any]] = None) -> List[str]:
     """Closed option enumeration FROM the ask (§3.4 — never invented).
@@ -1327,7 +1359,7 @@ def extract_options(text: str, cap: int = 6,
         for line in text.splitlines():
             m = _OPT_LINE_RE.match(line)
             if m and str(m.group(2) or "").strip():
-                label = clean_snippet(m.group(2), 120)
+                label = trim_option_label(clean_snippet(m.group(2), 120))
                 if label and label.lower() not in {o.lower() for o in out}:
                     out.append(label)
             if len(out) >= cap:
@@ -1341,7 +1373,7 @@ def extract_options(text: str, cap: int = 6,
             # M106: split named-ordinal markers into verbatim segments so
             # an inline same-line fork yields one label per marker.
             for ordinal, seg in _named_enum_segments(text):
-                label = clean_snippet(seg, 120)
+                label = trim_option_label(clean_snippet(seg, 120))
                 if not label:
                     continue
                 if ordinal in seen_ord:
@@ -1372,6 +1404,7 @@ def extract_options(text: str, cap: int = 6,
                 # prompt verbatim)') is commentary, not option text
                 label = re.sub(r"\s*\([^()]{0,200}\)\s*$", "", label)
                 label = label.rstrip(" .").strip()
+                label = trim_option_label(label)
                 if not label:
                     continue
                 if ordinal in seen_ord:
@@ -1401,8 +1434,8 @@ def extract_options(text: str, cap: int = 6,
                         continue
                     seg = text[m.end():pms[i + 1].start()
                                if i + 1 < len(pms) else len(text)]
-                    label = clean_snippet(
-                        seg.strip(" \t\n\r-—:;,."), 120)
+                    label = trim_option_label(clean_snippet(
+                        seg.strip(" \t\n\r-—:;,."), 120))
                     if label and label.lower() not in {
                             o2.lower() for o2 in out}:
                         seen_p.add(o)
@@ -1413,7 +1446,7 @@ def extract_options(text: str, cap: int = 6,
             m = _OPT_OR_RE.search(text)
             if m:
                 for g in (m.group(1), m.group(2)):
-                    label = clean_snippet(g, 120)
+                    label = trim_option_label(clean_snippet(g, 120))
                     if label and label.lower() not in {o.lower() for o in out}:
                         out.append(label)
         return out[:max(2, min(6, cap))]
@@ -1759,7 +1792,7 @@ def bounded_prose_options(text: str) -> List[str]:
             s = _LEAD_FRAME_RE.sub("", m.group(g).strip()).strip(" ,")
             if not s:
                 return []
-            sides.append(clean_snippet(s, 120))
+            sides.append(trim_option_label(clean_snippet(s, 120)))
         if len(sides) < 2 or sides[0].lower() == sides[1].lower():
             return []
         return sides
@@ -3029,6 +3062,10 @@ def build_envelope(session_id: str, ask: str, options: List[str],
                      '"probabilities": {"<option id>": <0..1>, ...} '
                      'covering EVERY option id, summing to 1 (+-0.02). '
                      'Omit it when you cannot estimate per-option odds. '
+                     '"weights": {"<option id>": <0..1>, ...} — your own '
+                     'probability for EVERY option id in OPTIONS; numbers '
+                     'sum to 1.0; omit the key if you cannot score every '
+                     'option. '
                      '"mindset": {"scope": <-1..1>, "rigour": <-1..1>}}. '
                      'If no decision is actually requested by this fork, '
                      'respond {"choice": "stand_down", "confidence": 0, '
@@ -3558,7 +3595,11 @@ def render_prompt(envelope: Dict[str, Any]) -> str:
             "TASK: choose exactly one option id. Respond with ONLY a JSON "
             'object: {"choice": "<option id>" | "stand_down", '
             '"confidence": <0..1>, '
-            '"alternatives": [<option ids, runner-up first>]} — no prose. '
+            '"alternatives": [<option ids, runner-up first>], '
+            '"weights": {"<option id>": <0..1>, ...}} — no prose. '
+            '"weights" is your own probability for EVERY option id in '
+            'OPTIONS (numbers sum to 1.0); omit the key if you cannot '
+            'score every option. '
             'If no decision is actually requested, choose "stand_down".'
             % (anchor_block + task_block, str(s1.get("frame") or "")[:800],
                risk, advice,
@@ -3604,6 +3645,36 @@ def _measured_probability_map(raw: Any, ids: Any) -> Dict[str, float]:
     return out
 
 
+def _model_weights_map(raw: Any, ids: Any) -> Optional[Dict[str, float]]:
+    """The model's own per-option distribution, ONLY when it is complete and
+    well-formed: keyed by exactly every envelope option id, every value a real
+    number in [0, 1] (bool is not a number), summing to 1.0 within 1e-3.
+    Returns None otherwise — a malformed distribution is dropped, never a
+    parse failure. Never raises."""
+    try:
+        ids_l = [str(i) for i in (ids or [])]
+        if not isinstance(raw, dict) or not ids_l:
+            return None
+        if set(str(k) for k in raw.keys()) != set(ids_l):
+            return None
+        out: Dict[str, float] = {}
+        total = 0.0
+        for k in ids_l:
+            v = raw.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                return None
+            f = float(v)
+            if not math.isfinite(f) or f < 0.0 or f > 1.0:
+                return None
+            out[k] = f
+            total += f
+        if abs(total - 1.0) > 1e-3:
+            return None
+        return out
+    except Exception:  # noqa: BLE001 — validation never breaks a turn
+        return None
+
+
 def validate_verdict(body: str, envelope: Dict[str, Any]
                      ) -> Tuple[Optional[Dict[str, Any]], str]:
     """Validate a backend verdict against the lane-built CLOSED option set:
@@ -3623,7 +3694,7 @@ def validate_verdict(body: str, envelope: Dict[str, Any]
         if not isinstance(data, dict):
             return None, REASON_PARSE_FAIL
         allowed = {"choice", "confidence", "alternatives", "mindset",
-                   "probabilities"}
+                   "probabilities", "weights"}
         if set(data.keys()) - allowed:
             return None, REASON_MALFORMED  # strict schema: unknown keys rejected
         # R53: mindset = ADJUSTMENTS relative to the envelope's stance.
@@ -3711,6 +3782,20 @@ def validate_verdict(body: str, envelope: Dict[str, Any]
         _probs = _measured_probability_map(data.get("probabilities"), ids)
         if _probs:
             verdict["probabilities"] = _probs
+        # Model-produced per-option weights: accepted ONLY as a complete,
+        # well-formed distribution over the envelope's ids; anything else is
+        # dropped and logged, and the verdict still parses (same rule as
+        # `probabilities` — a malformed distribution never fails a turn).
+        _weights = _model_weights_map(data.get("weights"), ids)
+        if _weights is not None:
+            verdict["weights"] = _weights
+            verdict["weights_source"] = "model"
+        elif "weights" in data:
+            try:
+                logger.info("decision.weights_dropped reason=invalid_distribution"
+                            " choice=%s", str(choice))
+            except Exception:  # noqa: BLE001
+                pass
         # R53: attached only when there IS an adjustment, so the verdict shape
         # for every pre-existing caller is byte-identical (no new key, no
         # behaviour change); consumers read verdict.get("mindset") or {}.

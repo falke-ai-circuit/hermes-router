@@ -1894,23 +1894,63 @@ def _decision_options_text(envelope: Optional[Dict[str, Any]],
         return ""
 
 
+def _verdict_model_weights(verdict: Dict[str, Any],
+                           envelope: Dict[str, Any]) -> Optional[List[float]]:
+    """The verdict's own model-produced weights, ordered per the envelope's
+    option ids, ONLY when present and a valid distribution (every id present,
+    no others, real numbers in [0,1], sum within 1e-3 of 1.0). None otherwise.
+    Never raises."""
+    try:
+        if not isinstance(verdict, dict):
+            return None
+        wmap = verdict.get("weights")
+        if not isinstance(wmap, dict) or not wmap:
+            return None
+        ids: List[str] = []
+        for o in (envelope or {}).get("options") or []:
+            if isinstance(o, dict) and o.get("id") is not None:
+                ids.append(str(o.get("id")))
+        if not ids or set(str(k) for k in wmap.keys()) != set(ids):
+            return None
+        got: List[float] = []
+        total = 0.0
+        for k in ids:
+            v = wmap.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                return None
+            f = float(v)
+            if not (0.0 <= f <= 1.0):
+                return None
+            got.append(f)
+            total += f
+        if abs(total - 1.0) > 1e-3:
+            return None
+        return got
+    except Exception:  # noqa: BLE001 — weighting never breaks a note
+        return None
+
+
 def _weight_values(verdict: Dict[str, Any], envelope: Dict[str, Any]
                    ) -> Tuple[List[float], str]:
     """([weight, ...], band) from the verdict's weighting, else the envelope's.
 
-    The verdict may carry its own `weights` map / `weights_list`; the lane's
-    mechanical weighting block (decision._impulse_weighting) rides the
-    envelope. Weights are ordered per the envelope's option ids. Nothing to
-    read -> ([], ""). Never raises.
+    The verdict may carry its own valid model-produced `weights` map; when it
+    does, those win. Otherwise the lane's mechanical weighting block
+    (decision._impulse_weighting) rides the envelope, exactly as before.
+    Weights are ordered per the envelope's option ids. Nothing to read ->
+    ([], ""). Never raises.
     """
     vals: List[float] = []
     band = ""
     try:
+        _mw = _verdict_model_weights(verdict, envelope)
+        if _mw is not None:
+            return _mw, ""
         blocks: List[Dict[str, Any]] = []
         if isinstance(verdict, dict):
             if isinstance(verdict.get("weighting"), dict):
                 blocks.append(verdict["weighting"])
-            if verdict.get("weights") or verdict.get("weights_list"):
+            if verdict.get("weights_list"):
                 blocks.append(verdict)
         if isinstance(envelope, dict) and isinstance(envelope.get("weighting"),
                                                      dict):
@@ -1974,6 +2014,9 @@ def _decision_weights_text(verdict: Dict[str, Any],
         out = " ".join("%d=%s" % (i + 1, p) for i, p in enumerate(parts))
         if band:
             out += " band=%s" % band
+        out += " src=%s" % (
+            "model" if _verdict_model_weights(verdict, envelope) is not None
+            else "prior")
         return out
     except Exception:  # noqa: BLE001
         return ""
