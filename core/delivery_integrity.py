@@ -32,7 +32,12 @@ TURN IDENTITY (not "the newest row of the session"):
                      obligation's created_at — i.e. the row that existed when
                      that turn was delivered. A later turn (or a bg-review
                      append) is NEWER than the obligation and can never be
-                     mistaken for it.
+                     mistaken for it. Within the turn window (rows after the
+                     previous obligation for the session_key) a row with
+                     non-empty content is preferred: an empty tool-call
+                     assistant row is never "the transcript" when the answer
+                     row for the same turn exists (M110). An empty row is not
+                     a divergence — it is "not checked" (empty_transcript_row).
 An ephemeral body has no delivery obligation and no row of its own: it is
 refused before any comparison (``ephemeral=True``), so a background-review
 body can never be graded against a delivered row.
@@ -411,14 +416,22 @@ def _latest_obligation(conn, session_key: str,
 
 
 def _turn_row(conn, session_id: str, obligation_created_at: Any,
-              turn_row_id: Optional[int] = None):
+              turn_row_id: Optional[int] = None, *,
+              session_key: Optional[str] = None,
+              obligation_id: Optional[str] = None):
     """The assistant row THIS turn produced — never merely the newest row.
 
     An explicit turn_row_id (the row a substitution wrote) is exact. Otherwise
-    the row is the newest assistant row that already existed when the turn was
-    delivered: ``timestamp <= obligation.created_at``. Rows written later —
-    a following user turn, a background-review append — are excluded by
-    construction.
+    the row is chosen from the turn window: assistant rows that already
+    existed when the turn was delivered (``timestamp <= obligation.created_at``)
+    and that are newer than the previous delivery obligation for the session
+    (a previous turn's answer is never a comparison target). M110: inside that
+    window the newest row with non-empty (after decoration strip) content is
+    preferred, so an empty tool-call assistant row never shadows the answer
+    row. If the window holds only empty rows the newest of them is returned
+    (the caller reports ``empty_transcript_row``); if it holds no rows at all
+    -> None (``no_row_for_turn``). Rows written later — a following user turn,
+    a background-review append — are excluded by construction.
     """
     if turn_row_id is not None:
         return conn.execute(
@@ -429,12 +442,39 @@ def _turn_row(conn, session_id: str, obligation_created_at: Any,
         ts = float(obligation_created_at)
     except (TypeError, ValueError):
         return None
-    return conn.execute(
-        "SELECT id, content FROM messages"
-        " WHERE session_id = ? AND role = 'assistant'"
-        "   AND timestamp IS NOT NULL AND timestamp <= ?"
-        " ORDER BY timestamp DESC, id DESC LIMIT 1",
-        (str(session_id), ts)).fetchone()
+    lower: Optional[float] = None
+    try:
+        if session_key:
+            if obligation_id:
+                prow = conn.execute(
+                    "SELECT MAX(created_at) FROM delivery_obligations"
+                    " WHERE session_key = ? AND obligation_id != ?"
+                    "   AND created_at <= ?",
+                    (str(session_key), str(obligation_id), ts)).fetchone()
+            else:
+                prow = conn.execute(
+                    "SELECT MAX(created_at) FROM delivery_obligations"
+                    " WHERE session_key = ? AND created_at < ?",
+                    (str(session_key), ts)).fetchone()
+            if prow and prow[0] is not None:
+                lower = float(prow[0])
+    except (sqlite3.Error, TypeError, ValueError):
+        lower = None
+    sql = ("SELECT id, content FROM messages"
+           " WHERE session_id = ? AND role = 'assistant'"
+           "   AND timestamp IS NOT NULL AND timestamp <= ?")
+    params = [str(session_id), ts]
+    if lower is not None:
+        sql += " AND timestamp > ?"
+        params.append(lower)
+    sql += " ORDER BY timestamp DESC, id DESC"
+    rows = conn.execute(sql, params).fetchall()
+    if not rows:
+        return None
+    for rid, content in rows:
+        if strip_decoration(content).strip():
+            return (rid, content)
+    return rows[0]
 
 
 # ---------------------------------------------------------------------------
@@ -475,7 +515,8 @@ def check_transcript_delivery(session_id: str, *, db_path: Optional[str] = None,
                 return Divergence(checked=False, ok=True, reason="no_delivery_obligation",
                                   session_key=key)
             oid, ocontent, ocreated = ob
-            row = _turn_row(conn, sid, ocreated, turn_row_id)
+            row = _turn_row(conn, sid, ocreated, turn_row_id,
+                            session_key=key, obligation_id=str(oid))
             if row is None:
                 return Divergence(checked=False, ok=True, reason="no_row_for_turn",
                                   session_key=key, obligation_id=str(oid))
@@ -488,6 +529,16 @@ def check_transcript_delivery(session_id: str, *, db_path: Optional[str] = None,
 
     delivered = strip_decoration(ocontent)
     transcript = strip_decoration(rcontent)
+    if not transcript.strip():
+        # M110: an empty (or whitespace/decoration-only) transcript row is not
+        # a divergence — it is "the pair does not exist". Never fails the turn,
+        # never logs transcript_divergence, never reaches the withhold path.
+        return Divergence(
+            checked=False, ok=True, reason="empty_transcript_row",
+            session_key=key, obligation_id=str(oid), row_id=int(rid),
+            delivered_chars=len(delivered), transcript_chars=0,
+            transcript_body="",
+        )
     if is_failure_body(ocontent):
         # M45-19: the failure notice is NOT a baseline. There is nothing to
         # compare against, so this is "not checked" — not a second divergence.
