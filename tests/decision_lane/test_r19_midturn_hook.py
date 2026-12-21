@@ -119,10 +119,11 @@ def test_detection_triggers_off_tool_result_not_middleware(
     pending = dmt.flush(SID)
     assert len(pending) == 1
     assert pending[0].startswith(dmt.ADVISORY_HEADER)
-    # R37-3 D3: BRANCH COLLAPSE — ONE named route, no menu, no alternatives.
+    # R37-3 D3: BRANCH COLLAPSE — ONE named route, no menu prose. M113 B1:
+    # the option set is a declared field (DECISION.OPTIONS, numbered labels).
     assert "pulls" not in pending[0]
     assert "redis" in pending[0]
-    assert "memcached" not in pending[0]
+    assert "\u258c**DECISION.OPTIONS**" in pending[0]
     # R34-8a: no alternatives -> no why_not section (never the placeholder)
     assert "why_not" not in pending[0].lower()
     assert dmt.flush(SID) == []

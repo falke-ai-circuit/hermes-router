@@ -136,9 +136,12 @@ def test_non_noise_advisory_names_exactly_one_route(env, monkeypatch):
     text = pending[0]
     assert text.startswith(dmt.ADVISORY_HEADER)
     assert "redis cache" in text
-    # the rejected routes are NOT enumerated anywhere in the delivered text
-    assert "memcached" not in text
-    assert "sqlite store" not in text
+    # M113 B1: the option set is a DECLARED field — numbered labels on ONE
+    # line — and the rejected routes never appear as menu prose.
+    assert "\u258c**DECISION.OPTIONS** 1) redis cache " \
+           "2) memcached cache " \
+           "3) sqlite store" in text
+    assert text.count("DECISION.OPTIONS") == 1
     assert "opt-2" not in text
     assert "pulls" not in text
     assert "why_not" not in text.lower()

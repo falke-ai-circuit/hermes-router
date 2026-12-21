@@ -58,7 +58,8 @@ def test_no_alternatives_omits_why_not_section():
 
 def test_alternatives_are_never_enumerated():
     """R37-3 D3 (supersedes the why_not section): the rejected option stays in
-    the LEDGER, never in the delivered note."""
+    the LEDGER, never in prose. M113 B1: the set the lane chose over is a
+    declared field — DECISION.OPTIONS, labels only."""
     env = _env([{"id": "opt-1", "label": "ship the narrow fix"},
                 {"id": "opt-2", "label": "revert the branch"}])
     verdict = {"choice": "opt-1", "confidence": 0.8,
@@ -66,4 +67,9 @@ def test_alternatives_are_never_enumerated():
     note = dmt._render_midturn_advisory(verdict, env, {})
     assert note and "ship the narrow fix" in note
     assert "why_not" not in note.lower()
-    assert "opt-2" not in note and "revert the branch" not in note
+    assert "pulls" not in note
+    assert "opt-2" not in note
+    # M113 B1: what the lane chose OVER is a declared field — one numbered
+    # line of labels, never prose
+    assert "\u258c**DECISION.OPTIONS** 1) ship the narrow fix " \
+           "2) revert the branch" in note

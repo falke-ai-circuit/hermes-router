@@ -61,8 +61,8 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
         "FRONTIER.GATES",
         "FRONTIER.WINNING",
     ),
-    "decision": ("DECISION.CHOICE", "DECISION.CONFIDENCE",
-                 "DECISION.WEIGHTS", "DECISION.FRAME"),
+    "decision": ("DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
+                 "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
     "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
 }
 
@@ -72,15 +72,18 @@ GLYPH = "\u258c"
 FIELD_RE = re.compile(
     r"^\s*(?:>\s*)?(?:\u258c\s*)?\*\*([A-Z][A-Za-z0-9_.\-]*)\*\*\s*(.*)$")
 
-# A POV line comes in two shapes: plain `practitioner: note` and the
+# A POV line comes in three shapes: plain `practitioner: note`, the QUALIFIED
+# `FRONTIER.POV.practitioner: note` the lane is asked for (M107), and the
 # orientation-advisory bullet `- **Practitioner:** note` (bold label, colon
-# inside the bold). One regex takes both, and the same for the synthesis.
+# inside the bold). One regex takes all three, and the same for the
+# synthesis / TAKE line (M113: both words name the same shared TAKE field).
 _POV_RE = re.compile(
-    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(practitioner|outsider|skeptic|"
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(?:FRONTIER\.POV\.)?"
+    r"(practitioner|outsider|skeptic|"
     r"world-knowledge|person)\s*:?\*{0,2}\s*:?\s*\*{0,2}\s*(.+)$",
     re.IGNORECASE)
 _SYNTH_RE = re.compile(
-    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}synthesis\s*:?\*{0,2}\s*:?\s*\*{0,2}\s*(.+)$",
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(?:synthesis|TAKE)\s*:?\*{0,2}\s*:?\s*\*{0,2}\s*(.+)$",
     re.IGNORECASE)
 _CLAIM_RE = re.compile(
     r"^(The single biggest risk[^\n]*)$", re.IGNORECASE)
@@ -308,5 +311,165 @@ def normalise(lane: Any, material: Any) -> str:
             out[-1] = "%s**BODY**" % GLYPH
             out.append(rest)
         return "\n".join(out)
+    except Exception:  # noqa: BLE001 — a schema never costs a block
+        return str(material or "")
+
+
+# ---------------------------------------------------------------------------
+# M113 — the higher-self frame prose is envelope, not signal
+# ---------------------------------------------------------------------------
+#: The marker line: `[HIGHER-SELF ORIENTATION TURN | ... ]` (the reflection and
+#: completion-audit turns are the same shape).
+_HS_MARKER_LINE_RE = re.compile(
+    r"^[ \t]*\[HIGHER-SELF[^\n]*?TURN[^\n]*?\][ \t]*(?:\n|$)", re.MULTILINE)
+#: The bracketed `[MESSAGE FROM YOUR HIGHER SELF — ...]` paragraph. It ends at
+#: the `]` that closes the provenance tail `(producer=..., route_id=...)`.
+_HS_MESSAGE_RE = re.compile(
+    r"^[ \t]*\[MESSAGE FROM YOUR HIGHER SELF\b[^\n]*?\][ \t]*(?:\n|$)",
+    re.MULTILINE)
+#: The `This is you - ...` paragraph, through the end of the INTEGRATION
+#: CONTRACT sentence (PRE) / the POST body's own closing sentence. Exact known
+#: tails only — a fuzzy cut could take deliverable text with it.
+_HS_THIS_IS_YOU_RE = re.compile(
+    r"^[ \t]*This is you\s*-.*?"
+    r"(?:brief is silent guidance only\.|not an accusation to answer\.)"
+    r"[ \t]*(?:\n|$)",
+    re.DOTALL | re.MULTILINE)
+#: A trailing split marker the transport adds to a long advisory part.
+_SPLIT_MARK_RE = re.compile(r"[ \t]*\(\d+/\d+\)[ \t]*$")
+#: The block's ENVELOPE line — never body: the unc render's own RENDER/1
+#: header, or a bracketed router header (`[ROUTER ADVISORY — ...]`). Kept at
+#: the top so `frame.lane_block` takes it as the block header instead of
+#: prepending a second one.
+_ENVELOPE_HEAD_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?\*{0,2}\s*(?:HERMES-ROUTER\s+)?RENDER/1\b"
+    r"|^\s*\[[A-Z][^\n]*\]\s*$")
+
+
+def _unc_status(text: Any) -> str:
+    """The RENDER/1 header's status segment (fulfill|partial|decline) — "".
+
+    That one word IS the uncensored lane's one-line answer: the render
+    contract has no TAKE line, the status segment is where it lives (M113 D5).
+    """
+    try:
+        from ... import unc_template as _uct
+
+        return str(_uct.parse(text).get("status") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def strip_envelope(lane: Any, text: Any) -> str:
+    """Drop the higher-self frame prose from lane material (M113 A3).
+
+    The frame is the lane's ENVELOPE, not its findings: the marker line, the
+    `[MESSAGE FROM YOUR HIGHER SELF ...]` paragraph and the `This is you - ...`
+    / `INTEGRATION CONTRACT: ...` paragraph are the same bytes on every turn
+    and carry no per-turn answer. They stay in the model's request (the
+    standing integration rule still frames it) — this is what the READER is
+    shown.
+
+    Only the exact known sentences are removed — never a fuzzy cut — and a
+    line that is not one of them is returned untouched. Nothing matched ->
+    the text as it came in. Never raises.
+    """
+    try:
+        raw = str(text or "")
+        if not raw.strip():
+            return raw
+        out = _HS_MARKER_LINE_RE.sub("", raw)
+        out = _HS_MESSAGE_RE.sub("", out)
+        out = _HS_THIS_IS_YOU_RE.sub("", out)
+        out = _SPLIT_MARK_RE.sub("", out)
+        if out == raw:
+            return raw
+        return out.strip("\n")
+    except Exception:  # noqa: BLE001 — a schema never costs a block
+        return str(text or "")
+
+
+def compose(lane: Any, material: Any) -> str:
+    """THE one field-block builder (M113 A4) — display and re-render share it.
+
+    - the higher-self frame prose is dropped first (`strip_envelope`);
+    - frontier material is normalised into declared fields (`normalise`);
+    - every lane's `▌**LABEL** value` lines are read back (`parse_fields`);
+    - order: SHARED_FIELDS as declared, then the lane group in
+      LANE_FIELDS[lane] order, then any other label in first-seen order, and
+      BODY last;
+    - a line already emitted as a field is not repeated in the BODY;
+    - no field is invented: only labels parse_fields actually found.
+
+    With no field lines at all the (envelope-stripped) text is returned as it
+    came in. Never raises; on any error returns the input.
+    """
+    try:
+        ln = str(lane or "").strip().lower()
+        raw = str(material or "")
+        if not raw.strip():
+            return raw
+        text = strip_envelope(ln, raw)
+        if ln == "frontier":
+            text = normalise("frontier", text)
+        fields = parse_fields(text)
+        if not fields:
+            return text
+        # The RENDER/1 header is the block's ENVELOPE: keep it at the top and
+        # out of the body (lane_block reuses it as the block's own header).
+        lines = text.replace("\r\n", "\n").split("\n")
+        head_lines: List[str] = []
+        for n, line in enumerate(lines):
+            if not line.strip():
+                continue
+            if _ENVELOPE_HEAD_RE.match(line):
+                head_lines.append(line)
+                lines.pop(n)
+            break
+        shared_order = {lab: n for n, lab in enumerate(SHARED_FIELDS)}
+        lane_order = {lab: n for n, lab in enumerate(LANE_FIELDS.get(ln, ()))}
+
+        def _rank(item: Tuple[str, str]) -> Tuple[int, int]:
+            lab = item[0]
+            if lab in shared_order:
+                return (0, shared_order[lab])
+            if lab in lane_order:
+                return (1, lane_order[lab])
+            return (2, 0)
+
+        kept: List[Tuple[str, str]] = []
+        seen = set()
+        for lab, val in fields:
+            if lab in seen or not str(val).strip():
+                continue
+            seen.add(lab)
+            kept.append((lab, val))
+        # M113 D5: the unc render contract has no TAKE line — the header's
+        # status segment is the lane's one-line answer. Fill it from there
+        # (never invented: the value is read off the material's own header).
+        if ln == "uncensored" and "TAKE" not in seen:
+            take = _unc_status(text)
+            if take:
+                kept.append(("TAKE", take))
+        kept.sort(key=_rank)
+        body_lines: List[str] = []
+        for line in lines:
+            m = FIELD_RE.match(line)
+            if m:
+                if not m.group(2).strip() and m.group(1) == "BODY":
+                    continue  # the marker is re-added once, below
+                if m.group(2).strip():
+                    continue  # already emitted as a field line
+            body_lines.append(line)
+        while body_lines and not body_lines[0].strip():
+            body_lines.pop(0)
+        while body_lines and not body_lines[-1].strip():
+            body_lines.pop()
+        out = list(head_lines)
+        out.extend(x for x in (field_line(k, v) for k, v in kept) if x)
+        if body_lines:
+            out.append("%s**BODY**" % GLYPH)
+            out.extend(body_lines)
+        return "\n".join(out) if out else text
     except Exception:  # noqa: BLE001 — a schema never costs a block
         return str(material or "")

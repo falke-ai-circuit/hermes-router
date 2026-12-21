@@ -183,8 +183,11 @@ def test_execution_injection_seam_carries_only_the_fork_note(_hits):
     assert injected.startswith(dmt.FORK_NOTE_HEAD)
     assert len(injected) <= dmt.FORK_NOTE_MAX_CHARS
     assert dmt.FORK_NOTE_DIRECTIVE in injected
-    # no menu, no other option, no invitation to choose
-    assert "ADD A SUPPORT FILE" not in injected
+    # no menu prose, no why_not board; M113 B1: the option set it chose over
+    # is a declared field (numbered labels on ONE line), never prose
+    assert "\u258c**DECISION.OPTIONS** 1) CREATE A CLASS-LEVEL UMBRELLA " \
+           "2) ADD A SUPPORT FILE" in injected
+    assert injected.count("DECISION.OPTIONS") == 1
     assert "why_not" not in injected.lower()
     assert "Top verdicts" not in injected
     assert "opt-2" not in injected

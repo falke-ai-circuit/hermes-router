@@ -4863,10 +4863,14 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                     # own speech). Several advisories in one turn are joined
                     # into ONE envelope: one envelope per turn, one channel.
                     _envs = [str(a) for a in _mt_advisories if a]
+                    # M113 C3: ONE value is injected and noted — the store must
+                    # hand the display edge the bytes main was handed, so the
+                    # join happens once and the same string travels both ways.
+                    _mt_text = "\n\n".join(_envs)
                     _n = 0
                     if _envs and _frames_mt.inject_platform_rule(
                             modified, _frames_mt.MIDTURN_ADVISORY_RULE_ID,
-                            "\n\n".join(_envs),
+                            _mt_text,
                             session_id=str(session_id or ""),
                             dedupe="call"):
                         _n = len(_envs)
@@ -4876,7 +4880,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                             from .. import pre_render as _prer_mt
                             _prer_mt.note_lane_material(
                                 str(session_id or ""), "decision",
-                                "\n\n".join(_envs), trigger="midturn")
+                                _mt_text, trigger="midturn")
                         except Exception:  # noqa: BLE001
                             pass
                     # Delivery was previously invisible: flush() had already
@@ -5083,10 +5087,14 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # bytes the render edge will show (normalise is idempotent, so
             # the render's own call returns this text unchanged). Inject ==
             # render for the frontier lane now, not a scraper's afterthought.
+            # M113 D1: BOTH edges go through the ONE `compose("frontier", ...)`
+            # builder — the field block main reads IS the block the reader
+            # sees; only the envelope (platform rule marker vs RENDER/1 header)
+            # and the timing differ.
             _adv_emit = advisory
             try:
                 from .features.banners import emit_fields as _ef_hs
-                _norm_f = _ef_hs.normalise("frontier", advisory)
+                _norm_f = _ef_hs.compose("frontier", advisory)
                 if _norm_f:
                     _adv_emit = _norm_f
             except Exception:  # noqa: BLE001 — the schema never costs a block
@@ -5143,15 +5151,17 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             if _envs_a:
                 from .. import frames as _frames_am
 
+                # M113 C3: one string, injected and noted.
+                _mt_text_a = "\n\n".join(_envs_a)
                 _frames_am.inject_platform_rule(
                     modified, _frames_am.MIDTURN_ADVISORY_RULE_ID,
-                    "\n\n".join(_envs_a), session_id=str(session_id or ""),
+                    _mt_text_a, session_id=str(session_id or ""),
                     dedupe="call")
                 try:
                     from .. import pre_render as _prer_am
                     _prer_am.note_lane_material(str(session_id or ""),
                                                 "decision",
-                                                "\n\n".join(_envs_a),
+                                                _mt_text_a,
                                                 trigger="midturn")
                 except Exception:  # noqa: BLE001
                     pass

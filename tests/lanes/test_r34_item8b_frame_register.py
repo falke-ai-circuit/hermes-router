@@ -35,14 +35,18 @@ def _render(monkeypatch, register):
 
 
 def test_impulse_register_is_collapsed_to_one_route(monkeypatch):
-    """R37-3 D3 supersedes the menu: ONE named route, imperative, and the
-    rejected alternative never appears in what the agent is told."""
+    """R37-3 D3 supersedes the menu: ONE named route, imperative, and no
+    menu prose. M113 B1: the option set it chose over is a DECLARED field
+    (DECISION.OPTIONS, numbered labels), never prose, never `pulls`."""
     out = _render(monkeypatch, None)          # absent -> impulse
     assert out.startswith(dmt.ADVISORY_HEADER)
     assert "ship the narrow fix" in out
     assert "pulls" not in out
     assert "why_not" not in out.lower()
-    assert "revert the branch" not in out     # rejected route not enumerated
+    # the option set is a field line and appears once; ids stay in the ledger
+    assert "\u258c**DECISION.OPTIONS** 1) ship the narrow fix " \
+           "2) revert the branch" in out
+    assert out.count("DECISION.OPTIONS") == 1
     assert "opt-2" not in out
     # explicit 'impulse' is the same bytes
     assert _render(monkeypatch, "impulse") == out

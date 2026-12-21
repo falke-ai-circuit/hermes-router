@@ -209,7 +209,10 @@ FRAME_KEY = "frame"
 VALID_FRAMES = ("impulse", "execution")
 REFLEX_REGISTER = "execution"
 FORK_NOTE_HEAD = "[ROUTER FORK NOTE — decision lane; advisory, not a reply]"
-FORK_NOTE_MAX_CHARS = 400
+# M113 B1: the note carries the option set + weights it chose over, so the cap
+# is sized for 3x80-char options + the weighting + the directive, not for a
+# choice-line-only note.
+FORK_NOTE_MAX_CHARS = 800
 FORK_NOTE_DIRECTIVE = (
     "Continue your in-progress task now — do not answer with this note and "
     "do not restate it.")
@@ -1861,12 +1864,131 @@ def _instinct_fire(session_id: str, tool_name: str, text: str,
         return False
 
 
+def _decision_options_text(envelope: Optional[Dict[str, Any]],
+                           cap: int = 3, max_label: int = 80) -> str:
+    """`1) <label> 2) <label> ...` — the option set the verdict chose over.
+
+    M113 B1: the emitted block used to carry the choice and nothing it chose
+    between. Labels (id fallback), at most `cap` entries of `max_label` chars.
+    No option set -> "" (the caller omits the field; nothing is invented).
+    Never raises.
+    """
+    try:
+        opts = (envelope or {}).get("options")
+        outs: List[str] = []
+        for o in (opts or []):
+            if len(outs) >= cap:
+                break
+            if isinstance(o, dict):
+                lab = str(o.get("label") or o.get("id") or "").strip()
+            else:
+                lab = str(o or "").strip()
+            if not lab:
+                continue
+            lab = re.sub(r"\s+", " ", lab)
+            if len(lab) > max_label:
+                lab = lab[:max_label - 1].rstrip() + "…"
+            outs.append("%d) %s" % (len(outs) + 1, lab))
+        return " ".join(outs)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _weight_values(verdict: Dict[str, Any], envelope: Dict[str, Any]
+                   ) -> Tuple[List[float], str]:
+    """([weight, ...], band) from the verdict's weighting, else the envelope's.
+
+    The verdict may carry its own `weights` map / `weights_list`; the lane's
+    mechanical weighting block (decision._impulse_weighting) rides the
+    envelope. Weights are ordered per the envelope's option ids. Nothing to
+    read -> ([], ""). Never raises.
+    """
+    vals: List[float] = []
+    band = ""
+    try:
+        blocks: List[Dict[str, Any]] = []
+        if isinstance(verdict, dict):
+            if isinstance(verdict.get("weighting"), dict):
+                blocks.append(verdict["weighting"])
+            if verdict.get("weights") or verdict.get("weights_list"):
+                blocks.append(verdict)
+        if isinstance(envelope, dict) and isinstance(envelope.get("weighting"),
+                                                     dict):
+            blocks.append(envelope["weighting"])
+        ids: List[str] = []
+        for o in (envelope or {}).get("options") or []:
+            if isinstance(o, dict) and o.get("id") is not None:
+                ids.append(str(o.get("id")))
+        for blk in blocks:
+            if not str(band):
+                band = str(blk.get("band") or "")
+            wl = blk.get("weights_list")
+            if isinstance(wl, (list, tuple)) and wl:
+                vals = [float(x) for x in wl]
+            else:
+                wmap = blk.get("weights")
+                if isinstance(wmap, dict) and wmap:
+                    got: List[float] = []
+                    for k in ids:
+                        if k in wmap:
+                            try:
+                                got.append(float(wmap[k]))
+                            except Exception:  # noqa: BLE001 — skip a bad cell
+                                pass
+                    for k, v in wmap.items():
+                        if k not in ids:
+                            try:
+                                got.append(float(v))
+                            except Exception:  # noqa: BLE001
+                                pass
+                    vals = got
+            if vals:
+                break
+    except Exception:  # noqa: BLE001 — weighting never breaks a note
+        return [], band
+    return vals, band
+
+
+def _decision_weights_text(verdict: Dict[str, Any],
+                           envelope: Dict[str, Any]) -> str:
+    """`1=0.39 2=0.34 3=0.18` (+ ` band=<band>`) — the verdict's weighting.
+
+    M113 B1. Two decimals, capped at the three options the OPTIONS field
+    names; when the source weights sum to 1.0 the rounding drift is absorbed
+    by the last weight so the printed set still sums to 1.00. Nothing to read
+    -> "" (the field is omitted, never invented). Never raises.
+    """
+    try:
+        vals, band = _weight_values(verdict, envelope)
+        vals = [float(v) for v in vals][:3]
+        if not vals:
+            return ""
+        parts = ["%.2f" % v for v in vals]
+        try:
+            if abs(sum(vals) - 1.0) <= 0.02:
+                drift = round(1.0 - sum(float(p) for p in parts), 2)
+                if drift:
+                    parts[-1] = "%.2f" % (float(parts[-1]) + drift)
+        except Exception:  # noqa: BLE001 — never a blocker
+            pass
+        out = " ".join("%d=%s" % (i + 1, p) for i, p in enumerate(parts))
+        if band:
+            out += " band=%s" % band
+        return out
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _render_execution_fork_note(verdict: Dict[str, Any],
                                 envelope: Dict[str, Any]) -> str:
     """R34-8b 'execution' register: the fork note as an EMIT-FIELDS block.
-    <=400 chars: the recorded choice, confidence, frame/fork, the advisory
-    limit, and ONE continue-the-task instruction. No option menu, no why_not,
-    no invitation to choose. Never raises."""
+
+    M113 B1: the block now carries the option set it chose between
+    (DECISION.OPTIONS) and the weighting it was scored with
+    (DECISION.WEIGHTS) — without them a reader cannot judge the pick. The
+    recorded choice, confidence, fork, frame, the advisory limit and ONE
+    continue-the-task instruction stay. Never raises.
+    """
     try:
         from .features.banners import emit_fields as _ef
 
@@ -1875,16 +1997,20 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
             label = str(_dec.choice_label(verdict, envelope) or "").strip()
         except Exception:  # noqa: BLE001
             label = ""
-        shown = label or choice
+        shown = label or choice or "none — no clear lead"
         fork = str((envelope or {}).get("fork_class") or "").strip()
         conf = float((verdict or {}).get("confidence") or 0.0)
         lines = [
             FORK_NOTE_HEAD,
-            _ef.field_line("DECISION.CHOICE", shown or "none"),
-            _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
-            _ef.field_line("DECISION.FRAME",
-                           "execution" + ("; fork=%s" % fork if fork else "")),
             _ef.field_line("LIMITS", "advisory only — never a command"),
+            _ef.field_line("DECISION.OPTIONS",
+                           _decision_options_text(envelope)),
+            _ef.field_line("DECISION.WEIGHTS",
+                           _decision_weights_text(verdict, envelope)),
+            _ef.field_line("DECISION.CHOICE", shown),
+            _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
+            _ef.field_line("DECISION.FORK", fork),
+            _ef.field_line("DECISION.FRAME", "execution"),
             FORK_NOTE_DIRECTIVE,
         ]
         head = "\n".join(x for x in lines if x)
@@ -1897,18 +2023,20 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
 
 def _render_collapsed_route(verdict: Dict[str, Any],
                             envelope: Dict[str, Any]) -> str:
-    """R37-3 D3 — BRANCH COLLAPSE. ONE named route, one imperative sentence,
-    no alternatives.
+    """R37-3 D3 — BRANCH COLLAPSE. ONE named route, one imperative sentence.
 
     The impulse register used to render every option with its pull weight
     ("<a> pulls 0.50 | <b> pulls 0.50") and the why_not line restated the
     rejected option — a MENU wearing an advisory's name. Live specimen
     api_1792682802_3a6179a3: the delivered note carried long prose-fragment
     labels plus the alternatives it had rejected, so the agent was told to
-    choose rather than what the lane had chosen. The rejected set stays in the
-    ledger (options_json/signatures_json) — measurement surface and delivery
-    surface diverge here ON PURPOSE. Never raises; '' when there is no route
-    to name.
+    choose rather than what the lane had chosen.
+
+    M113 B1: the option set and the weights are EMIT-FIELDS, not menu prose —
+    the block states what the lane chose (TAKE/CHOICE), what it chose over
+    (DECISION.OPTIONS) and the odds (DECISION.WEIGHTS), in the same fields
+    the execution register emits. Never raises; '' when there is no route to
+    name.
     """
     try:
         label = ""
@@ -1929,9 +2057,17 @@ def _render_collapsed_route(verdict: Dict[str, Any],
         from .features.banners import emit_fields as _ef
 
         conf = float((verdict or {}).get("confidence") or 0.0)
+        fork = str((envelope or {}).get("fork_class") or "").strip()
         _lines = [ADVISORY_HEADER,
                   _ef.field_line("TAKE", label),
-                  _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf)]
+                  _ef.field_line("DECISION.OPTIONS",
+                                 _decision_options_text(envelope)),
+                  _ef.field_line("DECISION.WEIGHTS",
+                                 _decision_weights_text(verdict, envelope)),
+                  _ef.field_line("DECISION.CHOICE", label),
+                  _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
+                  _ef.field_line("DECISION.FORK", fork),
+                  _ef.field_line("DECISION.FRAME", "impulse")]
         return "\n".join(x for x in _lines if x)
     except Exception:  # noqa: BLE001
         return ""

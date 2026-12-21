@@ -1469,7 +1469,9 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
     from ..features.banners import frame as _frame
     try:
         from ..features.banners import emit_fields as _ef
-        material = _ef.normalise(lane, material)
+        # M113 D2: the displayed block is the COMPOSED field block — frame
+        # prose stripped, shared spine first, lane group next, body last.
+        material = _ef.compose(lane, material)
     except Exception:  # noqa: BLE001 — the schema never costs a block
         pass
     # M104: the render edge VALIDATES the block against the lane's declared

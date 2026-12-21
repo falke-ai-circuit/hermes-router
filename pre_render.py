@@ -46,7 +46,7 @@ import json
 import re
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
     from . import unc_template
@@ -605,6 +605,11 @@ def lane_level(lane: str) -> str:
 TRIGGERS = ("flagged", "continuation", "declared", "risk", "complexity",
             "orientation", "midturn")
 _MAT_MAX = 512
+#: M113 C1 — a turn may inject several blocks on the same lane (live: five
+#: midturn advisories in one turn). They ACCUMULATE up to these caps; the
+#: oldest block is dropped first.
+_MAT_MAX_BLOCKS = 4
+_MAT_MAX_CHARS = 4000
 _MAT_LOCK = threading.Lock()
 _LANE_MATERIAL: Dict[Any, Dict[str, Any]] = {}
 
@@ -617,6 +622,13 @@ def note_lane_material(session_id: str, lane: str, text: Any, *,
     delivery edge reads the same bytes main was handed — never a re-ask, never
     a log read. `trigger` is a member of TRIGGERS (or ""); `kind` names the
     material class ("render", ...).
+
+    M113 C1: blocks ACCUMULATE within one (session, lane, turn) — a last-write
+    store threw away all but the final advisory of a turn. An identical sha is
+    dropped (dedupe); the record is capped at `_MAT_MAX_BLOCKS` blocks and
+    `_MAT_MAX_CHARS` total chars, oldest dropped first (the newest block is
+    kept even when it alone exceeds the char cap). A NEW turn replaces the
+    record — the turn bound is unchanged.
     """
     try:
         sid = str(session_id or "")
@@ -624,11 +636,30 @@ def note_lane_material(session_id: str, lane: str, text: Any, *,
         body = str(text or "")
         if not sid or not ln or not body.strip():
             return
-        rec = {"turn": _turn_id(sid), "text": body, "chars": len(body),
-               "sha": _sha(body), "ts": time.time(),
-               "lane": ln, "trigger": str(trigger or ""),
-               "kind": str(kind or "")}
+        turn = _turn_id(sid)
+        digest = _sha(body)
         with _MAT_LOCK:
+            prev = _LANE_MATERIAL.get((sid, ln))
+            blocks: List[str] = []
+            shas: List[str] = []
+            if (isinstance(prev, dict)
+                    and int(prev.get("turn") or 0) == int(turn or 0)):
+                blocks = [str(b) for b in (prev.get("blocks") or []) if b]
+                shas = [str(s) for s in (prev.get("block_shas") or [])]
+            if digest not in shas:
+                blocks.append(body)
+                shas.append(digest)
+            while len(blocks) > _MAT_MAX_BLOCKS or (
+                    len(blocks) > 1 and sum(len(b) for b in blocks) > _MAT_MAX_CHARS):
+                blocks.pop(0)
+                if shas:
+                    shas.pop(0)
+            joined = "\n\n".join(blocks)
+            rec = {"turn": turn, "text": joined, "chars": len(joined),
+                   "sha": _sha(joined), "ts": time.time(),
+                   "lane": ln, "trigger": str(trigger or ""),
+                   "kind": str(kind or ""),
+                   "blocks": list(blocks), "block_shas": list(shas)}
             _LANE_MATERIAL[(sid, ln)] = rec
             while len(_LANE_MATERIAL) > _MAT_MAX:
                 _LANE_MATERIAL.pop(next(iter(_LANE_MATERIAL)))
