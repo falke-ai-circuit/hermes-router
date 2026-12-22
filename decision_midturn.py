@@ -1182,14 +1182,32 @@ def _option_quality_gate(session_id: str, opts: List[str],
         options = [{"id": "opt-%d" % (i + 1), "label": str(o)}
                    for i, o in enumerate(opts or [])]
         objective = ""
+        context = ""
         try:
             anchor = _dec.session_anchor(str(session_id))
             objective = "%s\n%s" % (
                 str(anchor.get("final_objective") or ""),
                 str(anchor.get("rolling_task") or ""))
+            context = str(anchor.get("session_context") or "")
         except Exception:  # noqa: BLE001 — no anchor = no grounding data
             objective = ""
-        ok, why = _dec.option_quality(options, objective)
+            context = ""
+        # M118: ground labels against the session context too — the anchor's
+        # recent turns plus the same surrounding context `render_prompt`
+        # reads (envelope["surrounding_context"]), capped before tokenising.
+        try:
+            _knob = int(cfg.get("frame_context_chars", 1500) or 0)
+        except Exception:  # noqa: BLE001 — fail-open to anchor-only context
+            _knob = 0
+        if _knob > 0:
+            try:
+                _sctx = _dec.session_context_before(
+                    time.time(), _knob, session_id=str(session_id))
+                if _sctx:
+                    context = "%s\n%s" % (context, _sctx)
+            except Exception:  # noqa: BLE001 — fail-open to anchor-only context
+                pass
+        ok, why = _dec.option_quality(options, objective, context[:4000])
         if ok:
             return True
         _log(session_id, "midturn_suppressed",

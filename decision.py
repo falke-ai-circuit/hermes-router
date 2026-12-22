@@ -1847,16 +1847,19 @@ def _option_token_roots(tokens: set) -> set:
     return roots
 
 
-def option_quality(options: List[Dict[str, Any]], objective_text: str
-                   ) -> Tuple[bool, str]:
-    """M117 — is this option set a usable decision fork? (pure, deterministic)
+def option_quality(options: List[Dict[str, Any]], objective_text: str,
+                   context_text: str = "") -> Tuple[bool, str]:
+    """M117/M118 — is this option set a usable decision fork? (pure, deterministic)
 
     `options` are envelope option dicts with `id`/`label`; `objective_text`
-    is `final_objective + "\\n" + rolling_task`. Returns (True, "") when the
-    set is admissible, else (False, reason) for the first failing check:
-    `not_separable`, `fragment_short`, `fragment_markup`, `dangling`,
-    `question_leak`, `truncated_cap`, `ungrounded`. No model call; never
-    raises.
+    is `final_objective + "\\n" + rolling_task`; `context_text` is the
+    session context (anchor `session_context` + surrounding context) so a
+    label grounding an artifact named only in context is accepted. Grounding
+    tokens are objective tokens UNION context tokens; when both are empty the
+    grounding check is skipped. Returns (True, "") when the set is admissible,
+    else (False, reason) for the first failing check: `not_separable`,
+    `fragment_short`, `fragment_markup`, `dangling`, `question_leak`,
+    `truncated_cap`, `ungrounded`. No model call; never raises.
     """
     try:
         labels: List[str] = []
@@ -1894,15 +1897,17 @@ def option_quality(options: List[Dict[str, Any]], objective_text: str
         for lab in labels:
             if len(lab) >= 115:
                 return False, "truncated_cap"
-        obj_tokens = _option_significant_tokens(objective_text)
+        obj_tokens = (_option_significant_tokens(objective_text)
+                      | _option_significant_tokens(context_text))
         if obj_tokens:
             label_tokens = set()
             for lab in labels:
                 label_tokens |= _option_significant_tokens(lab)
             # A label grounds when it shares a significant token with the
-            # objective, or a 3-char token root (shared stem — the calibration
-            # fixture pins descriptive labels like "render"/"order" as
-            # grounded against a goal phrased in different words).
+            # objective OR the session context, or a 3-char token root (shared
+            # stem — the calibration fixture pins descriptive labels like
+            # "render"/"order" as grounded against a goal phrased in different
+            # words).
             if not (label_tokens & obj_tokens):
                 if not (_option_token_roots(label_tokens)
                         & _option_token_roots(obj_tokens)):
