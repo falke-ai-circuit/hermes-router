@@ -271,6 +271,62 @@ Pipeline files: one concept per file, name = concept (`frame.py`, `fields.py`,
 - **write**: only `kernel/config/writer.py` — caps raise-only, route logging
   and loop guard untouchable (unchanged contract).
 
+### 2.6 Project knowledge (repo JSONL standard, adopted in S1)
+
+The fleet standard, read from `github.com/goranjovic55/LOGReport` at HEAD:
+`project_knowledge.json` (JSONL, schema v4.0) + `.github/scripts/knowledge.py`
+(generator + CLI, 2,049 lines) + `.github/skills/knowledge/SKILL.md` (doctrine).
+hermes_router has none of it today (`.github/` holds only `ISSUE_TEMPLATE/` and
+`workflows/ci.yml`) — this is an S1 deliverable, not an assumption.
+
+**Shape — one JSON object per line, `type` discriminator.** File keeps the name
+`project_knowledge.json` in every repo; the content is JSONL (a single
+`json.load()` fails with "Extra data").
+
+Header lines, emitted first in this fixed order:
+
+| line | type | fields |
+|---|---|---|
+| 1 | `hot_cache` | `version`, `generated`, `description`, `top_entities[<=30]`, `entity_refs{name→path}`, `common_answers{}`, `quick_facts{}` |
+| 2 | `domain_index` | `backend[]`, `frontend[]`, `backend_entities{}`, `frontend_entities{}` |
+| 3 | `change_tracking` | `file_hashes{}`, `last_updated` (staleness) |
+| 4 | `gotchas` | `issues` = **dict** keyed by `problem[:50]` → `{problem, solution, source (date_id_slug), applies_to[<=5], entity_refs{}}` |
+| 5 | `interconnections` | `backend_chains`, `frontend_chains`, `chain_count` |
+| 6 | `session_patterns` | `patterns{name:{trigger, preload_*, probability}}`, `pattern_count` |
+
+Then: layer entities (`KNOWLEDGE_GRAPH` root, weight 1000, then `HOT_CACHE`,
+`DOMAIN_INDEX`, …), layer relations (`has_layer`, `has_module`, `caches`,
+`has_gotcha`), code entities **sorted by weight**, then code relations.
+
+- `entity` — `{type, name, entityType, observations[<=10], weight}`. Observations
+  are mechanical: weight, docstring (120 ch), `Located at: <path>`, exports, LOC,
+  classes, functions, domain/layer.
+- `relation` — `{type: "relation", from, to, relationType}`; types in the
+  reference file: `imports`, `calls`, `extends`, `has_layer`, `caches`,
+  `has_module`, `has_gotcha`, `contains_orphan`.
+- Query order (SKILL.md): `hot_cache` → `gotchas` → `domain_index` → layer
+  relations → `knowledge.py --query` → read the file (last resort). Session start
+  is `head -100 project_knowledge.json` **once** (~15 KB, holds the lookup data).
+  Update at session end: `knowledge.py --update` (also `--suggest`, `--dry-run`,
+  `--analyze`, `--generate`).
+- Constants in the generator: `HOT_CACHE_SIZE = 30`, `MAX_GOTCHAS = 30`.
+
+**Defect in the reference file — do not copy it.** LOGReport's `SKIP_DIRS` has
+`.venv` but not `.venv-build`, so 523 of the 787 entities that carry a path
+(66%) are `site-packages` vendor noise; only 264 are project code. Ours is
+scoped to the package directories (`hermes_router/`, `tests/` optional) and
+excludes `.venv*`, `site-packages`, `dist`, `build`, `__pycache__`.
+
+**Adoption (S1).** Entities = the 147 modules; relations = the AST import edges
+already measured (`.importlinter` + the inventory pass); `gotchas` seeded from
+our measured defect records (D1–D12, the baseline reds); `change_tracking.file_hashes`
+checked in CI so a stale knowledge file fails the gate. The generator stays
+stdlib-only so it runs without pytest.
+
+**Not the standard — do not emit:** the older single-object shape still sitting
+in `valmet-vendor` (9 keys incl. `file_inventory`, `lane`) and in
+`worktree`/`cifixwt` (7 keys). Legacy variant, not a second format.
+
 ---
 
 ## 3. Delta paydown order (each step is a separate commit + gate)
@@ -278,7 +334,7 @@ Pipeline files: one concept per file, name = concept (`frame.py`, `fields.py`,
 | step | what | risk | gate |
 |---|---|---|---|
 | **S0** | docs pass: rewrite `architecture.md`, `module-map.md`, `mechanisms.md`; move dated review artefacts to `docs/archive/`; delete stale root review files + `CHANGELOG_R12*`; update `README.md` to the §2 layers | none (docs only) | `docs_drift_check` + module-map regeneration diff |
-| **S1** | config truthing (D1): add `owner_lane`; generate `plugin.yaml.config_schema` from `schema.py`; add the drift pin; generate `docs/config-reference.md` | low (generated only) | pin: generated == committed; 212 keys present |
+| **S1** | config truthing (D1): add `owner_lane`; generate `plugin.yaml.config_schema` from `schema.py`; add the drift pin; generate `docs/config-reference.md`; **add `project_knowledge.json` (JSONL, §2.6) + `.github/scripts/knowledge.py` generator + staleness pin** | low (generated only) | pin: generated == committed; 212 keys present; knowledge generator idempotent; `change_tracking.file_hashes` clean |
 | **S2** | mechanical moves (D2, D3, D12, D11 partial): move files into target packages keeping `__init__` re-export shims so no importer breaks; delete the three root shim modules after the last importer is moved | low-medium | full suite name-diff vs base: zero new reds |
 | **S3** | lane verticalisation (D7, D8): per-lane `knobs.py` + entry rename; move `decision.py` split; move anchor/audit under `frontier/` | medium | pins for each lane's public entry + suite delta |
 | **S4** | dedupe (D5, D6): one detection registry; retire `debug_banner.py`; merge the 4 classifier surfaces into `pipeline/detect/{semantic,intent,structural}.py` | medium | behaviour battery (emit audit) before/after |
