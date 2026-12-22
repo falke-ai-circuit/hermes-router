@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.31.2
+
+- **M118 decision lane — option-quality grounding uses the session context too.**
+  `decision.option_quality(options, objective_text, context_text="")` now grounds labels against
+  objective tokens UNION context tokens (grounding skipped when both are empty).
+  `decision_midturn._option_quality_gate` passes the anchor's `session_context` plus
+  `session_context_before(...)` capped at 4000 chars, so sibling-file forks (`edit MEMORY.md` /
+  `edit MEMORY.md.bak`) are no longer rejected as `ungrounded` when the ask text never names the
+  file. Pins: `tests/delivery/test_m118_option_grounding_context.py`.
+
 ## 6.31.1
 
 - **M117 decision lane — option-quality detector + GOAL/MILESTONE emit fields.**
