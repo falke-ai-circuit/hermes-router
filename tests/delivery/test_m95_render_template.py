@@ -51,7 +51,7 @@ def test_p1_block_shape():
     assert "▌**READ**" in blk
     assert unc_template.VERSION == "RENDER/1"
     assert unc_template.FIELDS == (
-        "READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS")
+        "READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS", "DIALS")
     assert unc_template.STATUS_FIELD == "STATUS"
     assert unc_template.DOMAIN_FIELD == "DOMAIN"
     assert unc_template.BODY_FIELD == "BODY"

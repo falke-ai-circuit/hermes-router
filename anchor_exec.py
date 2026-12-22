@@ -2213,10 +2213,16 @@ def build_orientation_frame(ask: str, self_reflect_block: str = "",
     truncating this string. Never raises.
     """
     try:
+        try:
+            from .features.banners import emit_fields as _ef
+            _fields = _ef.frontier_fields_instruction()
+        except Exception:  # noqa: BLE001 — contract block is best-effort
+            _fields = ""
         return (ORIENTATION_FRAME_PREAMBLE
                 + str(ask or "")[:orientation_ask_cap()]
                 + str(self_reflect_block or "")
-                + str(causal_block or ""))
+                + str(causal_block or "")
+                + _fields)
     except Exception:  # noqa: BLE001 — frame build is best-effort
         return ORIENTATION_FRAME_PREAMBLE + str(ask or "")
 

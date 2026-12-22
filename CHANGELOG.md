@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.32.0 — M121 unified EMIT-FIELDS schema on every lane
+
+- **M121 (both seams, all lanes):** every lane emit fills the shared spine via
+  `emit_fields.compose()`. Frontier: the PRE/POST prompts ask for the
+  `▌**READ**`/`TAKE`/`SHADOW`/`LIMITS`/`FRONTIER.POV.*`/`FRONTIER.CLAIM.*`
+  field grammar (`emit_fields.FRONTIER_FIELDS_INSTRUCTION`); `_frontier_fields`
+  claims `READ:`/`LIMITS:`/`SHADOW:`, the four claim lines (`FRONTIER.CLAIM.*`)
+  and `gates:` (`FRONTIER.GATES`); `DIALS` and `FRONTIER.WINNING` are derived
+  from `povs.dials_from_claims` / `povs.winning_voice` (omitted when None).
+  Decision: `build_envelope` carries `envelope["ask"]` (whitespace-collapsed,
+  capped 200, omitted when empty); both renderers share
+  `_decision_spine_fields()` and emit `READ`, `TAKE`, `SHADOW` (chosen option's
+  `risk`), `LIMITS` and `DIALS` (verdict mindset adjustments) from their own
+  sources only. Uncensored: `DIALS` added to the RENDER/1 contract as an
+  optional field and to `unc_template.FIELDS` (optional for `missing`). Pins:
+  `tests/emit_schema/test_m121_unified_fields.py`.
+
 ## 6.31.2
 
 - **M120 decision lane — midturn signature cooldown removed.** `decision_midturn._handle_hit`

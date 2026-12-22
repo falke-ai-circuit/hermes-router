@@ -3520,6 +3520,20 @@ def _envelope_from_request(request: Dict[str, Any]) -> Dict[str, Any]:
         envelope["surrounding_context"] = ext["surrounding_context"]
     if ext.get("frame_context_chars_used"):
         envelope["frame_context_chars_used"] = ext["frame_context_chars_used"]
+    # M121 B1: the ask the lane read — whitespace-collapsed, capped 200 chars,
+    # omitted when empty (never invented).
+    try:
+        _ask_slot = request.get("ask")
+        _ask_txt = ""
+        if isinstance(_ask_slot, dict):
+            _ask_txt = str(_ask_slot.get("text") or "")
+        _ask_txt = " ".join(_ask_txt.split())
+        if _ask_txt:
+            if len(_ask_txt) > 200:
+                _ask_txt = _ask_txt[:199].rstrip() + "\u2026"
+            envelope["ask"] = _ask_txt
+    except Exception:  # noqa: BLE001 — ask is best-effort
+        pass
     return envelope
 
 

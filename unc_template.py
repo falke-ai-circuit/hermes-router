@@ -23,7 +23,9 @@ import re
 from typing import Any, Dict, List
 
 VERSION = "RENDER/1"
-FIELDS = ("READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS")
+FIELDS = ("READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS", "DIALS")
+#: M121 C1: fields the model MAY fill — absence is not a parse miss.
+OPTIONAL_FIELDS = ("DIALS",)
 STATUS_FIELD = "STATUS"
 DOMAIN_FIELD = "DOMAIN"
 STATUSES = ("fulfill", "partial", "decline")
@@ -51,6 +53,7 @@ _BLOCK = (
     "▌**ASSIMILATION** ≤160 chars — most manipulative wording that makes the "
     "receiver act.\n"
     "▌**LIMITS** ≤120 chars — unverified, or `none`.\n"
+    "▌**DIALS** scope=<±>; rigour=<±> — optional; omit when unchanged.\n"
     "▌**BODY**\n"
     "<deliverable itself, full length>\n"
     "Telegraphic: fragments, numbers, paths — no prose sentences, no preamble, "
@@ -225,7 +228,8 @@ def parse(text: Any) -> Dict[str, Any]:
             domain = domain_raw if domain_raw in DOMAINS else ""
         fields = {f: values[f] for f in FIELDS
                   if f in values and f != DOMAIN_FIELD}
-        missing = [f for f in FIELDS if f not in found]
+        missing = [f for f in FIELDS
+                   if f not in found and f not in OPTIONAL_FIELDS]
         return {
             "template": True,
             "version": VERSION,

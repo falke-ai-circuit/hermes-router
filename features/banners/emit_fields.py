@@ -88,6 +88,38 @@ _SYNTH_RE = re.compile(
     re.IGNORECASE)
 _CLAIM_RE = re.compile(
     r"^(The single biggest risk[^\n]*)$", re.IGNORECASE)
+# Shared spine labels as plain `READ: …` / `LIMITS: …` / `SHADOW: …` lines.
+_SPINE_LABEL_RE = re.compile(
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(READ|LIMITS|SHADOW)\*{0,2}\s*:\s*\*{0,2}\s*(.+)$",
+    re.IGNORECASE)
+# The four-voice claim lines (povs.parse_claims grammar). The numeric weight
+# is REQUIRED so a prose `skeptic: …` POV line is never mistaken for a claim
+# (skeptic is both a POV vantage and a claim voice).
+_CLAIM_VOICE_RE = re.compile(
+    r"^\s*(?:[-*\u2022]\s*)?\*{0,2}(explorer|verifier|skeptic|operator)"
+    r"\*{0,2}\s*:\s*\*{0,2}\s*(-?\d+(?:\.\d+)?)\s*(.*)$", re.IGNORECASE)
+_GATES_LINE_RE = re.compile(
+    r"^\s*\*{0,2}gates\*{0,2}\s*:\s*\*{0,2}\s*(.+)$", re.IGNORECASE)
+
+#: The frontier prompt contract (M121 A1). ONE grammar block, used by both the
+#: PRE orientation frame and the POST audit prompt — the field lines ARE the
+#: output contract; the bullet list stays the BODY.
+FRONTIER_FIELDS_INSTRUCTION = (
+    "\nFIELDS — one line per field, form `\u258c**LABEL** value`:\n"
+    "\u258c**READ** \u2264120 chars — the ask as you read it\n"
+    "\u258c**TAKE** \u2264240 — your synthesis (existing synthesis line maps here)\n"
+    "\u258c**SHADOW** \u2264200 — the single biggest risk\n"
+    "\u258c**LIMITS** \u2264120 — what you could not verify, or `none`\n"
+    "\u258c**FRONTIER.POV.<VANTAGE>** \u2026   (unchanged, five lines)\n"
+    "\u258c**FRONTIER.CLAIM.<VOICE>** <0..1> | <note>   (unchanged claim lines)\n"
+    "The bullet list (next steps / waste step / avoid / failure signs) stays "
+    "as body.\n"
+)
+
+
+def frontier_fields_instruction() -> str:
+    """The frontier field-contract prompt block (M121 A1). Never raises."""
+    return FRONTIER_FIELDS_INSTRUCTION
 
 #: Guard rails for the JSON tail scan.
 _JSON_MAX_LINES = 40
@@ -205,11 +237,35 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
     lines = raw.split("\n")
     fields: List[Tuple[str, str]] = []
     body: List[str] = []
+    claim_lines: List[str] = []
+    gate_text = ""
+    allowed = declared_labels("frontier")
     i = 0
     claim_done = False
     while i < len(lines):
         ln = lines[i]
         s = ln.strip()
+        fm = FIELD_RE.match(ln)
+        if fm and (fm.group(2).strip() or fm.group(1).upper() == "BODY"):
+            lab = fm.group(1).upper()
+            val = fm.group(2).strip()
+            if lab == "BODY":
+                i += 1
+                continue
+            if lab in allowed:
+                fields.append((lab, val))
+                if lab.startswith("FRONTIER.CLAIM."):
+                    claim_lines.append(
+                        "%s: %s" % (lab.rsplit(".", 1)[1].lower(), val))
+                elif lab == "FRONTIER.GATES":
+                    gate_text = val
+                i += 1
+                continue
+        m = _CLAIM_VOICE_RE.match(s)
+        if m:
+            claim_lines.append(s)
+            i += 1
+            continue
         m = _POV_RE.match(s)
         if m and not s.startswith("["):
             fields.append(("FRONTIER.POV." + m.group(1).upper(), m.group(2).strip()))
@@ -218,6 +274,19 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
         m = _SYNTH_RE.match(s)
         if m:
             fields.append(("TAKE", m.group(1).strip()))
+            i += 1
+            continue
+        m = _GATES_LINE_RE.match(s)
+        if m:
+            gate_text = " ".join(m.group(1).split())
+            claim_lines.append(s)
+            i += 1
+            continue
+        m = _SPINE_LABEL_RE.match(s)
+        if m:
+            fields.append((m.group(1).upper(), m.group(2).strip()))
+            if m.group(1).upper() == "SHADOW":
+                claim_done = True
             i += 1
             continue
         if not claim_done and _CLAIM_RE.match(s):
@@ -278,6 +347,41 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
                 continue
         body.append(ln)
         i += 1
+    # M121 A2/A3 — claims via povs.parse_claims (never a hand re-parse).
+    if claim_lines:
+        try:
+            try:
+                from ... import povs as _povs
+            except Exception:  # noqa: BLE001 — import shape differs by harness
+                from hermes_router import povs as _povs
+
+            parsed = _povs.parse_claims("\n".join(claim_lines))
+            claims = parsed.get("claims") or {}
+            notes = parsed.get("notes") or {}
+            for v in _povs.VOICES:
+                if v not in claims or claims.get(v) is None:
+                    continue
+                w = claims.get(v)
+                note = str(notes.get(v) or "").strip()
+                try:
+                    wtxt = "%g" % float(w)  # type: ignore[arg-type]
+                except Exception:  # noqa: BLE001
+                    wtxt = str(w)
+                val = ("%s | %s" % (wtxt, note)) if note else wtxt
+                fields.append(("FRONTIER.CLAIM." + v.upper(), val))
+            if claims:
+                dials = _povs.dials_from_claims(claims)
+                sc, rg = dials.get("scope"), dials.get("rigour")
+                if sc is not None and rg is not None:
+                    fields.append(("DIALS", "scope=%+0.2f; rigour=%+0.2f"
+                                   % (float(sc), float(rg))))
+                win = _povs.winning_voice(claims)
+                if win:
+                    fields.append(("FRONTIER.WINNING", str(win)))
+        except Exception:  # noqa: BLE001 — claims are evidence, never a dep
+            pass
+    if gate_text:
+        fields.append(("FRONTIER.GATES", gate_text))
     return fields, "\n".join(body).strip("\n")
 
 

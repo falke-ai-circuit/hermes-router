@@ -2079,6 +2079,54 @@ def _decision_milestone_value(envelope: Dict[str, Any]) -> str:
     return val or _decision_goal_value(envelope, "task")
 
 
+def _decision_spine_fields(verdict: Dict[str, Any],
+                           envelope: Dict[str, Any],
+                           shown: str,
+                           limits: str = "") -> List[str]:
+    """M121 B5 — the ONE shared-spine builder for both decision renderers.
+
+    Emits READ, TAKE, SHADOW, LIMITS, DIALS in SHARED_FIELDS order; every
+    field is omitted when the envelope/verdict has no source for it (never
+    invented). Never raises.
+    """
+    try:
+        from .features.banners import emit_fields as _ef
+
+        out: List[str] = []
+        ask = str((envelope or {}).get("ask") or "").strip()
+        out.append(_ef.field_line("READ", ask))
+        out.append(_ef.field_line("TAKE", shown))
+        # SHADOW = the risk of the CHOSEN option (envelope-carried only).
+        choice = str((verdict or {}).get("choice") or "").strip()
+        risk = ""
+        for o in ((envelope or {}).get("options") or []):
+            if not isinstance(o, dict):
+                continue
+            if str(o.get("id") or "") == choice:
+                risk = str(o.get("risk") or "").strip()
+                break
+        if risk:
+            out.append(_ef.field_line("SHADOW", "risk: %s" % risk))
+        out.append(_ef.field_line("LIMITS", limits))
+        # DIALS = the verdict's mindset adjustments (scope / rigour).
+        mind = (verdict or {}).get("mindset")
+        if isinstance(mind, dict):
+            parts: List[str] = []
+            for drive in ("scope", "rigour"):
+                v = mind.get(drive)
+                if v is None:
+                    continue
+                try:
+                    parts.append("%s=%+0.2f" % (drive, float(v)))
+                except Exception:  # noqa: BLE001 — non-numeric omitted
+                    continue
+            if parts:
+                out.append(_ef.field_line("DIALS", "; ".join(parts)))
+        return [x for x in out if x]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _render_execution_fork_note(verdict: Dict[str, Any],
                                 envelope: Dict[str, Any]) -> str:
     """R34-8b 'execution' register: the fork note as an EMIT-FIELDS block.
@@ -2100,23 +2148,26 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
         shown = label or choice or "none — no clear lead"
         fork = str((envelope or {}).get("fork_class") or "").strip()
         conf = float((verdict or {}).get("confidence") or 0.0)
-        lines = [
-            FORK_NOTE_HEAD,
-            _ef.field_line("LIMITS", "advisory only — never a command"),
-            _ef.field_line("DECISION.GOAL",
-                           _decision_goal_value(envelope, "final_objective")),
-            _ef.field_line("DECISION.MILESTONE",
-                           _decision_milestone_value(envelope)),
-            _ef.field_line("DECISION.OPTIONS",
-                           _decision_options_text(envelope)),
-            _ef.field_line("DECISION.WEIGHTS",
-                           _decision_weights_text(verdict, envelope)),
-            _ef.field_line("DECISION.CHOICE", shown),
-            _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
-            _ef.field_line("DECISION.FORK", fork),
-            _ef.field_line("DECISION.FRAME", "execution"),
-            FORK_NOTE_DIRECTIVE,
-        ]
+        lines = (
+            [FORK_NOTE_HEAD]
+            + _decision_spine_fields(verdict, envelope, shown,
+                                     limits="advisory only — never a command")
+            + [
+                _ef.field_line("DECISION.GOAL",
+                               _decision_goal_value(envelope, "final_objective")),
+                _ef.field_line("DECISION.MILESTONE",
+                               _decision_milestone_value(envelope)),
+                _ef.field_line("DECISION.OPTIONS",
+                               _decision_options_text(envelope)),
+                _ef.field_line("DECISION.WEIGHTS",
+                               _decision_weights_text(verdict, envelope)),
+                _ef.field_line("DECISION.CHOICE", shown),
+                _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
+                _ef.field_line("DECISION.FORK", fork),
+                _ef.field_line("DECISION.FRAME", "execution"),
+                FORK_NOTE_DIRECTIVE,
+            ]
+        )
         head = "\n".join(x for x in lines if x)
         if len(head) > FORK_NOTE_MAX_CHARS:
             head = head[:FORK_NOTE_MAX_CHARS - 1].rstrip() + "…"
@@ -2162,20 +2213,20 @@ def _render_collapsed_route(verdict: Dict[str, Any],
 
         conf = float((verdict or {}).get("confidence") or 0.0)
         fork = str((envelope or {}).get("fork_class") or "").strip()
-        _lines = [ADVISORY_HEADER,
-                  _ef.field_line("TAKE", label),
-                  _ef.field_line("DECISION.GOAL",
-                                 _decision_goal_value(envelope, "final_objective")),
-                  _ef.field_line("DECISION.MILESTONE",
-                                 _decision_milestone_value(envelope)),
-                  _ef.field_line("DECISION.OPTIONS",
-                                 _decision_options_text(envelope)),
-                  _ef.field_line("DECISION.WEIGHTS",
-                                 _decision_weights_text(verdict, envelope)),
-                  _ef.field_line("DECISION.CHOICE", label),
-                  _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
-                  _ef.field_line("DECISION.FORK", fork),
-                  _ef.field_line("DECISION.FRAME", "impulse")]
+        _lines = ([ADVISORY_HEADER]
+                  + _decision_spine_fields(verdict, envelope, label)
+                  + [_ef.field_line("DECISION.GOAL",
+                                    _decision_goal_value(envelope, "final_objective")),
+                     _ef.field_line("DECISION.MILESTONE",
+                                    _decision_milestone_value(envelope)),
+                     _ef.field_line("DECISION.OPTIONS",
+                                    _decision_options_text(envelope)),
+                     _ef.field_line("DECISION.WEIGHTS",
+                                    _decision_weights_text(verdict, envelope)),
+                     _ef.field_line("DECISION.CHOICE", label),
+                     _ef.field_line("DECISION.CONFIDENCE", "%.2f" % conf),
+                     _ef.field_line("DECISION.FORK", fork),
+                     _ef.field_line("DECISION.FRAME", "impulse")])
         return "\n".join(x for x in _lines if x)
     except Exception:  # noqa: BLE001
         return ""

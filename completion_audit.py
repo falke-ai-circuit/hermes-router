@@ -2359,6 +2359,15 @@ def _pov_active(ask: str) -> bool:
         return False
 
 
+def _frontier_field_contract() -> str:
+    """M121 A1: the shared spine field grammar block (same bytes as PRE)."""
+    try:
+        from .features.banners import emit_fields as _ef
+        return _ef.frontier_fields_instruction()
+    except Exception:  # noqa: BLE001 — contract block is best-effort
+        return ""
+
+
 def _pov_instruction() -> str:
     """Multi-POV consult (R34-19, true higher-self): FIVE vantages in ONE
     call — a single prompt containing all five, never five billed calls
@@ -2385,7 +2394,8 @@ def _pov_instruction() -> str:
         "One short line per vantage, then ONE synthesis line that "
         "integrates all five. Extend the final JSON object with: "
         "\"povs\": [{\"stance\": \"practitioner|outsider|skeptic|"
-        "world-knowledge|person\", \"note\": \"...\"}] (all five, terse).\n")
+        "world-knowledge|person\", \"note\": \"...\"}] (all five, terse).\n"
+    ) + _frontier_field_contract()
 
 
 def _ask_declared_adversarial(ask: str) -> bool:
@@ -2562,7 +2572,8 @@ def _audit_payload(ask: str, work: str, response_text: str, max_chars: int,
         "- Genuinely good: what is solid and should stand?\n"
         "- Could/should be better: what feels off, thin, or off-target?"
         + _sense_check_verdict_json()
-        + (_pov_instruction() if _pov_active(ask) else "")
+        + (_pov_instruction() if _pov_active(ask)
+           else _frontier_field_contract())
         # R10-3 (rider 10, B1): the adversarial attack element rides ONLY
         # when the ASK declared it ('challenge this:' / 'am i missing
         # something' standalone directive lines, or the family wording

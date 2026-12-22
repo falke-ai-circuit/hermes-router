@@ -146,6 +146,15 @@ duplicate of the prose lines and is dropped (machine ledger only); everything
 else (frame + body) stays under `BODY`. A lane with no parsable fields is
 returned unchanged — a field is never invented.
 
+M121 fills the spine on every lane: frontier parses `READ`/`LIMITS`/`SHADOW`,
+the four claim lines (`FRONTIER.CLAIM.*`) and `gates:` (`FRONTIER.GATES`), and
+derives `DIALS` (`scope=%+0.2f; rigour=%+0.2f`) and `FRONTIER.WINNING` from
+`povs` (omitted when None); decision carries `envelope["ask"]` as `READ`, the
+chosen option's `risk` as `SHADOW` (`risk: <value>`), the verdict mindset
+adjustments as `DIALS`, and `TAKE` as the chosen option label on both
+renderers via one `_decision_spine_fields()` builder; uncensored adds `DIALS`
+as an optional RENDER/1 field. A lane with no source omits the field.
+
 ## 4. Banner line — the ONE cell template
 
 `features/banners/turn_record.py::_render_cells`, framed by the emitter:
