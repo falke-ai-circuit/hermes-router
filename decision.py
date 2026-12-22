@@ -1808,6 +1808,113 @@ def option_ids(options: List[str]) -> List[str]:
         return []
 
 
+#: M117 — option-quality detector (admission gate, pure/deterministic).
+_OPTION_STOPWORDS = frozenset((
+    "that", "this", "these", "those", "with", "from", "into", "onto",
+    "over", "under", "about", "after", "before", "then", "than", "when",
+    "where", "which", "while", "what", "will", "would", "could", "should",
+    "have", "been", "being", "were", "they", "them", "their", "there",
+    "here", "also", "more", "most", "some", "such", "only", "just", "very",
+    "each", "every", "other", "another", "same", "both", "either", "neither",
+    "does", "done", "doing", "make", "made", "like", "upon", "within",
+    "without", "because", "since", "until", "unless", "though", "although",
+    "your", "yours", "ours", "you", "for", "and", "the", "are", "not",
+    "but", "can", "may", "all", "any", "use", "used", "using",
+))
+
+
+def _option_significant_tokens(text: str) -> set:
+    """Lowercased tokens len >= 4, not stopwords; identifiers are split on
+    underscores so `test_m49_02_aux_cause.py` yields `cause`."""
+    out = set()
+    try:
+        low = str(text or "").lower()
+        for tok in re.findall(r"[a-z0-9_]+", low):
+            for part in tok.split("_"):
+                if len(part) >= 4 and part not in _OPTION_STOPWORDS:
+                    out.add(part)
+    except Exception:  # noqa: BLE001 — tokenising never raises
+        return set()
+    return out
+
+
+def _option_token_roots(tokens: set) -> set:
+    """3-character roots of the significant tokens (shared stem test)."""
+    roots = set()
+    for tok in tokens or ():
+        for i in range(len(tok) - 2):
+            roots.add(tok[i:i + 3])
+    return roots
+
+
+def option_quality(options: List[Dict[str, Any]], objective_text: str
+                   ) -> Tuple[bool, str]:
+    """M117 — is this option set a usable decision fork? (pure, deterministic)
+
+    `options` are envelope option dicts with `id`/`label`; `objective_text`
+    is `final_objective + "\\n" + rolling_task`. Returns (True, "") when the
+    set is admissible, else (False, reason) for the first failing check:
+    `not_separable`, `fragment_short`, `fragment_markup`, `dangling`,
+    `question_leak`, `truncated_cap`, `ungrounded`. No model call; never
+    raises.
+    """
+    try:
+        labels: List[str] = []
+        for o in options or []:
+            if isinstance(o, dict):
+                lab = str(o.get("label") or "")
+            else:
+                lab = str(o or "")
+            labels.append(lab.strip())
+        if not labels:
+            return False, "not_separable"
+        norm = [re.sub(r"\s+", " ", lab.lower()).strip() for lab in labels]
+        distinct = {n for n in norm if n}
+        if len(distinct) < 2:
+            return False, "not_separable"
+        for i, a in enumerate(norm):
+            for j, b in enumerate(norm):
+                if i == j or not a or not b or a == b:
+                    continue
+                ta, tb = a.split(), b.split()
+                if ta and len(ta) <= len(tb):
+                    for k in range(len(tb) - len(ta) + 1):
+                        if tb[k:k + len(ta)] == ta:
+                            return False, "not_separable"
+        for lab in labels:
+            if "**" in lab or lab.startswith(("#", "- ", "|", ">")):
+                return False, "fragment_markup"
+        for lab in labels:
+            low = lab.lower()
+            if low.endswith((",", ":", ";", " or", " and")):
+                return False, "dangling"
+        for lab in labels:
+            if "?" in lab:
+                return False, "question_leak"
+        for lab in labels:
+            if len(lab) >= 115:
+                return False, "truncated_cap"
+        obj_tokens = _option_significant_tokens(objective_text)
+        if obj_tokens:
+            label_tokens = set()
+            for lab in labels:
+                label_tokens |= _option_significant_tokens(lab)
+            # A label grounds when it shares a significant token with the
+            # objective, or a 3-char token root (shared stem — the calibration
+            # fixture pins descriptive labels like "render"/"order" as
+            # grounded against a goal phrased in different words).
+            if not (label_tokens & obj_tokens):
+                if not (_option_token_roots(label_tokens)
+                        & _option_token_roots(obj_tokens)):
+                    return False, "ungrounded"
+        for lab in labels:
+            if len(lab) < 12:
+                return False, "fragment_short"
+        return True, ""
+    except Exception:  # noqa: BLE001 — a detector never costs a consult
+        return True, ""
+
+
 def fork_class(text: str, options: List[str]) -> str:
     """Fork class per spec §7 stratification. Never raises."""
     try:

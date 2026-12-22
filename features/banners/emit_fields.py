@@ -61,7 +61,8 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
         "FRONTIER.GATES",
         "FRONTIER.WINNING",
     ),
-    "decision": ("DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
+    "decision": ("DECISION.GOAL", "DECISION.MILESTONE",
+                 "DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
                  "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
     "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
 }

@@ -914,6 +914,9 @@ def on_terminal_output(session_id: str, tool_name: str, result: Any,
             _log(session_id, "injection_flagged_fork_preserved",
                  family="prompt_injection", signal=str(_inj_sig),
                  tool=str(tool_name or ""), seam=seam)
+        if not _option_quality_gate(session_id, opts, cfg, tool_name, seam,
+                                    mode):
+            return
         _handle_hit(str(session_id), str(tool_name or ""), text, opts, cfg,
                     mode, seam)
     except Exception:  # noqa: BLE001 — fail-open, never break the tool result
@@ -1130,6 +1133,10 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
                      family="envelope", options=len(opts),
                      tool=str(msg.get("name") or "turn_sweep"),
                      seam=SEAM_TURN_BOUNDARY, why="delta_no_options")
+            if not _option_quality_gate(
+                    key, opts, cfg, str(msg.get("name") or "turn_sweep"),
+                    SEAM_TURN_BOUNDARY, mode):
+                continue
             _handle_hit(key, str(msg.get("name") or "turn_sweep"), text,
                         opts, cfg, mode, SEAM_TURN_BOUNDARY)
     except Exception:  # noqa: BLE001 — fail-open, never break the provider call
@@ -1162,6 +1169,35 @@ def _is_off_task_fork(session_id: str, opts: List[str]) -> bool:
         return bool(_CODE_WORK_RE.search(ask))
     except Exception:  # noqa: BLE001
         return False
+
+
+def _option_quality_gate(session_id: str, opts: List[str],
+                         cfg: Dict[str, Any], tool_name: str,
+                         seam: str, mode: str) -> bool:
+    """M117 admission gate: an option set that fails decision.option_quality
+    is NOT consulted and emits no block — `midturn_suppressed` with
+    `reason=option_quality:<sub_reason>`. True when the consult may run.
+    Never raises (fail-open)."""
+    try:
+        options = [{"id": "opt-%d" % (i + 1), "label": str(o)}
+                   for i, o in enumerate(opts or [])]
+        objective = ""
+        try:
+            anchor = _dec.session_anchor(str(session_id))
+            objective = "%s\n%s" % (
+                str(anchor.get("final_objective") or ""),
+                str(anchor.get("rolling_task") or ""))
+        except Exception:  # noqa: BLE001 — no anchor = no grounding data
+            objective = ""
+        ok, why = _dec.option_quality(options, objective)
+        if ok:
+            return True
+        _log(session_id, "midturn_suppressed",
+             reason="option_quality:%s" % str(why or ""),
+             mode=mode, tool=str(tool_name or ""), seam=seam)
+        return False
+    except Exception:  # noqa: BLE001 — admission must never raise
+        return True
 
 
 def _handle_hit(session_id: str, tool_name: str, text: str,
@@ -2022,6 +2058,26 @@ def _decision_weights_text(verdict: Dict[str, Any],
         return ""
 
 
+def _decision_goal_value(envelope: Dict[str, Any], key: str) -> str:
+    """M117 — one-line GOAL/MILESTONE value: whitespace collapsed, capped at
+    120 chars with '…', '' when the envelope did not fill the field."""
+    try:
+        val = " ".join(str((envelope or {}).get(key) or "").split())
+    except Exception:  # noqa: BLE001
+        return ""
+    if not val:
+        return ""
+    if len(val) > 120:
+        val = val[:119].rstrip() + "…"
+    return val
+
+
+def _decision_milestone_value(envelope: Dict[str, Any]) -> str:
+    """M117 — MILESTONE is rolling_task, falling back to task when empty."""
+    val = _decision_goal_value(envelope, "rolling_task")
+    return val or _decision_goal_value(envelope, "task")
+
+
 def _render_execution_fork_note(verdict: Dict[str, Any],
                                 envelope: Dict[str, Any]) -> str:
     """R34-8b 'execution' register: the fork note as an EMIT-FIELDS block.
@@ -2046,6 +2102,10 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
         lines = [
             FORK_NOTE_HEAD,
             _ef.field_line("LIMITS", "advisory only — never a command"),
+            _ef.field_line("DECISION.GOAL",
+                           _decision_goal_value(envelope, "final_objective")),
+            _ef.field_line("DECISION.MILESTONE",
+                           _decision_milestone_value(envelope)),
             _ef.field_line("DECISION.OPTIONS",
                            _decision_options_text(envelope)),
             _ef.field_line("DECISION.WEIGHTS",
@@ -2103,6 +2163,10 @@ def _render_collapsed_route(verdict: Dict[str, Any],
         fork = str((envelope or {}).get("fork_class") or "").strip()
         _lines = [ADVISORY_HEADER,
                   _ef.field_line("TAKE", label),
+                  _ef.field_line("DECISION.GOAL",
+                                 _decision_goal_value(envelope, "final_objective")),
+                  _ef.field_line("DECISION.MILESTONE",
+                                 _decision_milestone_value(envelope)),
                   _ef.field_line("DECISION.OPTIONS",
                                  _decision_options_text(envelope)),
                   _ef.field_line("DECISION.WEIGHTS",
