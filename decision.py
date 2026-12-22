@@ -1847,6 +1847,44 @@ def _option_token_roots(tokens: set) -> set:
     return roots
 
 
+# M119 — short-label adjudication (replaces the raw len<12 reject).
+_SHORT_LABEL_STOPWORDS = frozenset((
+    "a", "an", "the", "it", "this", "that", "so", "and", "or", "but", "if",
+    "then", "of", "to", "in", "on", "at", "as", "is", "are", "was", "be",
+    "been", "i", "we", "you", "they", "he", "she", "for", "with", "from",
+    "by", "not", "no", "do", "does", "did", "can", "could", "would",
+    "should", "will", "just", "than", "there", "here",
+))
+_IDENTIFIER_SHAPE_RE = re.compile(r"\.[A-Za-z0-9_]{2,}$|_\w|\d|/")
+_SHORT_LABEL_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9'\-]*")
+
+
+def _short_label_is_fragment(lab: str) -> bool:
+    """M119: is a <12-char label an anaphoric / identifier-less fragment?
+
+    True when any token is a function-word stopword (prose leftover), or the
+    label carries fewer than two content tokens and no identifier shape (file
+    extension, underscore, digit or slash). Pure, deterministic, never raises.
+    """
+    try:
+        s = str(lab or "")
+        low = s.lower()
+        has_shape = bool(_IDENTIFIER_SHAPE_RE.search(s))
+        content = 0
+        for tok in _SHORT_LABEL_TOKEN_RE.findall(low):
+            core = tok.strip("'-")
+            if not core:
+                continue
+            if core in _SHORT_LABEL_STOPWORDS:
+                return True
+            content += 1
+        if not has_shape and content < 2:
+            return True
+        return False
+    except Exception:  # noqa: BLE001 — adjudication never raises
+        return False
+
+
 def option_quality(options: List[Dict[str, Any]], objective_text: str,
                    context_text: str = "") -> Tuple[bool, str]:
     """M117/M118 — is this option set a usable decision fork? (pure, deterministic)
@@ -1885,7 +1923,10 @@ def option_quality(options: List[Dict[str, Any]], objective_text: str,
                         if tb[k:k + len(ta)] == ta:
                             return False, "not_separable"
         for lab in labels:
-            if "**" in lab or lab.startswith(("#", "- ", "|", ">")):
+            if ("**" in lab or "//" in lab or "##" in lab or "===" in lab
+                    or lab.startswith(("#", "- ", "|", ">"))
+                    or re.match(r"^[A-Z]*\d+\)", lab)
+                    or (bool(lab) and not lab[0].isalnum())):
                 return False, "fragment_markup"
         for lab in labels:
             low = lab.lower()
@@ -1913,7 +1954,7 @@ def option_quality(options: List[Dict[str, Any]], objective_text: str,
                         & _option_token_roots(obj_tokens)):
                     return False, "ungrounded"
         for lab in labels:
-            if len(lab) < 12:
+            if len(lab) < 12 and _short_label_is_fragment(lab):
                 return False, "fragment_short"
         return True, ""
     except Exception:  # noqa: BLE001 — a detector never costs a consult
