@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.31.1
+
+- **M117 decision lane — option-quality detector + GOAL/MILESTONE emit fields.**
+  `decision.option_quality(options, objective_text)` is a pure, deterministic admission gate
+  that runs before the consult: `not_separable`, `fragment_short`, `fragment_markup`, `dangling`,
+  `question_leak`, `truncated_cap`, `ungrounded`. A failing option set is suppressed with
+  `midturn_suppressed reason=option_quality:<sub_reason>`.
+  `DECISION.GOAL` (final objective) and `DECISION.MILESTONE` (current task) are declared emit
+  fields before `DECISION.OPTIONS` and emitted by both decision renderers; omitted when empty.
+
 ## 6.31.0 — 2026-12-21 (M112–M114: render ceiling, one emit, per-block render)
 
 - **M112 (`9a9190e`):** `pre_render.MAX_CEILING_S` raised 120 -> 165 s
