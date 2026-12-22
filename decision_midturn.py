@@ -37,7 +37,7 @@ decision extract_options regex. Config gate decision.midturn: shadow
 LEG 2: causal envelope -> backend -> typed verdict -> pending advisory.
 LEG 3: aggregate banner at POST/turn close (one banner, park/consume).
 LEG 4: ledger trigger kind 'midturn_hook' with delta_source='tool_result',
-tool_name, fork signature, mode. 600s signature cooldown; 50/run cap (rows
+tool_name, fork signature, mode. 50/run cap (rows
 beyond cap still recorded); global decision breaker unchanged.
 
 Every public entry is fail-open and never raises.
@@ -169,9 +169,6 @@ def _provider_host_pairs() -> tuple:
 MIDTURN_MODE_KEY = "midturn"
 VALID_MODES = ("shadow", "on", "off")
 
-# Cooldown: per normalized fork signature, 600s (R16 normalized-hash pattern).
-COOLDOWN_SECONDS = 600.0
-
 # Run cap: max verdicts (backend calls) per run. Ledger rows beyond the cap
 # are still recorded; calls are not.
 RUN_CAP = 50
@@ -282,7 +279,6 @@ def _frame_register(cfg: Optional[Dict[str, Any]] = None) -> str:
 
 # Reason codes
 REASON_SHADOW = "shadow"
-REASON_COOLDOWN = "midturn_cooldown"
 REASON_RUN_CAP = "midturn_run_cap"
 
 # -----------------------------------------------------------------------
@@ -295,16 +291,12 @@ _LOCK = threading.Lock()
 #    "pending": [advisory text awaiting the next flush]  # max 1, latest-wins
 #    "last_n": int  # SEAM 2: messages already scanned at a prior turn start}
 _RUNS: Dict[str, Dict[str, Any]] = {}
-# fork signature hash -> last-fire ts
-_COOLDOWN: Dict[str, float] = {}
-_COOLDOWN_MAX_KEYS = 512
 
 
 def reset_midturn() -> None:
     """Test/diagnostic reset. Never raises."""
     with _LOCK:
         _RUNS.clear()
-        _COOLDOWN.clear()
 
 
 def runs_state() -> Dict[str, Dict[str, Any]]:
@@ -1222,21 +1214,12 @@ def _handle_hit(session_id: str, tool_name: str, text: str,
                 opts: List[str], cfg: Dict[str, Any], mode: str,
                 seam: str = SEAM_TERMINAL) -> None:
     """One detected tool-result fork: provenance already cleared, options
-    extracted. Cooldown + run cap + (mode 'on') envelope -> backend ->
+    extracted. Run cap + (mode 'on') envelope -> backend ->
     verdict -> ledger + pending advisory. Shadow: detect + log + ledger
     only. Never raises."""
     try:
         sig = _norm_hash(text)
-        now = time.time()
         with _LOCK:
-            last = _COOLDOWN.get(sig)
-            if last is not None and (now - last) < COOLDOWN_SECONDS:
-                _log(session_id, "midturn_suppressed", reason=REASON_COOLDOWN,
-                     sig=sig, mode=mode, tool=tool_name, seam=seam)
-                return
-            _COOLDOWN[sig] = now
-            while len(_COOLDOWN) > _COOLDOWN_MAX_KEYS:
-                _COOLDOWN.pop(next(iter(_COOLDOWN)))
             st = _state(session_id)
             over_cap = int(st.get("count") or 0) >= RUN_CAP
 

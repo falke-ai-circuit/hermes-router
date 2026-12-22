@@ -2,6 +2,11 @@
 
 ## 6.31.2
 
+- **M120 decision lane — midturn signature cooldown removed.** `decision_midturn._handle_hit`
+  no longer suppresses a repeated fork signature for 600 s: the cooldown gate and its
+  `COOLDOWN_SECONDS` / `REASON_COOLDOWN` / `_COOLDOWN` / `_COOLDOWN_MAX_KEYS` surfaces are deleted.
+  The 50/run cap (`reason=midturn_run_cap`) remains the only rate bound. Pins:
+  `tests/delivery/test_m120_midturn_no_cooldown.py`.
 - **M118 decision lane — option-quality grounding uses the session context too.**
   `decision.option_quality(options, objective_text, context_text="")` now grounds labels against
   objective tokens UNION context tokens (grounding skipped when both are empty).
