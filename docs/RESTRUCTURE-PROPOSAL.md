@@ -1,6 +1,6 @@
 # RESTRUCTURE PROPOSAL — hermes_router
 
-Status: **proposal r4, not applied.** Base: `2edc30d` (= code `f50dee8`, version
+Status: **proposal r5, not applied.** Base: `2edc30d` (= code `f50dee8`, version
 6.32.0). This document is the design anchor for branch `restructure/v7`.
 
 Revision log
@@ -10,7 +10,8 @@ Revision log
 | r1 (`2edc30d`) | first measured pass: size map, target tree, deltas D1–D12, steps S0–S6 |
 | r2 | closes review round 1: analyst re-measurement corrections (totals, D3, D6, D12, D10, rule-3 test that does not exist), reviewer blocking findings F1–F7 (layer edge table, S4 split, docs-drift blindness, missing pins, portability), architect plan (branch/version, milestone gates, parity tiers, per-lane file tiers, classifier non-merge) |
 | r3 | closes review round 2 (N1–N11): rule 3 = direct-edge `forbidden` contracts (no `layers`), baseline re-measured 40+7, drift-check regex + negative control, two dev-import sites + allowlist, coverage 94/136 + Appendix A, E9–E14 edge-by-edge, §2.8 with step+owner, version criterion, S3b parity harness, §1.1 numbers on one convention |
-| r4 (this) | closes review round 3: S5 `layers` clause deleted, boundary count fixed to four, pre-commit/mypy wired into `scripts/ci.sh` at S0, D9 counts re-measured, §2.2 tree regenerated from §2.4 + Appendix A (incl. the six named modules that had no destination), E15 (kernel→pipeline reason tokens), `prompts/` data-layer rule enforced, S4a gate lists all seven quantities, composition-root pin |
+| r4 | closes review round 3: S5 `layers` clause deleted, boundary count fixed to four, pre-commit/mypy wired into `scripts/ci.sh` at S0, D9 counts re-measured, §2.2 tree regenerated from §2.4 + Appendix A (incl. the six named modules that had no destination), E15 (kernel→pipeline reason tokens), `prompts/` data-layer rule enforced, S4a gate lists all seven quantities, composition-root pin |
+| r5 (this) | closes review round 4: `persona_card`/`instinct_frame` → `kernel/contracts/` (no illegal edges; callers listed), D9/D14 pipes escaped and counted at base `2edc30d`, §1.2 says 25 dev, `scripts/*.py` move ordered in S2 while `scripts/*.sh` stay, mypy out of pre-commit (ci.sh only, empty list at S0), six more named modules given destinations, E-table re-ordered, S5 names E8/E10/E13 |
 
 Measured 2026-12-22 on `2edc30d`, Python 3.14.9, pytest 9.2.0, full `tests/`
 with `-m "not live"` unless stated. Counts below are re-measured; r1's totals
@@ -54,8 +55,9 @@ had arithmetic and window errors and are corrected here.
 
 Name-set intersection over the 136 non-`__init__` modules: **94 named in the
 table, 42 unnamed = 12,101 LOC (14.4%)**. All 42 are listed with a destination in
-**Appendix A**. 24 of them are dev instruments (`tools/`, `scripts/`,
-`benchmarks/`) that stay where they are and are not package modules.
+**Appendix A**. **25** of them are dev instruments (`tools/`, `tools/detcorpus/`,
+`benchmarks/`, the 11 `scripts/*.py` files that move to `tools/` at S2, and
+`lane_certify.py`); none are package modules.
 `features/envelope/*` maps to `pipeline/emit/envelope.py` (§2.4).
 
 | cluster | modules today | function |
@@ -123,12 +125,12 @@ pairs / 45 routes at `e846ae9` and is still broken with the hub exempted. There 
 | **D6** | **Banner text has two producers, both live.** `debug_banner.py` (**660** LOC, root) and `features/banners/*` (6 modules). `debug_banner` is referenced **148 times in 27 package files** (142 lines; root-only 66 / 11 files; per-file spot values: `completion_audit.py` 16, `api/commands_config.py` 9, `anchor_exec.py` 5). Not dead: `decision.py` derives `DELIVERED_MARK` from it (`_delivered_mark()`), `anchor_exec.py` calls `_dbf.format_banner`. Retiring it changes emitted bytes → semantics, not dedupe. | grep counts |
 | **D7** | **One lane's code looks like another's.** `decision.py` (6.6k) holds goals/options/weights/frames plus persisted-store access (`_db_path`, `_fts_precedents`) and hourly breaker counters — not a pure lane file. `anchor_exec.py` and `completion_audit.py` are frontier but neither name says so. | module docs |
 | **D8** | **Knob getters scattered.** `pre_render.py` exposes 14 owner-side getters (`frame_style`, `injection_shape`, `ceiling_s`, `gate_wait_s`, …); similar getters live in `decision.py`, `decision_midturn.py`, `anchor_chain.py`, `completion_audit.py`. No per-lane `knobs` module, no typed accessor. | module inventories |
-| **D9** | **Docs are half-historical.** 43 `docs/*.md` (7,903 lines incl. this proposal / 7,334 without it, `cat docs/*.md | wc -l`), 39 `reviews/` dirs, **7** dated review files at root (`ls *REVIEW*.md | wc -l`), 2 `CHANGELOG_R12*` (`R12`, `R12b`) plus `CHANGELOG_R13.md`. Living set: `architecture.md`, `mechanisms.md`, `module-map.md`, `lanes.md`, `operator-guide.md`, `EMIT-SPEC.md`, `BANNER-SPEC.md`, `README.md`. | `ls docs` |
+| **D9** | **Docs are half-historical.** Counted at base `2edc30d`: 43 `docs/*.md`, 7,635 lines; 39 `reviews/` dirs; **7** dated review files at root (`ls *REVIEW*.md \| wc -l`); 2 `CHANGELOG_R12*` (`R12`, `R12b`) plus `CHANGELOG_R13.md`. Living set: `architecture.md`, `mechanisms.md`, `module-map.md`, `lanes.md`, `operator-guide.md`, `EMIT-SPEC.md`, `BANNER-SPEC.md`, `README.md`. | `ls docs` |
 | **D10** | **Tests mirror history, not the code** (458 files, 89,449 LOC). The live baseline is **`tests/baseline_failures.txt`** — measured at HEAD with `baseline_check.read_baseline()`: **40 required + 7 optional = 47 pinned ids, 0 errors**. Its top comment still says "21 red = 9 required + 12 optional" (the 2026-10-31 R78-U M9 re-pin); the file was re-pinned three times after that (M34-19, M36-03 which added 36 required rows, M40-12) — so "only shrinks" is **false**; the rule is **net required-red may not grow** and an addition needs a cited dead id plus a reviewer countersign. Checked by **`scripts/baseline_check.py`** (failure-set equality, junit diff, exit 0/1). r1's "M105: 238 failed / 121 errors" is history, not a gate. The zero-network guard (`tests/conftest.py:201`) is a **standing invariant**, not legacy debt; allowlisting the shim host is a policy decision, not cleanup. | baseline files |
 | **D11** | **Emit path spread over 4 owners**: `features/banners/frame.py`, `emit_fields.py`, `turn_record.lifecycle`, and the decision call sites in `gate/orchestration.py` + `gate/registration.py`. | import edges |
 | **D12** | **Dev-instrument imports exist — 2 sites, not 0 and not 10.** An AST scan (a column-0 grep misses in-function imports) finds `core/turn_provenance.py:322` → `tools.skill_provenance` and `api/router_tools.py:498` → `from tools import approval_context`; both are the **external** Hermes `tools` package. Repo `tools/` (10 modules under `detcorpus/`, no `__init__.py`) is imported by nothing — but it sits on the package root, so after S2 a bare `import tools` from package code can bind the repo directory and **shadow the external package E4 depends on**. | AST import scan; `ls tools` |
 | **D13** | **Import enforcement is blind**: 8 `forbidden` contracts, `allow_indirect_imports = True`, the recorded broken `layers` contract, no test wrapper. | `.importlinter`, `scripts/ci.sh` |
-| **D14** | **`scripts/docs_drift_check.py` matches only `core|features|passes|gate|api|lanes` paths** → once modules move to `kernel/ pipeline/ harness/ surfaces/`, the check reports OK while every new path is invisible. | script |
+| **D14** | **`scripts/docs_drift_check.py` matches only `core\|features\|passes\|gate\|api\|lanes` paths** → once modules move to `kernel/ pipeline/ harness/ surfaces/`, the check reports OK while every new path is invisible. | script |
 | **D15** | **No tag anchors the base**: latest tag is `v6.30.1`; 6.32.0 has no tag on disk. | `git tag` |
 | **D16** | **`/opt/data/plugins/hermes_router` is a shared stale copy at 6.19.5** while the 11 profiles run 6.32.0 — it must never be the A side of a parity comparison. | version files |
 
@@ -197,8 +199,8 @@ pairs / 45 routes at `e846ae9` and is still broken with the hub exempted. There 
 | E11 | `router_core.py` → `route_gate` | both `pipeline/`: allowed intra-layer | pipeline | S2 |
 | E12 | `router_core.py` → `frames` (frontier) | frame text moves to `prompts/frames.py` (data layer) | prompts | S3 |
 | E13 | `completion_audit.py` + `anchor_exec.py` → `router_core`; `completion_audit.py` → `gate.orchestration` (lanes → pipeline, lanes → harness) | the lane calls a pipeline entry function handed in as a port argument, never a module-level import; the edge is inverted when S5 creates the seams | lanes + harness | S5 |
-| E15 | `core/turn_provenance.py:74` → `delivery_decision.REASON_MAIN_COMPLIED` (becomes kernel → pipeline once D4/E1 land) | move the reason tokens into `kernel/contracts/decision.py`; `pipeline/deliver.py` re-exports them | kernel | S2 |
 | E14 | `router_core.py` itself | split along E9–E12: `pipeline/orchestrate.py` keeps only what the seams call. The **per-function destination table is an artefact attached to the S5 spec and signed by the architect before S5 starts** — not a promise inside this document | pipeline | S5 |
+| E15 | `core/turn_provenance.py:74` → `delivery_decision.REASON_MAIN_COMPLIED` (becomes kernel → pipeline once D4/E1 land) | move the reason tokens into `kernel/contracts/decision.py`; `pipeline/deliver.py` re-exports them | kernel | S2 |
 
 ### 2.2 Target tree (annotated)
 
@@ -214,7 +216,7 @@ recommendation as an ADR — see §2.8.)
 │                                #                 config_schema block GENERATED between sentinels
 ├── README.md  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md  INSTALL.md  LICENSE
 ├── .importlinter                # per-boundary forbidden contracts (direct edges) over the §2 paths
-├── .pre-commit-config.yaml      # ruff + mypy (S0)
+├── .pre-commit-config.yaml      # ruff only (S0); mypy runs from scripts/ci.sh
 ├── mypy.ini                     # S0; explicit target list (new modules only)
 ├── docs/
 │   ├── architecture.md          # normative layers + invariants, generated module table
@@ -227,31 +229,34 @@ recommendation as an ADR — see §2.8.)
 │   ├── adr/                     # MADR records (0001 src-layout exception, …)
 │   ├── specs/                   # milestone specs (S5-router-core-split.md = the E14 table)
 │   └── archive/                 # dated review artefacts moved here
+├── .github/workflows/ci.yml     # exists today; runs the same checks as scripts/ci.sh
 ├── kernel/                      # L0 — imports nothing from above
 │   ├── config/    schema.py  access.py  writer.py  generate.py  aux_endpoint.py  budgets.py
-│   ├── state/     store.py  canonical.py  lease.py  ledger.py  inbox.py
+│   │              endpoint_authority.py  provider_derivation.py
+│   ├── state/     store.py  canonical.py  lease.py  ledger.py  inbox.py  suggestions.py
+│   │              session_store.py
 │   ├── telemetry/ log.py  isolate.py  swallow.py  work_signal.py  prices.py  shim_identity.py
 │   └── contracts/ turn.py  facts.py  decision.py  lane.py  format.py  ports.py  errors.py
-│                  patchpoints.py
+│                  patchpoints.py  persona_card.py  instinct_frame.py
 ├── pipeline/                    # L1
 │   ├── orchestrate.py           # the on_* bodies (split from gate/orchestration.py) — S5
 │   ├── detect/    registry.py  domain_gate.py  denial_class.py  softening.py  structural.py
 │   │              classifier.py  semantic_classifier.py  semantic_judge.py  intent_classifier.py
 │   │              intent_judge.py  attestation.py  declaration.py  deferred.py  complexity.py
-│   │              risk.py  normalise.py  instinct.py  patterns/{engine.py,packs/}
+│   │              risk.py  normalise.py  instinct.py  flinch_reason.py  patterns/{engine.py,packs/}
 │   ├── route/     cascade.py  budget.py  caps.py
-│   ├── deliver.py  integrity.py  echo.py
-│   └── emit/      frame.py  fields.py  banner.py  envelope.py  payload.py  provenance.py  element.py
+│   ├── deliver.py  integrity.py  echo.py   # echo.py = echo_guard.py + echo_reprompt.py
+│   └── emit/      frame.py  fields.py  banner.py  kinds.py  envelope.py  payload.py
+│                  provenance.py  element.py  render_payload.py
 ├── lanes/                       # L2
 │   ├── registry.py  builtins.py
 │   ├── uncensored/  lane.py  knobs.py  prompt.py  render.py  template.py  tools.py  accept.py
-│   │                carry.py  persona_card.py  method_card.py  refusal_doctrine.py
-│   │                instinct_frame.py
+│   │                carry.py  method_card.py  refusal_doctrine.py
 │   ├── frontier/    lane.py  knobs.py  anchor.py  consult.py  audit.py  closure.py  povs.py
 │   │                mindset.py
 │   └── decision/    lane.py  knobs.py  midturn.py  extract.py  head.py  log.py  quality.py
 │                    sources.py  signatures.py  miner.py
-├── prompts/                     # data layer — text only; imports nothing but kernel contracts
+├── prompts/                     # data layer; imports nothing but kernel contracts (rule 3)
 │   └── frames.py
 ├── harness/                     # L3
 │   ├── hooks.py  wiring.py
@@ -260,7 +265,10 @@ recommendation as an ADR — see §2.8.)
 ├── surfaces/                    # L4
 │   ├── tools.py                 # router_status / router_control
 │   └── commands/{core.py,config.py,diag.py,runtime.py}
-├── tools/                       # dev only — never imported by package code; absorbs scripts/ at S2
+├── scripts/                     # shell entry points STAY here (ci.sh, gate.sh, install.sh);
+│   │                            #   the 11 *.py tools move to tools/ at S2
+│   ├── ci.sh  gate.sh  install.sh
+├── tools/                       # dev only — never imported by package code; + the 11 scripts/*.py at S2
 │   ├── gen_config_schema.py  gen_module_map.py  gen_lane_table.py  gen_project_knowledge.py
 │   ├── docs_drift_check.py  gate_classify.py  baseline_check.py  shim_deadline.py  lane_certify.py
 │   ├── lane_ab.py  lift_orchestrators.py  replay_cascade.py  rewrite_imports.py  p7_extract.py
@@ -309,19 +317,45 @@ recommendation as an ADR — see §2.8.)
   → `pipeline/detect/`, guard side → `pipeline/integrity.py`.
 - `features/banners/{frame,emit_fields,turn_record,lifecycle,render}.py` →
   `pipeline/emit/{frame,fields,banner,provenance}.py`; `features/envelope/*` →
-  `pipeline/emit/envelope.py`; `debug_banner.py` retires in **S4b**, not S4a
-  (§3) and not by delete.
+  `pipeline/emit/envelope.py`; `provenance_footer.py` →
+  `pipeline/emit/provenance.py`; `element_citation.py` →
+  `pipeline/emit/element.py`; `render_payload.py` →
+  `pipeline/emit/render_payload.py` (holds `render_decision_banner`, line 239 —
+  the D3 duplicate); `debug_banner.py` retires in **S4b**, not S4a (§3) and not
+  by delete.
+- `echo_guard.py` + `echo_reprompt.py` → `pipeline/echo.py`;
+  `flinch_reason.py` → `pipeline/detect/flinch_reason.py`;
+  `suggestions.py` → `kernel/state/suggestions.py`.
+- `api/commands_diag.py` → `surfaces/commands/diag.py`;
+  `api/commands_runtime.py` → `surfaces/commands/runtime.py`;
+  `core/endpoint_authority.py` → `kernel/config/endpoint_authority.py`;
+  `core/provider_derivation.py` → `kernel/config/provider_derivation.py`;
+  `core/session_store.py` → `kernel/state/session_store.py`;
+  `features/banners/kinds.py` → `pipeline/emit/kinds.py`;
+  `features/detection/deferred_intent.py` → `pipeline/detect/deferred.py`;
+  `mindset_note.py` → folded into `lanes/frontier/mindset.py`.
+  **Coverage check**: with these and Appendix A, every one of the 136
+  non-`__init__` modules has a stated destination — the check itself is
+  `tools/gen_module_map.py` at S2 (a module with no destination fails the
+  generator), not a promise.
 - `route_gate.py` → `pipeline/route/cascade.py`; `consult_budget.py` →
   `budget.py`; `features/detection/rule_table.py` → `pipeline/detect/registry.py`.
 - un-censored: `pre_render.py` → `lanes/uncensored/{lane,knobs,prompt,render}.py`;
   `unc_template.py` → `template.py`; `unc_tools.py` → `tools.py`;
   `assimilation.py` → `accept.py`; `reask.py` → `carry.py`; `router.py` → the
-  chain caller inside `lanes/uncensored/render.py`. The prompt-text builders that
-  import a lane module stay in the lane (§rule 3 `prompts/` rule):
-  `persona_card.py` → `lanes/uncensored/persona_card.py`, `method_card.py` →
-  `lanes/uncensored/method_card.py`, `refusal_doctrine.py` →
-  `lanes/uncensored/refusal_doctrine.py`, `instinct_frame.py` →
-  `lanes/uncensored/instinct_frame.py`.
+  chain caller inside `lanes/uncensored/render.py`.
+  **Shared frame builders go to `kernel/contracts/`** because four layers call
+  them: `persona_card.py` (imports only `config_access` + `hermes_constants`) →
+  `kernel/contracts/persona_card.py` and `instinct_frame.py` (imports
+  `persona_card` + `sqlite3`) → `kernel/contracts/instinct_frame.py`. That makes
+  every caller edge legal by construction instead of an exception:
+  `core/canonical.py:132` (→ `kernel/state/canonical.py`, kernel → kernel),
+  `render_payload.py:463` (→ `pipeline/emit/render_payload.py`, pipeline →
+  kernel), `decision.py:2311/2319`, `reflex_lane.py:37` (decision lane → kernel),
+  `anchor_exec.py:2625` / `completion_audit.py:2642` (frontier → kernel).
+  Lane-only prompt builders stay in the lane: `method_card.py` (imports
+  `persona_card`, `router`) → `lanes/uncensored/method_card.py`,
+  `refusal_doctrine.py` → `lanes/uncensored/refusal_doctrine.py`.
 - frontier: `anchor_chain.py` + `anchor_exec.py` → `lanes/frontier/anchor.py`;
   `completion_audit.py` → `lanes/frontier/audit.py`; `complexity.py` →
   `pipeline/detect/complexity.py`; `risk.py` → `pipeline/detect/risk.py`;
@@ -433,7 +467,7 @@ step is deleted rather than kept as aspiration.
 | generated artefacts never hand-edited | single-source practice | `plugin.yaml` config_schema between sentinels; `docs/config-reference.md`; `docs/module-map.md`; `docs/lanes.md`; `project_knowledge.json` | regenerate → `git diff --exit-code` | S1 (config, knowledge), S2 (module map), S3 (lane table) | coder |
 | architecture decision records | MADR (`adr.github.io/madr`) | `docs/adr/NNNN-*.md`; ADR-0001 = the src-layout exception | the milestone accept is refused without the ADR for any deviation taken in that step (architect signs the milestone record) | S0 for ADR-0001, then per step | architect |
 | changelog + semantic versioning | keepachangelog 1.1.0, semver 2.0.0 | `CHANGELOG.md`; the version moves only on an external-visible change | the release commit at S6; `release/6.x` keeps 6.32.x | S6 | conductor |
-| pre-commit hooks (ruff + mypy) | scientific-python guide | `.pre-commit-config.yaml` + `mypy.ini` (explicit new-module target list) | `scripts/ci.sh` gains `pre-commit run --all-files` and `mypy <pinned list>`; both run in the S0 gate | S0 | coder |
+| pre-commit hooks (ruff + mypy) | scientific-python guide | `.pre-commit-config.yaml` (ruff only) + `mypy.ini` with an explicit new-module target list that starts **empty** at S0 | `scripts/ci.sh` gains `pre-commit run --all-files` (ruff) and `mypy <pinned list>`; the S0 gate asserts the mypy step is a no-op on the empty list and becomes load-bearing at S2 when the first new modules land | S0 (ruff) / S2 (mypy active) | coder |
 | flat vs src layout | PYPA "src layout vs flat layout" | **deviation**: repo root stays the package (Hermes loader, `.importlinter root_packages = hermes_router`, `tests/portability/`) | `tests/portability/` (exists, 5 files) | live today; ADR-0001 at S0 | conductor |
 | deprecation policy | shims carry a deadline | every `__init__` re-export shim states its removal milestone in a docstring | `tools/shim_deadline.py`: a shim past its milestone fails CI; no shim outlives one milestone | S2 | coder |
 
@@ -468,14 +502,14 @@ commit series), each with a gate and an abort condition.
 
 | step | deliverable | gate | abort |
 |---|---|---|---|
-| **S0** anchors + tooling: tag `6.32.0` at `2edc30d`; cut `release/6.x`; **rewrite `docs_drift_check.py`'s `PATH_RE` alternation to the target area names** (line 21's `prefixes` list is consulted only after the regex matches, so extending it alone leaves `kernel/…` invisible) **and add a negative control** — a seeded doc row naming a non-existent `kernel/x.py` must exit 1; move dated review artefacts to `docs/archive/`; delete the 2 stale `CHANGELOG_R12*` (+ `CHANGELOG_R13.md`); add `.pre-commit-config.yaml` + `mypy.ini`, and add `pre-commit run --all-files` + `mypy <pinned new-module list>` to `scripts/ci.sh`; write ADR-0001 | drift check exits 0 on the current docs **and** exits 1 on the negative control (both shown in the gate line); `scripts/ci.sh` passes pre-commit + mypy on the pinned list; module-map regeneration diff | none — docs only, revert |
+| **S0** anchors + tooling: tag `6.32.0` at `2edc30d`; cut `release/6.x`; **rewrite `docs_drift_check.py`'s `PATH_RE` alternation to the target area names** (line 21's `prefixes` list is consulted only after the regex matches, so extending it alone leaves `kernel/…` invisible) **and add a negative control** — a seeded doc row naming a non-existent `kernel/x.py` must exit 1; move dated review artefacts to `docs/archive/`; delete the 2 stale `CHANGELOG_R12*` (+ `CHANGELOG_R13.md`); add `.pre-commit-config.yaml` (ruff) + `mypy.ini` (empty target list), add `pre-commit run --all-files` + `mypy <pinned list>` to `scripts/ci.sh`; write ADR-0001 | drift check exits 0 on the current docs **and** exits 1 on the negative control (both shown in the gate line); `scripts/ci.sh` runs ruff and reports the mypy step as a no-op on the empty list; module-map regeneration diff | none — docs only, revert |
 | **S1** config truthing + knowledge: `owner_lane` on every Key; `kernel/config/generate.py` + `tools/gen_config_schema.py`; generate `plugin.yaml.config_schema` + `docs/config-reference.md`; drift pin; `tools/gen_project_knowledge.py` + `project_knowledge.json` + staleness pin (§2.6) | generator idempotence (`git diff --exit-code`); manifest↔SCHEMA both directions; 212 key paths pinned; knowledge file clean | if the manifest entry shape cannot carry nullable/legacy_of → stop, design court |
-| **S2** mechanical moves: `kernel/`, `pipeline/`, `surfaces/`, `tools/` non-importable; `__init__` re-export shims (with deadline docstring); `.importlinter` path lists + per-boundary `forbidden` contracts rewritten in this step; test-file **renames recorded in the move ledger**; `tools/shim_deadline.py`; `tests/test_no_dev_imports.py` (AST, exemption allowlist = the 2 sites in E4); delete the 3 root shim modules only after their last importer moves | full suite name-diff vs base → **zero new reds**, every `MISSING_REQUIRED` has a named new test id; shim-import test; no-dev-imports test; `shim_deadline` check; `lint-imports` with the per-boundary `forbidden` contracts | a move that cannot keep a working shim path → leave it for S3, drop from ledger |
+| **S2** mechanical moves: `kernel/`, `pipeline/`, `surfaces/`, `tools/` non-importable; `__init__` re-export shims (with deadline docstring); `.importlinter` path lists + per-boundary `forbidden` contracts rewritten in this step; test-file **renames recorded in the move ledger**; **the 11 `scripts/*.py` tools move to `tools/` while `scripts/{ci.sh,gate.sh,install.sh}` stay**; `tools/shim_deadline.py`; `tests/test_no_dev_imports.py` (AST, exemption allowlist = the 2 sites in E4); delete the 3 root shim modules only after their last importer moves | full suite name-diff vs base → **zero new reds**, every `MISSING_REQUIRED` has a named new test id; shim-import test; no-dev-imports test; `shim_deadline` check; `lint-imports` with the per-boundary `forbidden` contracts | a move that cannot keep a working shim path → leave it for S3, drop from ledger |
 | **S3** lane verticalisation: per-lane `knobs.py`; `decision.py` store half → `kernel/state` **first**, then lane split; anchor/audit under `lanes/frontier/`; E5 + E7 edges closed; generated lane table | per-lane public-entry pins; raw `cfg.get` banned in lanes/pipeline; lane table regeneration diff | a lane needing a knob read outside `knobs.py` → widen the dataclass, no exception |
 | **S3b** parity harness (precondition for S4a/S4b, because both gates are stated in terms of it): `tools/parity_corpus/` — frozen ~40-ask corpus (battery transcripts, each lane's positive and negative, the four edge classes); recorded LLM/aux port fixtures; `tests/parity/test_replay.py` stub loader | replaying the **base** tree twice gives identical bytes on all seven measured quantities | if the ports cannot be stubbed without editing production code → stop, re-scope S4a/S4b gates to named existing tests |
 | **S4a** behaviour-identical dedupe: one `pipeline/detect/registry.py` table; classifier modules become registry entries with one `Verdict` type; **no indicator/emit change** | S3b Tier-1 replay byte-identical on **all seven** quantities (§4): delivered body, EMIT-FIELDS block, banner bytes, lane-fired event list, `delivered_source`, `case_id`, render chars | any byte difference → revert, split the commit |
 | **S4b** `debug_banner.py` retirement (its own step): runtime trace of the 27 files (148 refs) first; `_delivered_mark()` + `_dbf.format_banner` call sites migrated per owner lane; emit golden added before the first move | the named emit golden + S4a corpus still byte-identical; grep for `debug_banner` → 0 outside tests | trace shows a caller that cannot be migrated → stop, re-scope as S5b |
-| **S5** orchestration split: `harness/` seams + `pipeline/orchestrate.py`; E8 + E13 closed; **the E14 per-function destination table committed at `docs/specs/S5-router-core-split.md` and signed by the architect before the step starts**; kernel upward imports gone; the fourth per-boundary `forbidden` contract live (`allow_indirect_imports = False`; no `layers` contract — it cannot express the ladder) | full suite + shadow canary all three lanes + `lint-imports` green on the per-boundary `forbidden` contracts (`allow_indirect_imports = False`); the transitive-route report is informational only | any lane firing on base and not on canary → freeze, bisect, do not ship a "known difference" |
+| **S5** orchestration split: `harness/` seams + `pipeline/orchestrate.py`; E8, E10, E13 closed; **the E14 per-function destination table committed at `docs/specs/S5-router-core-split.md` and signed by the architect before the step starts**; kernel upward imports gone; the fourth per-boundary `forbidden` contract live (`allow_indirect_imports = False`; no `layers` contract — it cannot express the ladder) | full suite + shadow canary all three lanes + `lint-imports` green on the per-boundary `forbidden` contracts (`allow_indirect_imports = False`); the transitive-route report is informational only | any lane firing on base and not on canary → freeze, bisect, do not ship a "known difference" |
 | **S6** test mirror + legacy red cleanup + release: tests mirror the tree; delete verified-stale swap-contract tests (cited + reviewer countersign); allowlist the shim host **only if** the zero-network invariant is deliberately relaxed (record the ADR); `7.0.0`, tag, CHANGELOG, README | red set shrinks monotonically, zero new reds, every removed pin cited | red set not monotonically shrinking → stop at S5, ship without S6 |
 
 Rule for every step: **pins bite at base** (pin written first, shown red on the
