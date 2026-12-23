@@ -83,7 +83,6 @@ def _wire(monkeypatch):
     monkeypatch.setattr(ca, "audit_mode", lambda: "complex")
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
                         raising=False)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     from hermes_router import risk as _risk
     monkeypatch.setattr(_risk, "risk_enabled", lambda: False, raising=False)
     events = []

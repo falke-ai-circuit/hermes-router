@@ -153,7 +153,6 @@ def test_unpaired_post_logs_paired_false_no_pre(monkeypatch):
     seen = _patch_post(monkeypatch)
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "audit_mode", lambda: "always")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     ca.audit_gate(SID, RESP, ask_override=SHORT_ASK)
     assert seen["calls"] == 1
     pairs = [kw for ev, kw in seen["events"] if ev == "higher_self_pair"]

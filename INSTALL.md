@@ -67,7 +67,6 @@ hermes_router:
   anchor_chain:
     primary: nous://z-ai/glm-5.3     # any OpenAI-compatible endpoint scheme
   persona_card_chars: 2500
-  post_audit_min_turns: 3
 ```
 
 **Zero-config (v3.7.1+):** if you set only `anchor_chain.primary` and omit the

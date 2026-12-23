@@ -44,12 +44,22 @@
 - **Knobs removed from the public config surface** (schema + `plugin.yaml` config_schema +
   `config.example.yaml` + `examples/config.example.yaml` + `api/commands_config.py` whitelist):
   `anchor_chain.daily_cap_usd` (and legacy alias `anchor.daily_cap_usd`), `routing_daily_cap_usd`,
-  `classification.pre_cooldown_seconds`, `complexity.consult_cooldown_turns`,
+  `classification.pre_cooldown_seconds`, `classification.post_audit_min_turns`,
+  `complexity.consult_cooldown_turns`,
   `frontier.consult_cooldown_turns`, `consult_max_per_task`, `consult_min_turns`,
   `consult_post_min_turns`, `complexity.anchor_backoff.{enabled,base_s,max_s,ttl_s}`.
   A profile config that still carries them loads clean: the schema simply no longer declares
   them, so `validate_config()` neither raises nor emits a `config_key_missing` /
   `config_key_type_mismatch` row for them (the fleet's live configs carry them).
+- **POST turn-count cadence removed (review F3).** `router_core.post_audit_min_turns()`
+  (default 3) and the cadence fire arm in `completion_audit.audit_gate`
+  (`_min_turns` / `_turn_n % _min_turns == 0` / `trigger="cadence"`) are deleted together with
+  the `_skip("cadence", ...)` refusal: a turn is fired ONLY by `work_mass_gate` plus the
+  closure / `risk_report` / `negative_low_effort` shape triggers. A turn that none of those
+  owns defers as `audit_gate_skip reason=no_trigger` (never `cadence`).
+  `state.bump_substantive_turn` / `reset_substantive_turn` stay — `passes/dispatcher_pre.py`
+  uses the counter as the PRE/POST same-turn identity token and the gate still bumps it; only
+  the POST cadence read of it is gone.
 - **Kept (unchanged):** PRE complexity gate + `complexity.pre_impact_gate` + benign-brief-frame
   suppression + `pre_mode` shadow/off switches + manual "anchor this" + the `_SWAP_DONE_TTL`
   per-turn dedupe; POST `work_mass_gate` (tools / work_impact_min_files / work_impact_min_mutations)
@@ -62,12 +72,15 @@
   `trigger="pre_cooldown"` rows (`trigger_kind` map + `_NON_FORK_TRIGGERS` kept for old rows);
   (3) `router_core.last_stage_refusal` remains (the `budget_*` prefix is no longer produced);
   (4) `/router cap` is deleted rather than left read-only — spend is shown by `/router status`
-  and `/router stats`; (5) `api/commands_config.py` still lists `post_audit_min_turns` (it is a
-  POST cadence trigger, not a suppression).
-- **Pins:** `tests/routing/test_v633_frontier_trigger_only.py` (six: PRE twice in a row;
+  and `/router stats`; (5) the POST cadence knob is removed from the whitelist too (review F8:
+  it was listed as `classification.post_audit_min_turns` while the reader looked it up at top
+  level) — the only POST fire arms are volume/shape.
+- **Pins:** `tests/routing/test_v633_frontier_trigger_only.py` (ten: PRE twice in a row;
   PRE over the old cap with no `cap_blocked` outcome; POST on the first model turn on work mass;
   complexity gate still suppresses a low-impact ask; work_mass still suppresses a low-volume
-  POST; config tolerates the removed knobs). Deleted suites for the removed features:
+  POST; config tolerates the removed knobs; anchor backoff surface gone; pre-cooldown gone;
+  a volume-less 3rd/6th turn never fires POST (`no_trigger`); work mass fires POST on any turn
+  number). Deleted suites for the removed features:
   `test_m45_25_consult_budget`, `test_m46_06_consult_floor`, `test_m46_07_knob_reader`,
   `test_m46_10_post_floor_rebase`, `test_m47_09_turn_scope`, `test_r16_consult_cooldown`,
   `test_v331_anchor_backoff`, `test_routing_caps`, `test_agent_cap_scope`.

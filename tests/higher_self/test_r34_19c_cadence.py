@@ -1,8 +1,8 @@
-"""R34-19c: cadence never defers a PRE's confirmation.
+"""R34-19c / v6.33.0: there is NO turn-count cadence on the POST gate.
 
-The cadence gate samples ordinary turns. When the higher self spoke at the start
-of this turn, skipping its confirmation means the agent is warned and never told
-how it went — live-caught as `audit_gate_skip turn=1 of=3` on a paired turn.
+The old every-N-substantive-turns arm was a TIME trigger; the owner's rule for
+this lane is "post on volume". A turn with no trigger now defers with the
+generic `no_trigger` label, and the cadence knob does not exist.
 """
 import inspect
 
@@ -10,26 +10,23 @@ from hermes_router import completion_audit as ca
 from hermes_router import router_core
 
 # ordinary mid-work status text: long enough to clear the length floor, not
-# closure-shaped, so the gate can only defer on cadence.
+# closure-shaped, no work mass.
 BODY = "Pin green, moving on. " + ("worklog detail. " * 40)
 
 
-def test_cadence_is_not_bypassed_by_a_pair():
-    """R42: the pairing bypass is gone — a PRE can no longer re-arm cadence.
-    The fire decision is work mass, and the skip is still labelled."""
+def test_no_cadence_arm_in_the_gate():
+    """The fire decision is work mass / shape, never the substantive-turn count."""
     src = inspect.getsource(ca.audit_gate)
     assert "audit_cadence_bypassed_for_pair" not in src
     assert "pair_deferred" not in src
+    assert '"cadence"' not in src
     assert "work_mass_gate" in src and "post_reflection_fired" in src
+    assert not hasattr(router_core, "post_audit_min_turns")
 
 
-def test_cadence_skip_is_labelled(monkeypatch):
-    """A cadence deferral must be DISTINGUISHABLE from a silent decline.
-
-    Behavioural pin (R78U M17b): drive an ordinary, non-firing turn through
-    `audit_gate` and assert the deferral it emits carries reason="cadence" —
-    on the ledger row AND on the thread-local cause token the caller reads.
-    """
+def test_advanced_turn_count_still_skips_with_no_trigger(monkeypatch):
+    """3rd / 6th substantive turn with NO work mass must NOT fire a POST — the
+    skip is labelled `no_trigger`, never `cadence` (v6.33.0 pin)."""
     sid = "sess-r34-19c-cadence"
     events = []
     monkeypatch.setattr(ca, "work_mass_gate", lambda ctx=None: {
@@ -41,13 +38,15 @@ def test_cadence_skip_is_labelled(monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
                         raising=False)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     monkeypatch.setattr(ca, "_log", lambda ev, **kw: events.append((ev, kw)))
 
-    out = ca.audit_gate(sid, BODY, ask_override="continuing with the next pin")
-
-    assert out is None, "a cadence-deferred turn must pass the text through"
-    skips = [kw for ev, kw in events if ev == "audit_gate_skip"]
-    assert any(kw.get("reason") == "cadence" for kw in skips), skips
-    assert ca.gate_cause() == "cadence", (
-        "the cause token must name cadence, not stay empty (silent decline)")
+    for turn in (1, 2, 3, 4, 5, 6):
+        out = ca.audit_gate(sid, BODY,
+                            ask_override="continuing with the next pin %d" % turn)
+        assert out is None, "turn %d: a volume-less POST must not fire" % turn
+        skips = [kw for ev, kw in events if ev == "audit_gate_skip"]
+        assert any(kw.get("reason") == "no_trigger" for kw in skips), skips
+        assert not any(kw.get("reason") == "cadence" for kw in skips), skips
+        assert not any(ev == "post_reflection_fired" for ev, _ in events), events
+    assert ca.gate_cause() == "no_trigger", (
+        "the cause token must name the deferral, not stay empty")

@@ -423,14 +423,6 @@ def _int_knob(name: str, default: int) -> int:
         return default
 
 
-def post_audit_min_turns() -> int:
-    """post_audit_min_turns (int, default 3, 1 = current behavior). Never raises."""
-    try:
-        return max(1, _int_knob("post_audit_min_turns", 3))
-    except Exception:  # noqa: BLE001
-        return 3
-
-
 def aux_consult_min_interval() -> int:
     """complexity.aux_consult_min_interval_sec (int, default 300, 0=disabled)
     via the canonical reader.

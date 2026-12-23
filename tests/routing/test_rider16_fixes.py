@@ -345,7 +345,6 @@ def test_audit_gate_skips_benign_brief_ask(r16_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "_consult_meta",
                         lambda *a, **k: fired.append(1) or {})
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     seen = []
     monkeypatch.setattr(ca, "_log", lambda event, **kw: seen.append(event))
     out = ca.audit_gate(SID, "agent answer text long enough here " + "x"*520,
@@ -366,7 +365,10 @@ def test_audit_gate_unchanged_on_decision_ask(r16_reset, monkeypatch):
                         lambda *a, **k: fired.append(1) or {})
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
+    monkeypatch.setattr(ca, "work_mass_gate", lambda ctx=None: {
+        "fire": True, "tools": 60, "files": 0, "mutations": 0,
+        "thr": 40, "files_thr": 5, "muts_thr": 10, "reason": "mass",
+        "reworks": 0})
     ca.audit_gate(SID, "agent answer text long enough here " + "x" * 520,
                   ask_override="decide which of the two plans we ship")
     assert fired, "decision-imperative ask must keep the audit arm reachable"

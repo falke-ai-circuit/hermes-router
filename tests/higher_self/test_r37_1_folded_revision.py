@@ -69,7 +69,6 @@ def _wire(monkeypatch, revised, note="- The row was never checked before "
     monkeypatch.setattr(ca, "audit_mode", lambda: "always")
     monkeypatch.setattr(ca, "stash_verdict",
                         lambda sid, v: seen.setdefault("stashed", []).append(v))
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
 
     # the persisted row is reconciled over the ENTRY text, like the strip branch
     def _rewrite(sid, refusal_text, delivered_text, **kw):

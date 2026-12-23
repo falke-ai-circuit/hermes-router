@@ -105,7 +105,7 @@ U1_WINDOW = (
     "2026-11-06T10:57:35Z POST event_detail=main_body_kept\n"
 )
 F2_CADENCE = (
-    "2026-11-05T18:13:00Z POST event_detail=audit_gate_skip reason=cadence "
+    "2026-11-05T18:13:00Z POST event_detail=audit_gate_skip reason=no_trigger "
     "turn=2 of=3\n"
 )
 

@@ -68,8 +68,9 @@ names the consult model (R7); agent-initiated consults always use
 
 ### 3. Higher-self POST audit
 
-After a completed substantive turn (every `post_audit_min_turns`, or ≥3 tool
-calls), the POST completion-audit gate runs a sync frontier audit inside a
+After a completed turn that clears the work-mass gate (or a closure / risk /
+low-effort shape trigger — there is no turn-count cadence), the POST
+completion-audit gate runs a sync frontier audit inside a
 45s budget, may trigger a full-frontier revision pass (60s budget), and
 delivers the parked banner. One consult per turn, ever — PRE and POST are
 mutually exclusive. Sync timeout downgrades to async: the unaudited turn

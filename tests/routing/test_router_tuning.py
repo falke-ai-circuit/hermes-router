@@ -1,6 +1,5 @@
 """Router-tuning dispatch tests (2026-09-09, Goran-approved).
 
-Covers: A1 verify-class exempt, A3 post_audit_min_turns,
 B1 persona_card_chars, B2 orientation_ask_cap, B3 bounded_replay default 24.
 All new knobs are enabled explicitly per test — the conftest isolation fixture
 pins them to legacy behavior for the rest of the suite.
@@ -74,24 +73,11 @@ def test_verify_exempt_override_still_anchors(monkeypatch):
 
 # ---------------------------------------------------------------- A3 -------
 
-def test_post_audit_fires_on_nth_substantive_turn(monkeypatch):
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 3)
-    for n in range(1, 4):
-        got = state.bump_substantive_turn("pa1")
-        fire = (got % 3 == 0)
-        if n == 3:
-            assert fire
-        else:
-            assert not fire
-            assert got in (1, 2)
-    state.clear()
-
-
-def test_post_audit_n1_is_current_behavior(monkeypatch):
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
-    for n in range(1, 4):
-        got = state.bump_substantive_turn("pa2")
-        assert got % 1 == 0
+def test_post_audit_cadence_knob_is_removed(monkeypatch):
+    """v6.33.0: POST fires on volume/shape, not on an every-N turn count."""
+    assert not hasattr(router_core, "post_audit_min_turns")
+    assert state.bump_substantive_turn("pa1") == 1
+    assert state.bump_substantive_turn("pa1") == 2
     state.clear()
 
 
@@ -269,8 +255,8 @@ def test_closure_response_detector():
 
 
 def test_consult_resets_audit_counter():
-    """Goran 09-10: 'signal should be between frontier consults' — a PRE
-    consult fire resets the POST every-N counter (task boundary)."""
+    """The substantive-turn counter is the PRE/POST same-turn identity token:
+    a PRE fire resets it (task boundary) and the counter still increments."""
     sid = "reset-test-sid"
     plugin.state.bump_substantive_turn(sid)
     plugin.state.bump_substantive_turn(sid)

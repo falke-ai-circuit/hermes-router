@@ -101,7 +101,6 @@ def _wire(monkeypatch, mode=None, closure=False, consult_ran=None):
     monkeypatch.setattr(ca, "audit_mode", lambda: "complex")
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: closure,
                         raising=False)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     if mode is not None:
         monkeypatch.setattr(ca, "post_pair_mode", lambda: mode)
     events = []

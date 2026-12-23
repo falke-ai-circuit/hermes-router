@@ -145,7 +145,6 @@ def _knob_whitelist() -> Dict[str, Dict[str, object]]:
         "classification.aux_breaker_failures": {"type": "int", "min": 1, "max": 10, "lane": "C"},
         "classification.aux_breaker_cooldown_seconds": {"type": "int", "min": 30, "max": 7200, "lane": "C"},
 
-        "classification.post_audit_min_turns": {"type": "int", "min": 1, "max": 50, "lane": "C"},
         "complexity.enabled": {"type": "bool", "lane": "C"},
         "complexity.level": {"type": "int", "min": 0, "max": 3, "lane": "C"},
         "complexity.shadow": {"type": "bool", "lane": "C"},

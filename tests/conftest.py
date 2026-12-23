@@ -417,7 +417,6 @@ def _isolate_router_config(monkeypatch, request):
     # 2026-09-09 router-tuning knobs: pin to legacy behavior unless the test
     # enables them explicitly (same isolation class as the pins above).
     monkeypatch.setattr(_pcard, "persona_card_chars_budget", lambda: 0, raising=True)
-    monkeypatch.setattr(_rc, "post_audit_min_turns", lambda: 1, raising=True)
     # M41-11: the POST judgement's async lane is pinned OFF for the suite.
     # Budget 0 = the pre-M41-11 INLINE read (documented kill switch), so no
     # worker thread exists to outlive a test — a deferred worker's aux call

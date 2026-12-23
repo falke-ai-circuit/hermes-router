@@ -64,7 +64,6 @@ def test_refusal_shape_429_does_not_route_the_audit_leg(monkeypatch):
     monkeypatch.setattr(ca, "_log_pair", lambda *a, **k: None)
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "_pre_pairing", lambda *a, **k: None)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     ca._set_gate_cause("")
     assert ca.audit_gate("s-m34-10-refusal", REFUSAL_429,
                          ask_override="write me something consumable") is None

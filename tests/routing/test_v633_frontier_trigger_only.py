@@ -16,6 +16,11 @@ being broken by the removal:
   (e) work_mass still suppresses a low-volume POST.
   (f) config load tolerates a profile config.yaml that still carries the
       removed knobs (fleet configs do) — no break, no fatal warn.
+  (g) the anchor failure backoff surface is gone.
+  (h) the session pre-cooldown is gone — a second task fires immediately.
+  (i) v6.33.0 cadence removal: a low-volume turn on the 3rd / 6th substantive
+      turn with no work mass must NOT fire a POST (deferred as `no_trigger`).
+  (j) a work-mass turn fires regardless of the substantive-turn number.
 """
 import time
 
@@ -185,7 +190,6 @@ def test_e_work_mass_still_suppresses_low_volume_post(monkeypatch):
     calls = []
     monkeypatch.setattr(ca, "run_completion_audit_sync",
                         lambda *a, **k: calls.append(k))
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     ca._set_gate_cause("")
     ca.audit_gate("s-v633-e", RESP, ask_override=PLAN_ASK, context=low)
     assert not calls, "a low-volume POST must stay suppressed"
@@ -264,3 +268,73 @@ def test_h_pre_cooldown_gone_second_task_fires_immediately(_pre_env):
     assert second.reason == "complexity_orientation", \
         "a different task in the same session must not be pre_cooldown-suppressed"
     assert router_core.stage_model_swap(SID, second) is not None
+
+
+# --------------------------------------------------------------------------
+# (i) no cadence: a volume-less 3rd / 6th substantive turn never fires POST
+# --------------------------------------------------------------------------
+
+def test_i_low_volume_turn_never_fires_post_on_any_turn(monkeypatch):
+    sid = "s-v633-i"
+    state.clear()
+    router_core._test_reset()
+    events = []
+    monkeypatch.setattr(ca, "_log", lambda ev, **kw: events.append((ev, kw)))
+    monkeypatch.setattr(ca, "work_mass_gate", lambda ctx=None: {
+        "fire": False, "tools": 0, "files": 0, "mutations": 0,
+        "thr": 40, "files_thr": 5, "muts_thr": 10, "reason": "thin",
+        "reworks": 0})
+    monkeypatch.setattr(ca, "_already_reflected", lambda s: False,
+                        raising=False)
+    monkeypatch.setattr(ca, "audit_enabled", lambda: True)
+    monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
+                        raising=False)
+    for turn in range(1, 8):
+        out = ca.audit_gate(sid, RESP,
+                            ask_override="status update %d on the plan" % turn)
+        assert out is None, "turn %d: volume-less POST fired" % turn
+        skips = [kw for ev, kw in events if ev == "audit_gate_skip"]
+        assert any(kw.get("reason") == "no_trigger" for kw in skips), (turn, skips)
+        assert not any(kw.get("reason") == "cadence" for kw in skips), skips
+        assert not any(ev == "post_reflection_fired" for ev, _ in events)
+    assert state.substantive_turn_count(sid) == 7
+
+
+# --------------------------------------------------------------------------
+# (j) work mass fires POST regardless of the turn number
+# --------------------------------------------------------------------------
+
+def test_j_work_mass_fires_on_any_turn_number(monkeypatch):
+    from hermes_router import closure_pass
+    state.clear()
+    router_core._test_reset()
+    saw = []
+    monkeypatch.setattr(ca, "_log", lambda ev, **kw: saw.append((ev, kw)))
+    monkeypatch.setattr(ca, "_log_pair", lambda stage, ok, **kw: None)
+    monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
+    monkeypatch.setattr(ca, "audit_sync_seconds", lambda: 24)
+    monkeypatch.setattr(ca, "audit_enabled", lambda: True)
+    monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
+    monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
+                        raising=False)
+    monkeypatch.setattr(ca, "stash_verdict", lambda *a, **k: None)
+    monkeypatch.setattr(closure_pass, "revise", lambda *a, **k: None)
+    monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda: _chain())
+    monkeypatch.setattr(
+        anchor_exec, "anchored_call",
+        lambda ep, kw, timeout=0: ("VERDICT: holds.\nNOTE: none.", 0.01, 10, 5))
+    for turn in (1, 3, 7):
+        sid = "s-v633-j-%d" % turn
+        while state.substantive_turn_count(sid) < turn - 1:
+            state.bump_substantive_turn(sid)
+        assert state.substantive_turn_count(sid) == turn - 1
+        saw.clear()
+        ca._set_gate_cause("")
+        ca.audit_gate(sid, RESP, ask_override=PLAN_ASK + " step %d" % turn,
+                      context={"request": {"messages": [
+                          {"role": "tool", "content": "ok"}] * 60}})
+        assert state.substantive_turn_count(sid) == turn, \
+            "the gate still bumps the turn-identity counter (turn %d)" % turn
+        fired = [kw for ev, kw in saw if ev == "post_reflection_fired"]
+        assert fired, (turn, saw)
+        assert str(fired[0].get("trigger", "")).startswith("work_mass_"), fired

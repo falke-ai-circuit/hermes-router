@@ -1257,8 +1257,9 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
                context: Optional[dict] = None,
                *, ask_override: str = "",
                hook_budget: float = 0.0) -> Optional[str]:
-    """Unified POST completion-audit gate: fire policy (every-3-substantive-
-    turns OR closure-shaped response OR >=3 tool calls), eligibility, sync
+    """Unified POST completion-audit gate: fire policy (work mass OR closure-
+    shaped response OR risk report OR negative_low_effort — v6.33.0: no
+    turn-count cadence), eligibility, sync
     consult, in-hook revision pass, inline spend banner. Returns the response
     string to deliver, or None when no audit fired (caller passes through).
 
@@ -1552,18 +1553,12 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
         except Exception:  # noqa: BLE001 — gate is additive, fail-open
             pass
         try:
-            from . import router_core as _rc
-
-            _min_turns = _rc.post_audit_min_turns()
-        except Exception:  # noqa: BLE001
-            _min_turns = 3
-        try:
             from . import state as _state
             _turn_n = _state.bump_substantive_turn(session_id)
         except Exception:  # noqa: BLE001
             _turn_n = 0
         # audit-of-audit recursion: a response carrying router artifacts is
-        # router output, not agent work — reset the cadence counter.
+        # router output, not agent work — reset the turn identity counter.
         try:
             if _is_audit_artifact(response_text or ""):
                 try:
@@ -1574,11 +1569,17 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
                 _turn_n = 0
         except Exception:  # noqa: BLE001
             pass
-        _fire = bool(_min_turns <= 1 or (_turn_n > 0 and _turn_n % _min_turns == 0))
+        # v6.33.0 (owner: "post on volume"): the substantive-turn CADENCE arm is
+        # DELETED, not disabled. An every-N-turns floor was a time trigger, and
+        # this lane emits ONLY on its volume/shape triggers: work_mass_gate
+        # (below) plus the closure / risk_report / negative_low_effort shape
+        # arms. `_turn_n` survives only as the turn IDENTITY token that
+        # pre_fired_this_turn() compares for PRE/POST same-turn exclusion.
+        _fire = False
         # R42: WORK MASS owns the fire decision; pairing never does. A PRE on
         # record cannot fire a POST and cannot suppress one — it is payload
         # context only (and may be absent entirely).
-        _fire_trigger = "cadence" if _fire else ""
+        _fire_trigger = ""
         if _wm["fire"]:
             if _already_reflected(session_id):
                 _log("work_mass_gate_suppressed", reason="already_reflected",
@@ -1671,8 +1672,9 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
         # gateway loads the plugin under a different top-level name and a
         # hard import here would kill the whole gate silently — live-caught)
         if not _fire:
-            _skip("cadence",
-                       turn=_turn_n, of=_min_turns, session_id=session_id)
+            # No arm owned this turn: no work mass, and no shape trigger
+            # (closure / risk_report / negative_low_effort) applied.
+            _skip("no_trigger", turn=_turn_n, session_id=session_id)
             return None
         # R42: one row per fired consult, carrying the trigger AND the work
         # shape — coverage is countable per role from the ledger, and the gate
@@ -1688,7 +1690,7 @@ def audit_gate(session_id: str, response_text: str, model: str = "",
                              work_mass=bool(_wm["fire"]))
         _log("completion_audit_gate",
                    ok=_ok, reason=_why, session_id=session_id,
-                   turn=_turn_n, of=_min_turns, closure=_closure,
+                   turn=_turn_n, closure=_closure,
                    paired=bool(_pair), trigger=_fire_trigger)
         if _ok:
             # R42: the once-per-session marker is set at the FIRE decision,

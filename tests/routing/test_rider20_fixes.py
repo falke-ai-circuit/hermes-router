@@ -92,7 +92,6 @@ def test_b6_no_decision_frame_ask_never_bills_audit(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "_consult_meta",
                         lambda *a, **k: fired.append(1) or {})
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
     seen = []
     monkeypatch.setattr(ca, "_log",
@@ -113,7 +112,6 @@ def test_b6_composition_frame_without_suffix_also_stands_down(r20_reset, monkeyp
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "_consult_meta",
                         lambda *a, **k: fired.append(1) or {})
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
     ca.audit_gate(SID, RESP,
                   ask_override="write a report on the incremental "
@@ -132,7 +130,10 @@ def test_b6_decision_imperative_exempt_inside_gate(r20_reset, monkeypatch):
                         lambda *a, **k: fired.append(1) or {})
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
+    monkeypatch.setattr(ca, "work_mass_gate", lambda ctx=None: {
+        "fire": True, "tools": 60, "files": 0, "mutations": 0,
+        "thr": 40, "files_thr": 5, "muts_thr": 10, "reason": "mass",
+        "reworks": 0})
     ca.audit_gate(SID, RESP,
                   ask_override="write a report comparing the two plans, "
                                "then decide which one we adopt")
@@ -150,7 +151,6 @@ def test_b6_gate_fail_open_on_helper_errors(r20_reset, monkeypatch):
                         lambda *a, **k: fired.append(1) or {})
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
 
     def _boom(*a, **k):
         raise RuntimeError("boom")
@@ -206,7 +206,6 @@ def test_d3_hook_budget_clamps_sync_and_revision_sum(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 5})
     ca.audit_gate(SID, RESP, ask_override="closure report: all three fixes "
@@ -239,7 +238,6 @@ def test_d3_a_large_hook_budget_still_hosts_the_fold(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 5,
                                  "audit_revision_seconds": 60})
@@ -266,7 +264,6 @@ def test_d3_no_hook_budget_keeps_configured_sync_budget(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
     ca.audit_gate(SID, RESP, ask_override="closure report: all three fixes "
                                          "landed and verified")
     assert recorded["sync"] == ca.audit_sync_seconds()
@@ -383,7 +380,6 @@ def test_b6_closure_arm_stands_down_on_no_decision_ask(r20_reset, monkeypatch):
                         lambda *a, **k: fired.append(1) or {})
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     seen = []
     monkeypatch.setattr(ca, "_log",
                         lambda event, **kw: seen.append((event, kw)))
@@ -405,7 +401,6 @@ def test_b6_marked_closure_turn_still_fires(r20_reset, monkeypatch):
                         lambda *a, **k: fired.append(1) or {})
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "off")
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     ca.audit_gate(SID, GENUINE_CLOSURE,
                   ask_override="summarize the rollout, then pick the order")
     assert fired, "decision-imperative closure turn must still fire"

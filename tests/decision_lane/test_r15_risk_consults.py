@@ -169,7 +169,6 @@ def test_l3_audit_fires_on_risk_report(monkeypatch):
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: True)
     monkeypatch.setattr(completion_audit, "audit_mode", lambda: "on")
     monkeypatch.setattr(completion_audit, "audit_sync_seconds", lambda: 0)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 999)
     monkeypatch.setattr(state, "get_last_seen", lambda sid: "do the deploy")
     monkeypatch.setattr(state, "has_pending_render", lambda sid: False)
     fired = {}
@@ -185,7 +184,6 @@ def test_l3_audit_fires_on_risk_report(monkeypatch):
 
 def test_l3_no_audit_without_risk_report(monkeypatch):
     monkeypatch.setattr(completion_audit, "audit_enabled", lambda: True)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 999)
     monkeypatch.setattr(state, "get_last_seen", lambda sid: "do the deploy")
     monkeypatch.setattr(state, "has_pending_render", lambda sid: False)
     fired = {}

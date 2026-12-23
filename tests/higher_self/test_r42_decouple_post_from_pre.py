@@ -64,7 +64,6 @@ def _wire(monkeypatch, enabled=True, mode="complex", consult_ran=None):
     monkeypatch.setattr(ca, "audit_mode", lambda: mode)
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
                         raising=False)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
     events = []
     monkeypatch.setattr(ca, "_log", lambda ev, **kw: events.append((ev, kw)))
 
@@ -117,7 +116,7 @@ def test_a_five_tool_session_with_a_pre_does_not_reflect(monkeypatch):
     assert out is None, "a PRE bought a POST on a light turn"
     assert ran == []
     assert not any(e == "post_reflection_fired" for e, _ in events), events
-    assert any(k.get("reason") == "cadence" for e, k in events
+    assert any(k.get("reason") == "no_trigger" for e, k in events
                if e == "audit_gate_skip"), events
 
 

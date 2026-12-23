@@ -71,7 +71,10 @@ def _audit(session_id, monkeypatch, events):
     monkeypatch.setattr(ca, "_pre_pairing", lambda *a, **k: None)
     monkeypatch.setattr(ca, "eligible",
                         lambda *a, **k: (calls.append(1) or (False, "test")))
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 1)
+    monkeypatch.setattr(ca, "work_mass_gate", lambda ctx=None: {
+        "fire": True, "tools": 60, "files": 0, "mutations": 0,
+        "thr": 40, "files_thr": 5, "muts_thr": 10, "reason": "mass",
+        "reworks": 0})
     ca._set_gate_cause("")
     ca.audit_gate(session_id, LONG_BODY, ask_override="audit this plan please")
     return bool(calls), ca.gate_cause(), events

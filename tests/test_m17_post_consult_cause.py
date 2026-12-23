@@ -42,7 +42,6 @@ def test_audit_gate_terminal_row_carries_the_real_cause(monkeypatch):
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
                         raising=False)
     monkeypatch.setattr(ca, "stash_verdict", lambda *a, **k: None)
-    monkeypatch.setattr(router_core, "post_audit_min_turns", lambda: 99)
 
     def _sync(*a, **k):
         k["diag"]["reason"] = "consult_raised"
