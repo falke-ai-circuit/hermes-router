@@ -1,6 +1,6 @@
 # RESTRUCTURE PROPOSAL — hermes_router
 
-Status: **proposal r5, not applied.** Base: `2edc30d` (= code `f50dee8`, version
+Status: **proposal r6, not applied.** Base: `2edc30d` (= code `f50dee8`, version
 6.32.0). This document is the design anchor for branch `restructure/v7`.
 
 Revision log
@@ -11,7 +11,8 @@ Revision log
 | r2 | closes review round 1: analyst re-measurement corrections (totals, D3, D6, D12, D10, rule-3 test that does not exist), reviewer blocking findings F1–F7 (layer edge table, S4 split, docs-drift blindness, missing pins, portability), architect plan (branch/version, milestone gates, parity tiers, per-lane file tiers, classifier non-merge) |
 | r3 | closes review round 2 (N1–N11): rule 3 = direct-edge `forbidden` contracts (no `layers`), baseline re-measured 40+7, drift-check regex + negative control, two dev-import sites + allowlist, coverage 94/136 + Appendix A, E9–E14 edge-by-edge, §2.8 with step+owner, version criterion, S3b parity harness, §1.1 numbers on one convention |
 | r4 | closes review round 3: S5 `layers` clause deleted, boundary count fixed to four, pre-commit/mypy wired into `scripts/ci.sh` at S0, D9 counts re-measured, §2.2 tree regenerated from §2.4 + Appendix A (incl. the six named modules that had no destination), E15 (kernel→pipeline reason tokens), `prompts/` data-layer rule enforced, S4a gate lists all seven quantities, composition-root pin |
-| r5 (this) | closes review round 4: `persona_card`/`instinct_frame` → `kernel/contracts/` (no illegal edges; callers listed), D9/D14 pipes escaped and counted at base `2edc30d`, §1.2 says 25 dev, `scripts/*.py` move ordered in S2 while `scripts/*.sh` stay, mypy out of pre-commit (ci.sh only, empty list at S0), six more named modules given destinations, E-table re-ordered, S5 names E8/E10/E13 |
+| r5 | closes review round 4: `persona_card`/`instinct_frame` → `kernel/contracts/` (no illegal edges; callers listed), D9/D14 pipes escaped and counted at base `2edc30d`, §1.2 says 25 dev, `scripts/*.py` move ordered in S2 while `scripts/*.sh` stay, mypy out of pre-commit (ci.sh only, empty list at S0), six more named modules given destinations, E-table re-ordered, S5 names E8/E10/E13 |
+| r6 (this) | closes review round 5 (N1–N9): Appendix A `instinct_frame` row, `core/decisions.py` + `core/delivery_integrity.py` destinations and tree lines, S2 rewrites `scripts/{ci.sh,gate.sh}` paths + gate runs `bash scripts/ci.sh`, §1.2/Appendix A wording, full caller list, root-module prefixes, §2.8 label, milestone-table columns |
 
 Measured 2026-12-22 on `2edc30d`, Python 3.14.9, pytest 9.2.0, full `tests/`
 with `-m "not live"` unless stated. Counts below are re-measured; r1's totals
@@ -55,9 +56,9 @@ had arithmetic and window errors and are corrected here.
 
 Name-set intersection over the 136 non-`__init__` modules: **94 named in the
 table, 42 unnamed = 12,101 LOC (14.4%)**. All 42 are listed with a destination in
-**Appendix A**. **25** of them are dev instruments (`tools/`, `tools/detcorpus/`,
-`benchmarks/`, the 11 `scripts/*.py` files that move to `tools/` at S2, and
-`lane_certify.py`); none are package modules.
+**Appendix A**. **25** of them are dev instruments (`tools/detcorpus/` 10, `benchmarks/` 3,
+`scripts/*.py` 11 — which move to `tools/` at S2 — and `lane_certify.py`); none
+are package modules.
 `features/envelope/*` maps to `pipeline/emit/envelope.py` (§2.4).
 
 | cluster | modules today | function |
@@ -234,7 +235,7 @@ recommendation as an ADR — see §2.8.)
 │   ├── config/    schema.py  access.py  writer.py  generate.py  aux_endpoint.py  budgets.py
 │   │              endpoint_authority.py  provider_derivation.py
 │   ├── state/     store.py  canonical.py  lease.py  ledger.py  inbox.py  suggestions.py
-│   │              session_store.py
+│   │              session_store.py  decisions.py
 │   ├── telemetry/ log.py  isolate.py  swallow.py  work_signal.py  prices.py  shim_identity.py
 │   └── contracts/ turn.py  facts.py  decision.py  lane.py  format.py  ports.py  errors.py
 │                  patchpoints.py  persona_card.py  instinct_frame.py
@@ -294,15 +295,21 @@ recommendation as an ADR — see §2.8.)
 
 ### 2.4 Mapping (current → target)
 
-- `core/{state,canonical,session_lease,usage_ledger,routing_caps,render_inbox}` →
-  `kernel/state/{store,canonical,lease,ledger,inbox}.py`. Two ledgers behind one
-  API: `usage_ledger` + `routing_caps` → `kernel/state/ledger.py`.
+- `core/{state,canonical,usage_ledger,routing_caps}` → `kernel/state/`
+  (`store.py`, `canonical.py`, `ledger.py`); the **root** modules
+  `session_lease.py` → `kernel/state/lease.py` and `render_inbox.py` →
+  `kernel/state/inbox.py`. Two ledgers behind one API:
+  `usage_ledger` + `routing_caps` → `kernel/state/ledger.py`.
 - `core/{schema,config_access}` → `kernel/config/{schema,access}.py`;
   `api/config_writer.py` → `kernel/config/writer.py`; `scripts/gen_config.py` →
   `kernel/config/generate.py` (pure renderer, importable) +
   `tools/gen_config_schema.py` (CLI that writes `plugin.yaml` + the reference doc).
 - `core/telemetry.py` → `kernel/telemetry/log.py`; `bypass_watch.py`,
   `advisory_consumption.py`, `work_signal.py` → `kernel/telemetry/`.
+- `core/decisions.py` → `kernel/state/decisions.py` (the persisted decision rows);
+  `core/delivery_integrity.py` → `pipeline/integrity.py` (E3 moves only the
+  `RENDER_SECTION_SEP` constant out to `kernel/contracts/format.py` — the module
+  itself lands in `pipeline/`).
 - `core/turn_provenance.py` → `kernel/contracts/turn.py`; the `DeliveryFacts`
   dataclass → `kernel/contracts/facts.py`; the decision table itself →
   `pipeline/deliver.py` (leaving kernel for pipeline). The **reason tokens**
@@ -348,11 +355,15 @@ recommendation as an ADR — see §2.8.)
   them: `persona_card.py` (imports only `config_access` + `hermes_constants`) →
   `kernel/contracts/persona_card.py` and `instinct_frame.py` (imports
   `persona_card` + `sqlite3`) → `kernel/contracts/instinct_frame.py`. That makes
-  every caller edge legal by construction instead of an exception:
+  every caller edge legal by construction instead of an exception. **Seven files,
+  eleven sites** (the S2 move ledger carries all of them):
   `core/canonical.py:132` (→ `kernel/state/canonical.py`, kernel → kernel),
   `render_payload.py:463` (→ `pipeline/emit/render_payload.py`, pipeline →
-  kernel), `decision.py:2311/2319`, `reflex_lane.py:37` (decision lane → kernel),
-  `anchor_exec.py:2625` / `completion_audit.py:2642` (frontier → kernel).
+  kernel), `pre_render.py:1245` + `:1311` (uncensored → kernel),
+  `decision.py:2311/2319`, `reflex_lane.py:37` (decision → kernel),
+  `anchor_exec.py:2625`, `completion_audit.py:2642` + `:2671`,
+  `method_card.py:42`, `refusal_doctrine.py:68`,
+  `instinct_frame.py:116/126`, `__init__.py:25` (composition root → kernel).
   Lane-only prompt builders stay in the lane: `method_card.py` (imports
   `persona_card`, `router`) → `lanes/uncensored/method_card.py`,
   `refusal_doctrine.py` → `lanes/uncensored/refusal_doctrine.py`.
@@ -467,7 +478,7 @@ step is deleted rather than kept as aspiration.
 | generated artefacts never hand-edited | single-source practice | `plugin.yaml` config_schema between sentinels; `docs/config-reference.md`; `docs/module-map.md`; `docs/lanes.md`; `project_knowledge.json` | regenerate → `git diff --exit-code` | S1 (config, knowledge), S2 (module map), S3 (lane table) | coder |
 | architecture decision records | MADR (`adr.github.io/madr`) | `docs/adr/NNNN-*.md`; ADR-0001 = the src-layout exception | the milestone accept is refused without the ADR for any deviation taken in that step (architect signs the milestone record) | S0 for ADR-0001, then per step | architect |
 | changelog + semantic versioning | keepachangelog 1.1.0, semver 2.0.0 | `CHANGELOG.md`; the version moves only on an external-visible change | the release commit at S6; `release/6.x` keeps 6.32.x | S6 | conductor |
-| pre-commit hooks (ruff + mypy) | scientific-python guide | `.pre-commit-config.yaml` (ruff only) + `mypy.ini` with an explicit new-module target list that starts **empty** at S0 | `scripts/ci.sh` gains `pre-commit run --all-files` (ruff) and `mypy <pinned list>`; the S0 gate asserts the mypy step is a no-op on the empty list and becomes load-bearing at S2 when the first new modules land | S0 (ruff) / S2 (mypy active) | coder |
+| pre-commit (ruff) + CI mypy | scientific-python guide | `.pre-commit-config.yaml` (ruff only) + `mypy.ini` with an explicit new-module target list that starts **empty** at S0 | `scripts/ci.sh` gains `pre-commit run --all-files` (ruff) and `mypy <pinned list>`; the S0 gate asserts the mypy step is a no-op on the empty list and becomes load-bearing at S2 when the first new modules land | S0 (ruff) / S2 (mypy active) | coder |
 | flat vs src layout | PYPA "src layout vs flat layout" | **deviation**: repo root stays the package (Hermes loader, `.importlinter root_packages = hermes_router`, `tests/portability/`) | `tests/portability/` (exists, 5 files) | live today; ADR-0001 at S0 | conductor |
 | deprecation policy | shims carry a deadline | every `__init__` re-export shim states its removal milestone in a docstring | `tools/shim_deadline.py`: a shim past its milestone fails CI; no shim outlives one milestone | S2 | coder |
 
@@ -500,11 +511,11 @@ canary.
 **Milestones** — one milestone = one spec = one commit (or an explicit
 commit series), each with a gate and an abort condition.
 
-| step | deliverable | gate | abort |
-|---|---|---|---|
+| step + deliverable | gate | abort |
+|---|---|---|
 | **S0** anchors + tooling: tag `6.32.0` at `2edc30d`; cut `release/6.x`; **rewrite `docs_drift_check.py`'s `PATH_RE` alternation to the target area names** (line 21's `prefixes` list is consulted only after the regex matches, so extending it alone leaves `kernel/…` invisible) **and add a negative control** — a seeded doc row naming a non-existent `kernel/x.py` must exit 1; move dated review artefacts to `docs/archive/`; delete the 2 stale `CHANGELOG_R12*` (+ `CHANGELOG_R13.md`); add `.pre-commit-config.yaml` (ruff) + `mypy.ini` (empty target list), add `pre-commit run --all-files` + `mypy <pinned list>` to `scripts/ci.sh`; write ADR-0001 | drift check exits 0 on the current docs **and** exits 1 on the negative control (both shown in the gate line); `scripts/ci.sh` runs ruff and reports the mypy step as a no-op on the empty list; module-map regeneration diff | none — docs only, revert |
 | **S1** config truthing + knowledge: `owner_lane` on every Key; `kernel/config/generate.py` + `tools/gen_config_schema.py`; generate `plugin.yaml.config_schema` + `docs/config-reference.md`; drift pin; `tools/gen_project_knowledge.py` + `project_knowledge.json` + staleness pin (§2.6) | generator idempotence (`git diff --exit-code`); manifest↔SCHEMA both directions; 212 key paths pinned; knowledge file clean | if the manifest entry shape cannot carry nullable/legacy_of → stop, design court |
-| **S2** mechanical moves: `kernel/`, `pipeline/`, `surfaces/`, `tools/` non-importable; `__init__` re-export shims (with deadline docstring); `.importlinter` path lists + per-boundary `forbidden` contracts rewritten in this step; test-file **renames recorded in the move ledger**; **the 11 `scripts/*.py` tools move to `tools/` while `scripts/{ci.sh,gate.sh,install.sh}` stay**; `tools/shim_deadline.py`; `tests/test_no_dev_imports.py` (AST, exemption allowlist = the 2 sites in E4); delete the 3 root shim modules only after their last importer moves | full suite name-diff vs base → **zero new reds**, every `MISSING_REQUIRED` has a named new test id; shim-import test; no-dev-imports test; `shim_deadline` check; `lint-imports` with the per-boundary `forbidden` contracts | a move that cannot keep a working shim path → leave it for S3, drop from ledger |
+| **S2** mechanical moves: `kernel/`, `pipeline/`, `surfaces/`, `tools/` non-importable; `__init__` re-export shims (with deadline docstring); `.importlinter` path lists + per-boundary `forbidden` contracts rewritten in this step; test-file **renames recorded in the move ledger**; **the 11 `scripts/*.py` tools move to `tools/` while `scripts/{ci.sh,gate.sh,install.sh}` stay, and both wrappers' internal paths are rewritten in the same commit** (`scripts/ci.sh:24` swallow_audit, `:34` docs_drift_check; `scripts/gate.sh:85` gate_classify, its `--status` baseline_check path); `tools/shim_deadline.py`; `tests/test_no_dev_imports.py` (AST, exemption allowlist = the 2 sites in E4); delete the 3 root shim modules only after their last importer moves | full suite name-diff vs base → **zero new reds**, every `MISSING_REQUIRED` has a named new test id; `bash scripts/ci.sh` green after the move (the path rewrite is proven, not assumed); shim-import test; no-dev-imports test; `shim_deadline` check; `lint-imports` with the per-boundary `forbidden` contracts | a move that cannot keep a working shim path → leave it for S3, drop from ledger |
 | **S3** lane verticalisation: per-lane `knobs.py`; `decision.py` store half → `kernel/state` **first**, then lane split; anchor/audit under `lanes/frontier/`; E5 + E7 edges closed; generated lane table | per-lane public-entry pins; raw `cfg.get` banned in lanes/pipeline; lane table regeneration diff | a lane needing a knob read outside `knobs.py` → widen the dataclass, no exception |
 | **S3b** parity harness (precondition for S4a/S4b, because both gates are stated in terms of it): `tools/parity_corpus/` — frozen ~40-ask corpus (battery transcripts, each lane's positive and negative, the four edge classes); recorded LLM/aux port fixtures; `tests/parity/test_replay.py` stub loader | replaying the **base** tree twice gives identical bytes on all seven measured quantities | if the ports cannot be stubbed without editing production code → stop, re-scope S4a/S4b gates to named existing tests |
 | **S4a** behaviour-identical dedupe: one `pipeline/detect/registry.py` table; classifier modules become registry entries with one `Verdict` type; **no indicator/emit change** | S3b Tier-1 replay byte-identical on **all seven** quantities (§4): delivered body, EMIT-FIELDS block, banner bytes, lane-fired event list, `delivered_source`, `case_id`, render chars | any byte difference → revert, split the commit |
@@ -520,7 +531,8 @@ behaviour**, and **shadow canary before anything touches the fleet**.
 
 ## 4. Gates, parity and canary
 
-- **Gate runner**: `scripts/gate.sh` → `scripts/baseline_check.py` against
+- **Gate runner**: `scripts/gate.sh` → `tools/baseline_check.py` (post-S2 path; the
+  S2 commit rewrites the wrapper) against
   `tests/baseline_failures.txt` — **measured 40 required + 7 optional = 47 pinned
   ids**; the 21/9/12 in the file header is the stale M9 comment. Accept only
   `EQUALS_BASELINE`, or fewer reds with every `MISSING_REQUIRED` explained
@@ -592,8 +604,9 @@ Method: name-set intersection of the 136 non-`__init__` module stems against the
 12,101 LOC (14.4% of 84,309). Destinations in the last column are **proposed**
 (architect signs them at S2's spec), not yet measured decisions.
 
-**Dev instruments — not package modules (25 modules, 4,860 LOC)**; `scripts/` is
-absorbed into `tools/` at S2 (11 files), `lanes`-free dev tooling keeps its name
+**Dev instruments — not package modules (25 modules, 4,860 LOC)**; the 11
+`scripts/*.py` files move to `tools/` at S2 while the 3 shell entry points
+(`ci.sh`, `gate.sh`, `install.sh`) stay in `scripts/`
 
 - `benchmarks/` (3, 1,247): `battery_run.py` 769, `behavioral_battery.py` 375, `battery_predicates.py` 103
 - `scripts/` (11, 2,124): `baseline_check.py` 369, `archive/calibrate_struggle.py` 393,
@@ -617,7 +630,7 @@ absorbed into `tools/` at S2 (11 files), `lanes`-free dev tooling keeps its name
 | `intent_classifier.py` | 526 | `pipeline/detect/intent_classifier.py` (registry entry, D5) | S2 |
 | `closure_pass.py` | 365 | `lanes/frontier/closure.py` (the second-look pass) | S3 |
 | `instinct_triggers.py` | 296 | `pipeline/detect/instinct.py` | S2 |
-| `instinct_frame.py` | 235 | `lanes/uncensored/instinct_frame.py` (imports `persona_card`, so it cannot sit in the data-only `prompts/`) | S2 |
+| `instinct_frame.py` | 235 | `kernel/contracts/instinct_frame.py` (imports `persona_card` + `sqlite3`; called from lanes **and** pipeline) | S2 |
 | `core/aux_endpoint.py` | 220 | `kernel/config/aux_endpoint.py` | S2 |
 | `core/lane_payload.py` | 209 | `pipeline/emit/payload.py` | S2 |
 | `echo_reprompt.py` | 208 | `pipeline/echo.py` | S2 |
