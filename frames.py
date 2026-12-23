@@ -169,6 +169,10 @@ HS_SEAM_INSTRUCTION_RULE_ID = "higher_self_seam_instruction"
 # the same boundary as every other platform block: `system` only.
 HS_ADVISORY_RULE_ID = "higher_self_advisory_envelope"
 MIDTURN_ADVISORY_RULE_ID = "midturn_advisory_envelope"
+# M139 (v6.34.0): the ONE carrier id for the unified pre-call emit injector.
+# Every lane's emit rides inside ONE aggregate system message under this id;
+# the per-lane attribution lines are sub-markers, never rule ids.
+EMIT_ENVELOPE_RULE_ID = "unified_emit_envelope"
 
 
 def platform_rule_marker(rule_id: Any) -> str:

@@ -250,10 +250,6 @@ def _hs_inject_pass(*args: Any, **kwargs: Any) -> bool:
     return _hub()._dispatcher_pre._hs_inject_pass(*args, **kwargs)
 
 
-def _audit_delivery_pass(*args: Any, **kwargs: Any) -> "Optional[dict]":
-    return _hub()._dispatcher_pre._audit_delivery_pass(*args, **kwargs)
-
-
 def _history_reconcile_pass(*args: Any, **kwargs: Any) -> None:
     return _hub()._dispatcher_pre._history_reconcile_pass(*args, **kwargs)
 
@@ -585,6 +581,34 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             except Exception:  # noqa: BLE001 — envelope must never break
                 return env
 
+        _unified_emit_done = [False]
+
+        def _unified_emit_once():
+            """ONE pre-call emit carrier for this request (v6.34.0 D2/D3).
+
+            The unified injector is the ONLY thing that writes lane material
+            onto the request: it collects every lane's material for this turn,
+            orders it by the declared lane order and appends ONE `system`
+            carrier under `unified_emit_envelope`. Idempotent inside a call.
+            """
+            nonlocal _hs_rule_injected
+            if _unified_emit_done[0]:
+                return
+            _unified_emit_done[0] = True
+            try:
+                from ..features.banners import unified_inject as _ui
+                _sid_u = _hub()._session_id_from_context(**context)
+                _n_u = _ui.inject_turn_emit(
+                    request, _sid_u, turn_id=_ui._turn_id(_sid_u),
+                    seam="llm_request", log=_hub()._log_route)
+                if _n_u:
+                    _hs_rule_injected = True
+            except Exception:  # noqa: BLE001 — the injector never breaks a turn
+                try:
+                    _hub().logger.debug("unified emit inject error", exc_info=True)
+                except Exception:  # noqa: BLE001
+                    pass
+
         def _hs_pass():
             """Propagate an in-place rule injection through the framework's
             {"request": ...} return contract; {} when nothing was injected.
@@ -593,6 +617,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             propagates on its own flag: an in-place append that is not carried
             out here never reaches the model.
             """
+            _unified_emit_once()
             if not (_hs_rule_injected or _decl_injected or _att_injected
                     or _correction_injected):
                 return {}
@@ -910,8 +935,10 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 if _prer.run_pre_render(session_id, content,
                                         messages=request.get("messages"),
                                         log=_pr_log):
+                    # v6.34.0 D3: the PRE render is lane material now; the ONE
+                    # unified injector turns it into the carrier below.
                     if _prer.inject_render(request, session_id, log=_pr_log):
-                        _hs_rule_injected = True
+                        _unified_emit_once()
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
             _hub().logger.debug("pre-render arm B error", exc_info=True)
 
@@ -1621,6 +1648,16 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # dead-seam judgement belongs here, once per process (M45-16).
         seam_probe_maybe_advance()
     except Exception:  # noqa: BLE001 — probe never breaks the seam
+        pass
+    # M139 (v6.34.0 D4): turn close is the moment a block that never found a
+    # later call can be named as late — one `late_emit` row per such block,
+    # excluded from any same-turn claim. Fail-open.
+    try:
+        from ..features.banners import unified_inject as _ui_close
+
+        _ui_close.finalize_turn(str(session_id or ""),
+                                log=lambda *a, **k: _hub()._log_route(*a, **k))
+    except Exception:  # noqa: BLE001 — telemetry only
         pass
     # R34-10a: this seam is the turn-end edge (final body, including an empty
     # final response). The session's turn lease MUST not outlive it — a hung
@@ -4806,53 +4843,47 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _mt_advisories = []
         rec = _hub().router_core.peek_pending_swap(session_id)
         if rec is None:
+            # v6.34.0 D3: NO direct lane injection here. The midturn advisory
+            # (and every other lane block for this call) is lane material; the
+            # ONE unified injector writes the single `system` carrier below.
+            _n_mt = 0
             if _mt_advisories:
-                modified = _hub().copy.deepcopy(request)
-                msgs = modified.get("messages")
-                if isinstance(msgs, list):
-                    from .. import frames as _frames_mt
+                try:
+                    from .. import pre_render as _prer_mt
 
-                    # M40-08: the advisory envelope is a PLATFORM block, so it
-                    # lands on the `system` channel through the one boundary —
-                    # never an assistant-role append (that reads as the model's
-                    # own speech). Several advisories in one turn are joined
-                    # into ONE envelope: one envelope per turn, one channel.
-                    _envs = [str(a) for a in _mt_advisories if a]
-                    # M113 C3: ONE value is injected and noted — the store must
-                    # hand the display edge the bytes main was handed, so the
-                    # join happens once and the same string travels both ways.
-                    _mt_text = "\n\n".join(_envs)
-                    _n = 0
-                    if _envs and _frames_mt.inject_platform_rule(
-                            modified, _frames_mt.MIDTURN_ADVISORY_RULE_ID,
-                            _mt_text,
-                            session_id=str(session_id or ""),
-                            dedupe="call"):
-                        _n = len(_envs)
-                        # Part F: remember the EXACT text main was handed so
-                        # the delivery edge can display it if the knob is on.
-                        try:
-                            from .. import pre_render as _prer_mt
-                            _prer_mt.note_lane_material(
-                                str(session_id or ""), "decision",
-                                _mt_text, trigger="midturn")
-                        except Exception:  # noqa: BLE001
-                            pass
-                    # Delivery was previously invisible: flush() had already
-                    # cleared the queue, so an advisory that never got appended
-                    # left no trace anywhere and the lane looked like it had
-                    # simply chosen silence.
-                    try:
-                        _hub()._log_route(
-                            "PRE", event_detail="midturn_advisory_injected",
-                            count=_n,
-                            chars=sum(len(str(a)) for a in _mt_advisories if a),
-                            has_note=int(any("internal state readout" in str(a)
-                                             for a in _mt_advisories if a)),
-                            session_id=session_id)
-                    except Exception:  # noqa: BLE001 — telemetry only
-                        pass
+                    _mt_envs = [str(a) for a in _mt_advisories if a]
+                    _mt_text = "\n\n".join(_mt_envs)
+                    # M113 C3: ONE value is noted — the store hands the display
+                    # edge the bytes main is handed.
+                    if _mt_envs:
+                        _prer_mt.note_lane_material(
+                            str(session_id or ""), "decision",
+                            _mt_text, trigger="midturn")
+                        _n_mt = len(_mt_envs)
+                except Exception:  # noqa: BLE001 — noting never breaks the call
+                    _n_mt = 0
+                try:
+                    _hub()._log_route(
+                        "PRE", event_detail="midturn_advisory_noted",
+                        count=_n_mt,
+                        chars=sum(len(str(a)) for a in _mt_advisories if a),
+                        has_note=int(any("internal state readout" in str(a)
+                                         for a in _mt_advisories if a)),
+                        session_id=session_id)
+                except Exception:  # noqa: BLE001 — telemetry only
+                    pass
+            try:
+                from ..features.banners import unified_inject as _ui_mt
+
+                _tid_mt = _ui_mt._turn_id(str(session_id or ""))
+                modified = _hub().copy.deepcopy(request)
+                _n_inj = _ui_mt.inject_turn_emit(
+                    modified, str(session_id or ""), turn_id=_tid_mt,
+                    seam="llm_execution", log=_hub()._log_route)
+                if _n_inj:
                     return next_call(modified)
+            except Exception:  # noqa: BLE001 — injection never breaks the call
+                _hub().logger.debug("unified emit inject error", exc_info=True)
             return next_call(request)
         if _mt_advisories:
             # A PRE swap is pending, so this request is about to be replaced by
@@ -5034,9 +5065,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                     _adv_emit = _norm_f
             except Exception:  # noqa: BLE001 — the schema never costs a block
                 _adv_emit = advisory
-            _frames.inject_platform_rule(
-                modified, _frames.HS_ADVISORY_RULE_ID, _adv_emit,
-                session_id=str(session_id or ""), dedupe="call")
+            # v6.34.0 D3: the frontier advisory is lane material now — the ONE
+            # unified injector writes it into the single carrier below.
             # M104d: the frontier PRE advisory inject now has its own row.
             # It had none — the hooded lane's `higher_self_pair` row proved the
             # consult ran, never that the text reached the model. One row per
@@ -5088,10 +5118,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
 
                 # M113 C3: one string, injected and noted.
                 _mt_text_a = "\n\n".join(_envs_a)
-                _frames_am.inject_platform_rule(
-                    modified, _frames_am.MIDTURN_ADVISORY_RULE_ID,
-                    _mt_text_a, session_id=str(session_id or ""),
-                    dedupe="call")
+                # v6.34.0 D3: lane material only — the unified injector below
+                # puts it in the ONE carrier.
                 try:
                     from .. import pre_render as _prer_am
                     _prer_am.note_lane_material(str(session_id or ""),
@@ -5200,6 +5228,20 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                    route_id=rec.get("route_id"), task_id=rec.get("task_id"),
                    anchor_chars=len(str(envelope.get("answer") or "")),
                    session_id=session_id)
+        # v6.34.0 D2/D3: ONE carrier per provider call — every pending lane
+        # block (frontier advisory, midturn advisory, audit anticipate) rides it.
+        try:
+            from ..features.banners import unified_inject as _ui_an
+
+            _tid_an = _ui_an._turn_id(str(session_id or ""))
+            _n_an = _ui_an.inject_turn_emit(
+                modified, str(session_id or ""), turn_id=_tid_an,
+                seam="llm_execution", log=_hub()._log_route)
+            if _n_an:
+                _hub()._log_route("PRE", event_detail="unified_inject_execution",
+                                  blocks=_n_an, session_id=session_id)
+        except Exception:  # noqa: BLE001 — injection never breaks the call
+            _hub().logger.debug("unified emit inject (anchor) error", exc_info=True)
         # M50-02 F2: the "anchored" counter is an OUTCOME, counted here where a
         # delivered envelope proves the consult produced something. It used to
         # be incremented at PRE fire time (dispatcher_pre), before anyone knew

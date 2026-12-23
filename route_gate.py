@@ -1691,16 +1691,9 @@ def decide_turn(ctx: Dict[str, Any]) -> GateDecision:
         if sentinel_check(content):
             return GateDecision(route=False, reason="sentinel_firewall")
 
-        # 2. Completion-audit delivery — EXPLICIT no-route branch OF the
-        #    gate (reviewer F4/H3), not a bypass. The gate owns the
-        #    delivery envelope; the caller returns it untouched.
-        audit_fn = _pkg_fn("_audit_delivery_pass",
-                           ("dispatcher_pre", "_audit_delivery_pass"))
-        audit_env = audit_fn(request, context)
-        if audit_env is not None:
-            return GateDecision(route=False, reason="audit_delivery_no_route",
-                                deliver=audit_env)
-
+        # 2. (v6.34.0 D3) Completion-audit delivery is NOT a gate branch any
+        #    more: the stashed verdict becomes an `audit` block in the ONE
+        #    pre-call emit envelope, consumed once by unified_inject.collect().
         # 3. `skip anchor` bypass — outranks every declared request.
         if _skip_anchor_requested(content):
             return GateDecision(route=False, reason="override_skip")

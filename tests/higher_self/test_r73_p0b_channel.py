@@ -28,19 +28,23 @@ NOTE = (
 
 @pytest.fixture()
 def delivered(monkeypatch):
+    """v6.34.0: the stashed verdict is delivered as the `audit` ENVELOPE block
+    inside the ONE unified carrier (`system`) — never a lane-owned append."""
     monkeypatch.setattr(ca, "consume_verdict", lambda sid: NOTE)
-    monkeypatch.setattr(dp, "_plugin", lambda: type(
-        "P", (), {"_log_route": staticmethod(lambda *a, **k: None)})())
-    from hermes_router import frames as _fr
+    from hermes_router import pre_render as _pr
+    from hermes_router.features.banners import unified_inject as _ui
 
-    _fr._RULE_LATCH.clear()  # once-per-context latch: each case gets a clean process state
+    _ui.reset_state()
+    _pr.clear_state()
+    monkeypatch.setattr(_ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    monkeypatch.setattr(_ui, "_work_mass", lambda req, sid: (False, ""))
+    monkeypatch.setattr(_pr, "_turn_id", lambda sid: 1)
     req = {"messages": [{"role": "user", "content": "do the work"}]}
-    # inject_platform_rule is once-per-(context, rule id, text): a fresh session key per test
-    # keeps the latch from suppressing the second delivery in the same process.
-    out = dp._audit_delivery_pass(req, {"session_id": "sess-%d" % id(req)})
-    assert out, "the note was not delivered at all"
-    return out["request"]["messages"]
-
+    assert _ui.inject_turn_emit(req, "sess-%d" % id(req), turn_id=1) == 1, \
+        "the note was not delivered at all"
+    return req["messages"]
 
 def test_note_is_never_delivered_in_the_agents_own_voice(delivered):
     assert not [m for m in delivered if m.get("role") == "assistant"], \

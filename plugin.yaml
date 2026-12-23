@@ -1,6 +1,6 @@
 # hermes-router — three-lane, no-swap Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.33.0
+version: 6.34.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -91,6 +91,8 @@ config_schema:
     description: "Optional complexity decision head: {backend: heuristic|routellm_mf, threshold: 0.5, weights_path: str} — default heuristic, routellm_mf needs torch + cached weights (RouteLLM mf, Apache-2.0)"
   # --- M58+ / pre-render / lane display / lane material knobs (M93 Part E) ---
   pre_render_enabled: {type: bool, default: false, description: "Arm PRE render + POST assimilation (fail-closed: unset/unreadable = off)"}
+  emit_inject_enabled: {type: bool, default: true, description: "M139 unified pre-call emit injector (one system carrier per call); false = no carrier"}
+  emit_inject_max_chars: {type: int, default: 8000, description: "M139 cap on the TOTAL aggregate carrier text (fair share per block, block-atomic)"}
   pre_render_injection: {type: str, default: "system", description: "Channel for the injected render: tool | system | user"}
   pre_render_ceiling_s: {type: float, default: 45.0, description: "Wall ceiling (seconds) for one PRE render; clamped to 165"}
   pre_render_prompt_chars: {type: int, default: 12000, description: "Injected render body ceiling in chars (head+tail, explicit omission)"}

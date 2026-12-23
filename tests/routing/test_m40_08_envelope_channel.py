@@ -51,6 +51,16 @@ def _seam(monkeypatch):
     monkeypatch.setattr(plugin.router_tools, "count", lambda *a, **k: None)
     monkeypatch.setattr(plugin.router_tools, "note_skip_reason",
                         lambda *a, **k: None)
+    # v6.34.0: the unified injector is turn-bound (turn 0 = unknown => no
+    # injection at all), so the driven turn needs a positive turn id.
+    from hermes_router import pre_render as _pr_t
+    from hermes_router.features.banners import unified_inject as _ui_t
+    _ui_t.reset_state()
+    _pr_t.clear_state()
+    monkeypatch.setattr(_pr_t, "_turn_id", lambda sid: 1)
+    monkeypatch.setattr(_ui_t, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
 
 
 def _request():
@@ -108,10 +118,14 @@ def test_higher_self_envelope_lands_on_system(_seam, monkeypatch):
     assert carriers, "the higher-self envelope is gone — the fix silenced it"
     assert len(carriers) == 1, "one envelope per turn, got %d" % len(carriers)
     assert carriers[0]["role"] == "system"
-    assert frames.platform_rule_marker(frames.HS_ADVISORY_RULE_ID) in \
-        carriers[0]["content"]
-    # the envelope frame rides with the body (F4: channel still carries it)
-    assert frames.HS_REFLECTION_MARKER in carriers[0]["content"]
+    # v6.34.0: the frontier advisory rides the ONE unified emit carrier
+    assert frames.platform_rule_marker(
+        frames.EMIT_ENVELOPE_RULE_ID) in carriers[0]["content"]
+    assert "\u25c7lane:frontier:" in carriers[0]["content"]
+    # M113 strips the higher-self frame prose from the block (envelope, not
+    # signal); the body and the lane attribution survive (F4: the emission is
+    # not silenced — it rides the ONE carrier)
+    assert HS_ANSWER in carriers[0]["content"]
     # no speaking-channel twin
     assert not [m for m in _speaking(msgs)
                 if HS_ANSWER in str(m.get("content") or "")]
@@ -125,8 +139,10 @@ def test_midturn_advisory_lands_on_system_without_a_swap(_seam, monkeypatch):
     carriers = [m for m in msgs if MT_ADVISORY in str(m.get("content") or "")]
     assert len(carriers) == 1
     assert carriers[0]["role"] == "system"
+    # v6.34.0: the midturn advisory rides the ONE unified emit carrier
     assert frames.platform_rule_marker(
-        frames.MIDTURN_ADVISORY_RULE_ID) in carriers[0]["content"]
+        frames.EMIT_ENVELOPE_RULE_ID) in carriers[0]["content"]
+    assert "\u25c7lane:midturn:" in carriers[0]["content"]
     assert not [m for m in _speaking(msgs)
                 if MT_ADVISORY in str(m.get("content") or "")]
 
@@ -171,7 +187,7 @@ def test_no_assistant_role_envelope_write_anywhere(_seam, monkeypatch):
     msgs = _drive(monkeypatch, swap=swap,
                   advisories=[MT_ADVISORY, "second staged verdict"])
 
-    marker = frames.platform_rule_marker(frames.MIDTURN_ADVISORY_RULE_ID)
+    marker = frames.platform_rule_marker(frames.EMIT_ENVELOPE_RULE_ID)
     assert _count(msgs, marker) == 1
     assert _count(msgs, "second staged verdict") == 1
     for m in msgs:

@@ -1,5 +1,45 @@
 # Changelog
 
+## 6.34.0 — unified pre-call emit injector + POST-anticipate + EMIT-ENVELOPE/1
+
+- **One pre-call injector** (`features/banners/unified_inject.py`,
+  `inject_turn_emit`): every lane's emit is lane material; ONE `system` carrier
+  under the new rule id `unified_emit_envelope` per provider call, from two
+  seams (`on_llm_request` + `on_llm_execution`) sharing the call ordinal. One
+  declared lane order (`EMIT_LANE_ORDER`), cap `emit_inject_max_chars` (8000,
+  fair share, block-atomic, newest never dropped), dedupe keyed
+  `(session, turn, lane, sha8)`, turn 0 injects nothing, fail-open per lane.
+- **EMIT-ENVELOPE/1** (`features/banners/emit_envelope.py`): one envelope
+  object for BOTH the shown block and the injected block; `render_envelope`
+  is called by the display edge and the injector (shown == injected by
+  construction). Adapter registry `register_lane_adapter` / `get_lane_adapter`
+  with closed EMIT-FIELDS/2 vocabulary validation; three adapters
+  (uncensored/frontier/decision); unknown lane raises.
+- **Rewired sites (delete, not rewrite):** `pre_render.inject_render` no
+  longer appends (material only; the non-system tool/user arms and their
+  `injection_shape` branch are deleted); midturn advisories, frontier
+  advisory and (new) audit note only `note_lane_material`;
+  `passes/dispatcher_pre._audit_delivery_pass` and the gate's
+  `audit_delivery_no_route` branch are deleted.
+- **POST-anticipate:** the stashed completion-audit verdict (and `work_mass`)
+  becomes an `audit` (kind `anticipate`) block in the next pre-call envelope,
+  consumed once; POST-verify (`audit_gate` / `stash_verdict`) unchanged.
+  Response-dependent triggers stay post-generation; `finalize_turn` writes a
+  `late_emit` row when no later call exists.
+- **Knobs:** `emit_inject_enabled` (bool, default true),
+  `emit_inject_max_chars` (int, default 8000) in `plugin.yaml`,
+  `config.example.yaml`, `examples/config.example.yaml`.
+- **Docs:** `docs/EMIT-SPEC.md` §10 EMIT-ENVELOPE/1; `docs/mechanisms.md` §4
+  rewritten (one injector, two seams, D4 per-trigger guarantee).
+- **Pins (fail at 1de48ea):** P1-P12 in
+  `tests/routing/test_v700_unified_inject.py`,
+  `tests/delivery/test_v700_emit_parity.py`,
+  `tests/delivery/test_v700_post_precall.py`,
+  `tests/emit_schema/test_v700_envelope_schema.py`; rewritten contract pins in
+  `test_m40_08_envelope_channel.py`, `test_m58_pre_render.py`,
+  `test_m113_unified_emit.py::test_c3`, `test_r73_p0b_channel.py`,
+  `test_route_gate.py::test_audit_delivery_is_gate_branch_not_bypass`.
+
 ## 6.33.0 — frontier lane: trigger-only emit (daily cap, cooldown, budget, backoff removed)
 
 - **Owner directive:** "remove limits for money and time in frontier lane — it should not be

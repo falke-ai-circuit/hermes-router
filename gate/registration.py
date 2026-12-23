@@ -1467,20 +1467,38 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
     by features.banners.frame. Never truncates, never raises.
     """
     from ..features.banners import frame as _frame
+    # M139 (v6.34.0 D1/D3): the shown bytes are the INJECTED bytes BY
+    # CONSTRUCTION — both sides render the ONE EMIT-ENVELOPE/1 object through
+    # `render_envelope`. The display lane name maps onto the emit lane id the
+    # injector uses (uncensored -> pre_render, decision -> midturn).
+    _rendered_env = False
     try:
-        from ..features.banners import emit_fields as _ef
-        # M113 D2: the displayed block is the COMPOSED field block — frame
-        # prose stripped, shared spine first, lane group next, body last.
-        # M114: a turn that produced several blocks composes EACH block on its
-        # own and joins them — compose dedupes by label per call, so composing
-        # the joined text dropped every later block's same-labelled fields.
-        if blocks and len(blocks) > 1:
-            _parts = [_ef.compose(lane, b) for b in blocks]
-            material = "\n\n".join(p for p in _parts if str(p).strip())
-        else:
-            material = _ef.compose(lane, material)
+        from ..features.banners import emit_envelope as _ee
+        _emit_lane = {"uncensored": "pre_render",
+                      "decision": "midturn"}.get(str(lane or "").strip().lower(),
+                                                 str(lane or "").strip().lower())
+        _mat_e = blocks if blocks else material
+        _env_e = _ee.build_lane(_emit_lane, _mat_e,
+                                {"session_id": str(session_id or "")})
+        material = _ee.render_envelope(_env_e)
+        _rendered_env = True
     except Exception:  # noqa: BLE001 — the schema never costs a block
-        pass
+        _rendered_env = False
+    if not _rendered_env:
+        try:
+            from ..features.banners import emit_fields as _ef
+            # M113 D2: the displayed block is the COMPOSED field block — frame
+            # prose stripped, shared spine first, lane group next, body last.
+            # M114: a turn that produced several blocks composes EACH block on its
+            # own and joins them — compose dedupes by label per call, so composing
+            # the joined text dropped every later block's same-labelled fields.
+            if blocks and len(blocks) > 1:
+                _parts = [_ef.compose(lane, b) for b in blocks]
+                material = "\n\n".join(p for p in _parts if str(p).strip())
+            else:
+                material = _ef.compose(lane, material)
+        except Exception:  # noqa: BLE001 — the schema never costs a block
+            pass
     # M104: the render edge VALIDATES the block against the lane's declared
     # fields. It never rewrites it (the bytes shown are the bytes injected).
     # An undeclared label is a row, not a silent pass.

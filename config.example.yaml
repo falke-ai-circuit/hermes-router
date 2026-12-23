@@ -212,6 +212,10 @@ hermes_router:
   #   pre_render_ceiling_s  past this the render is abandoned, main answers
   #   pre_render_prompt_chars  injected-body ceiling, head and tail
   pre_render_enabled: false
+  # M139 (v6.34.0) — ONE pre-call emit injector: every lane block rides one
+  # system carrier (`unified_emit_envelope`) per provider call.
+  emit_inject_enabled: true
+  emit_inject_max_chars: 8000
   pre_render_injection: system
   pre_render_ceiling_s: 45.0
   pre_render_prompt_chars: 12000

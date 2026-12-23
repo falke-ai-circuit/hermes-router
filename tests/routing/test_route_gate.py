@@ -295,27 +295,33 @@ def test_gate_fires_before_classification_inside_on_llm_request(monkeypatch):
 
 
 def test_audit_delivery_is_gate_branch_not_bypass(monkeypatch):
-    """F4/H3: the audit-delivery envelope flows THROUGH the gate fence as an
-    explicit no-route branch — delivered exactly as before the gate existed.
+    """v6.34.0 D3: the audit verdict is NO LONGER a gate delivery branch.
 
-    M34-15 re-pin: "exactly as before" now includes the declaration contract.
-    The gate-owned early return was the one envelope path that bypassed
-    `_hs_pass()` and therefore shipped a payload with NO contract (measured on
-    shadow's live dumps: the two turns carrying higher_self_audit_delivery had
-    no turn_declaration_contract anywhere in the body). The envelope still
-    delivers the verdict — the contract rides on top of it.
+    The gate used to own an early-return envelope (`_audit_delivery_pass`). It
+    is deleted: the stashed verdict is consumed ONCE by the unified injector's
+    collect() as an `audit` (anticipate) block inside the ONE carrier, and the
+    gate hands the turn on untouched.
     """
-    from hermes_router import dispatcher_pre
+    from hermes_router import completion_audit as _ca
+    from hermes_router import pre_render as _pr
+    from hermes_router.features.banners import unified_inject as _ui
+    from hermes_router.passes import dispatcher_pre as _dp
 
-    env = {"request": _request("delivered")}
-    monkeypatch.setattr(dispatcher_pre, "_audit_delivery_pass",
-                        lambda req, ctx: env)
-    monkeypatch.setattr(plugin.classifier, "scan_pre",
-                        lambda *a, **k: pytest.fail("no classification on audit delivery"))
-    result = plugin.on_llm_request(
-        request=_request("anything"), original_request={}, session_id="s-gate")
-    # the gate branch is still the delivery path: the verdict body rides out
-    assert list(result.keys()) == list(env.keys())
-    assert result["request"]["messages"][-1] == {"role": "user", "content": "delivered"}
-    # ... and the declaration contract rides with it, head-placed
-    assert "turn_declaration_contract" in result["request"]["messages"][0]["content"]
+    assert not hasattr(_dp, "_audit_delivery_pass"), \
+        "the special audit delivery path must be gone"
+    monkeypatch.setattr(plugin.classifier, "scan_pre", lambda *a, **k: [])
+    monkeypatch.setattr(_ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    monkeypatch.setattr(_ui, "_work_mass", lambda req, sid: (False, ""))
+    monkeypatch.setattr(_pr, "_turn_id", lambda sid: 1)
+    _ui.reset_state()
+    _pr.clear_state()
+    _ca.stash_verdict("s-gate", "audit finding for the next call")
+    req = _request("anything")
+    plugin.on_llm_request(request=req, original_request={}, session_id="s-gate")
+    carriers = [m for m in req["messages"]
+                if "\u25c7lane:audit:" in str(m.get("content") or "")]
+    assert len(carriers) == 1
+    assert carriers[0]["role"] == "system"
+    assert "audit finding for the next call" in carriers[0]["content"]

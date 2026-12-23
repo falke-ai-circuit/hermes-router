@@ -354,13 +354,19 @@ def test_compose_declares_shared_spine_first_then_lane_group():
 def test_c3_orchestration_injects_the_same_string_it_notes():
     src = open(os.path.join(PLUGIN_DIR, "gate", "orchestration.py"),
                encoding="utf-8").read()
-    # decision, non-anchored and anchored: one join, one variable
-    assert src.count('"\\n\\n".join(_envs)') == 1
-    assert src.count("_mt_text") >= 3
+    # v6.34.0 D3: the lane seams no longer inject at all — they NOTE material
+    # and the ONE unified injector writes the carrier (same bytes both ways).
+    assert src.count('"\\n\\n".join(_mt_envs)') == 1
     assert src.count('"\\n\\n".join(_envs_a)') == 1
-    assert src.count("_mt_text_a") >= 3
-    # frontier: the injected block and the noted block are the same variable
-    assert "HS_ADVISORY_RULE_ID, _adv_emit" in src
-    assert '"frontier", _adv_emit' in src
-    # and the frontier inject goes through the ONE compose builder
+    assert _mt_text_used(src)
+    assert _mt_text_used(src, "_mt_text_a")
+    # frontier: the noted block is still the ONE compose builder's block
     assert 'compose("frontier"' in src
+    assert '"frontier", _adv_emit' in src
+    # and NO lane injects itself any more
+    assert "HS_ADVISORY_RULE_ID, _adv_emit" not in src
+    assert "MIDTURN_ADVISORY_RULE_ID" not in src
+
+
+def _mt_text_used(src: str, name: str = "_mt_text") -> bool:
+    return src.count(name) >= 1

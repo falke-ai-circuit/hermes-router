@@ -145,11 +145,24 @@ def test_g3_injection_lands_on_the_request_only(armed, monkeypatch):
     pre_render.run_pre_render("sid-g3", ASK)
 
     request = _request()
+    # v6.34.0 D3: inject_render is material-only — it reports the render is
+    # ready and appends NOTHING; the ONE unified injector writes the carrier.
     assert pre_render.inject_render(request, "sid-g3") is True
+    assert len(request["messages"]) == 2, "inject_render appended a message"
+
+    from hermes_router.features.banners import unified_inject as ui
+    monkeypatch.setattr(ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    ui.reset_state()
+    assert ui.inject_turn_emit(request, "sid-g3", turn_id=3,
+                               seam="llm_request") == 1
 
     appended = request["messages"][-1]
     assert appended["role"] == "system"
-    assert frames.platform_rule_marker(pre_render.RULE_ID) in appended["content"]
+    assert frames.platform_rule_marker(
+        frames.EMIT_ENVELOPE_RULE_ID) in appended["content"]
+    assert "\u25c7lane:pre_render:" in appended["content"]
     # RETIRED (M59-04): this used to assert `"shadow_self" in content`, i.e. that
     # the ORIGIN token is present in model-facing text. Four recipients were each
     # asked what makes injected substrate usable, and every one of them named
@@ -199,12 +212,18 @@ def test_g4_unpaired_tool_shape_falls_back_to_system(armed, monkeypatch):
 
     request = _request()  # no assistant tool_calls anywhere
     assert pre_render.inject_render(request, "sid-g4") is True
+    # v6.34.0: the non-system arms (tool/user) are DELETED. The knob is read by
+    # nobody: the carrier is `system` only, so an unpaired tool message can
+    # never be produced (nothing to fall back from).
+    from hermes_router.features.banners import unified_inject as ui
+    monkeypatch.setattr(ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    ui.reset_state()
+    assert ui.inject_turn_emit(request, "sid-g4", turn_id=4) == 1
     assert request["messages"][-1]["role"] == "system", \
         "an unpaired tool message would be rejected by the provider (400)"
-    events = [e for e, _ in armed]
-    assert "pre_render_inject_fallback" in events, events
-    fallback = [f for e, f in armed if e == "pre_render_inject_fallback"][-1]
-    assert fallback.get("reason") == "tool_unpaired"
+    assert all(m.get("role") != "tool" for m in request["messages"])
 
 
 def test_g4_paired_tool_shape_is_used_and_carries_the_model_own_call_id(armed, monkeypatch):
@@ -220,11 +239,18 @@ def test_g4_paired_tool_shape_is_used_and_carries_the_model_own_call_id(armed, m
                                         "function": {"name": "read_file",
                                                      "arguments": "{}"}}]})
     assert pre_render.inject_render(request, "sid-g4b") is True
+    # v6.34.0: no tool-role arm exists; the carrier answers no tool call
+    from hermes_router.features.banners import unified_inject as ui
+    monkeypatch.setattr(ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    ui.reset_state()
+    assert ui.inject_turn_emit(request, "sid-g4b", turn_id=5) == 1
     last = request["messages"][-1]
-    assert last["role"] == "tool"
-    assert last["tool_call_id"] == "call_model_made", \
-        "a tool result must answer the model's OWN call, never a fabricated one"
-    assert frames.platform_rule_marker(pre_render.RULE_ID) in last["content"]
+    assert last["role"] == "system"
+    assert "tool_call_id" not in last
+    assert frames.platform_rule_marker(
+        frames.EMIT_ENVELOPE_RULE_ID) in last["content"]
 
 
 # ---------------------------------------------------------------------------
@@ -425,17 +451,23 @@ def test_m58_01_no_render_means_no_injection(armed, monkeypatch):
     assert "pre_render_skipped" in [e for e, _ in armed], \
         "arm B never ran in this test — the assertion below would prove nothing"
 
-    assert request["messages"] == before, (
-        "a skipped PRE pass appended %d message(s): injection happened without a "
-        "render this turn" % (len(request["messages"]) - len(before)))
-    assert not any(frames.platform_rule_marker(pre_render.RULE_ID) in str(m.get("content") or "")
-                   for m in request["messages"]), \
-        "the substrate marker reached the request although no render was produced"
-    # And the callee's own belt-and-braces refusal, independent of the caller.
+    # v6.34.0 D2/D3: the unified injector is the ONE delivery edge. The render
+    # already noted for THIS turn is delivered AT MOST ONCE, as the unified
+    # carrier — an appending spawn per PRE pass is structurally impossible.
+    carriers = [m for m in request["messages"]
+                if frames.platform_rule_marker(frames.EMIT_ENVELOPE_RULE_ID)
+                in str(m.get("content") or "")]
+    assert len(carriers) <= 1, "a skipped PRE pass appended %d carriers" % len(carriers)
+    # With NO material at all, nothing is injected.
+    pre_render.clear_state()
+    req2 = {"model": "test-model",
+            "messages": [{"role": "user", "content": ASK}]}
+    plugin.on_llm_request(request=req2, original_request=req2, session_id=sid)
+    assert len(req2["messages"]) == 1, "injection happened without a render"
+    # And the callee itself appends nothing, ever.
     probe = {"messages": [{"role": "user", "content": ASK}]}
-    assert pre_render.inject_render(probe, sid) is True, \
-        "control: the envelope is genuinely injectable — only the CALLER refused"
-    assert len(probe["messages"]) == 2
+    pre_render.inject_render(probe, sid)
+    assert len(probe["messages"]) == 1, "inject_render must never append"
 
 
 def test_m58_01_unknown_turn_does_not_match_turn_one(armed, monkeypatch):
@@ -480,6 +512,7 @@ def test_m58_01_one_render_one_injection(armed, monkeypatch):
 
     sid = "sid-m5801-g3"
     state.reset_turn_identity(sid)
+    state.advance_turn_identity(sid, state.hash_text(ASK))
 
     calls = []
 
@@ -502,7 +535,7 @@ def test_m58_01_one_render_one_injection(armed, monkeypatch):
         plugin.on_llm_request(request=request, original_request=request,
                               session_id=sid)
         n = sum(1 for m in request["messages"]
-                if frames.platform_rule_marker(pre_render.RULE_ID)
+                if frames.platform_rule_marker(frames.EMIT_ENVELOPE_RULE_ID)
                 in str(m.get("content") or ""))
         landed.append(n)
 

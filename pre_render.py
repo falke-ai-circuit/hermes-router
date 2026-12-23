@@ -1648,20 +1648,21 @@ def _pairable_tool_call_id(messages: Any) -> str:
 
 
 def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
-    """Deliver this turn's substrate render onto THIS request. Returns appended?
+    """Is this turn's substrate render READY as lane material? Never appends.
 
-    Channel discipline:
-      * `system` goes through `frames.inject_platform_rule` — the one delivery
-        boundary (marker, once-only, per-rule attribution).
-      * `tool` / `user` are the measured arms the owner asked for. They cannot
-        ride `inject_platform_rule`: M40-07 hard-rejects any non-system role
-        there and coercion is deliberately refused. They therefore append the
-        SAME marked body (via `frames.mark_platform_rule`) under the chosen
-        role, so replay attribution is preserved. This path exists only behind
-        `pre_render_enabled`, so arm A's channel rule is untouched.
-      * `tool` requires a pairing call. With none, the shape is refused by our
-        own request-shape validation BEFORE the wire (a 400 would kill the
-        turn) and the turn falls back to `system`, logged distinctly.
+    M139 (v6.34.0 D3): the PRE render is no longer delivered from here. It is
+    lane material — `note_envelope` Part A wrote the exact render into the ONE
+    lane-material store — and the ONE unified pre-call injector
+    (`features.banners.unified_inject.inject_turn_emit`) is the only thing that
+    turns lane material into a system carrier. That injector is also the only
+    thing that knows the lane order, the cap and the one-carrier-per-call rule.
+
+    The old non-system arms (`tool` / `user`) are DELETED: they bypassed
+    `frames.inject_platform_rule` and wrote router text into the agent's own
+    speaking channels. `role=system` is the only carrier channel anywhere.
+
+    Returns True when a render for THIS turn exists (material ready), False
+    otherwise. Never raises.
     """
     sid = str(session_id or "")
     if not enabled():
@@ -1678,70 +1679,21 @@ def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
             pass
 
     try:
-        from . import frames as _frames
-
         env = read_envelope(sid)
         if not env:
             return False
-        # M58-01 DEFECT 2, second line of defence. A public function with more
-        # than one caller must not be able to deliver an envelope that belongs
-        # to no turn: `read_envelope` is turn-bound, and an unknown turn is
-        # never a match, so `{}` here covers it. The positive-turn assertion is
-        # explicit anyway — the live defect was a render from turn 1 injected
-        # in front of sixteen later asks, and this is the function that did it.
+        # M58-01 DEFECT 2: an unknown turn is never a match.
         if int(env.get("turn") or 0) <= 0:
             return False
-        # M58-01 DEFECT 1, second line of defence: injection without a render is
-        # a bug by construction. An envelope with no attributable bytes is not
-        # authorisation to append anything.
+        # M58-01 DEFECT 1: injection without a render is a bug by construction.
         if not str(env.get("render") or "").strip():
             return False
-        # M58-01 PART C — one render, one injection. The envelope is
-        # SESSION-scoped, so a second PRE request (a replay, a retry, a caller
-        # that repeats itself) would otherwise deliver the same render again.
         if env.get("consumed"):
             return False
-        text = substrate_text(env.get("render"))
-        if not text:
-            return False
-        if not isinstance(request, dict):
-            return False
-        msgs = request.get("messages")
-        if not isinstance(msgs, list):
-            return False
-        shape = injection_shape()
-        fallback = ""
-        tool_call_id = ""
-        if shape == "tool":
-            tool_call_id = _pairable_tool_call_id(msgs)
-            if not tool_call_id:
-                shape, fallback = "system", "tool_unpaired"
-        if shape == "system":
-            ok = bool(_frames.inject_platform_rule(
-                request, RULE_ID, text, session_id=sid,
-                role="system", dedupe="call"))
-        else:
-            body = _frames.mark_platform_rule(RULE_ID, text)
-            if not body:
-                return False
-            msg: Dict[str, Any] = {"role": shape, "content": body}
-            if shape == "tool":
-                msg["tool_call_id"] = tool_call_id
-            msgs.append(msg)
-            ok = True
-        if fallback:
-            _log("pre_render_inject_fallback", reason=fallback, role=shape,
-                 session_id=sid)
-        if ok:
-            # PART C: spend the envelope ONLY on a delivery that landed. A
-            # refused append must leave the render available for the retry the
-            # caller is entitled to make.
-            mark_consumed(sid, str(env.get("render_sha") or ""))
-        _log("pre_render_injected", role=shape, chars=len(text),
-             rendered_chars=int(env.get("chars") or 0),
+        _log("pre_render_material_ready", chars=int(env.get("chars") or 0),
              render_sha=str(env.get("render_sha") or "")[:16], session_id=sid)
-        return ok
-    except Exception:  # noqa: BLE001 — injection never breaks the request
+        return True
+    except Exception:  # noqa: BLE001 — never breaks the request
         return False
 
 

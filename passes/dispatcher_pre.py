@@ -4,7 +4,6 @@ __init__.py, R5 leg 1 — pure refactor, zero behavior change).
 Contents (execution order in on_llm_request preserved by the caller):
   taps:        _tap_task_identity / _tap_feed_tool_results / _tap_provider_failure
   pass 1:      _hs_inject_pass            (higher-self identity rule)
-  pass 3:      _audit_delivery_pass       (completion-audit verdict delivery)
   pass 5:      _history_reconcile_pass    (FIX1 refusal->render reconcile shim)
   pass 6a:     _strip_memory_context      (<memory-context> ingress strip)
   pass 6b:     _dispatch_pass             (complexity lane single dispatcher)
@@ -277,46 +276,6 @@ def declaration_inject_pass(request: Any) -> bool:
     except Exception:  # noqa: BLE001 — the contract must never break a turn
         logger.debug("declaration contract injection error", exc_info=True)
         return False
-
-
-def _audit_delivery_pass(request: Any, context: Dict[str, Any]) -> "Optional[dict]":
-    """Pass 3 — v3.6.1 completion-audit delivery (Goran 2026-09-08): a stashed
-    frontier verdict from the PREVIOUS turn's completion audit is injected
-    as an advisory assistant-role envelope — the agent reads it before
-    composing her next turn and either surfaces the finding for user decision
-    or fixes and delivers. One-shot consume. Returns the modified-request
-    envelope when a verdict was delivered, else None."""
-    try:
-        from .. import completion_audit as _ca
-        # session_id binds only later in on_llm_request — derive it locally
-        # here (same trap as the 2026-09-01 H3 gate UnboundLocalError).
-        _sid = context.get("session_id") or ""
-        _verdict = _ca.consume_verdict(_sid)
-        if _verdict:
-            # R73 P0b: the note is the PLATFORM's, so it is delivered in the platform's own
-            # channel. It used to be appended as {"role": "assistant"} - a turn in the agent's
-            # own voice she never wrote, carrying instructions ("now PROCEED"). A verification-
-            # first persona correctly read that as injection and told the user so (valmet
-            # 2026-10-27, msg 73846). Speaking channels - tool result and assistant - belong
-            # to the agent; only `system` is ours to write into.
-            #
-            # It also carries the P0 fence: the block has an explicit END, so its last line can
-            # never read as the next thing to do.
-            try:
-                from .. import reflex_lane as _rl
-
-                _note_text = _rl.fence(str(_verdict)) or str(_verdict)
-            except Exception:  # noqa: BLE001 — framing must never cost the delivery
-                _note_text = str(_verdict)
-            from ..frames import inject_platform_rule as _inject_platform_rule
-            if isinstance(request, dict) and _inject_platform_rule(
-                    request, "higher_self_audit_delivery", _note_text, role="system"):
-                _plugin()._log_route("PRE", event_detail="completion_audit_delivered",
-                           chars=len(_note_text), role="system", session_id=_sid)
-                return {"request": request}
-    except Exception:  # noqa: BLE001 — verdict delivery must never break routing
-        logger.debug("completion audit delivery error", exc_info=True)
-    return None
 
 
 def _history_reconcile_pass(request: Any, session_id: str) -> None:

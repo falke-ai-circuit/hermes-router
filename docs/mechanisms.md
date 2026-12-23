@@ -45,16 +45,59 @@ Lane reference: `docs/lanes.md`.
 - **Failure mode:** record lost on gateway bounce (in-process only); next turn
   simply has no consult.
 
-## 4. Unified envelope
+## 4. Unified envelope (v6.34.0: one pre-call injector)
 
-- **What:** `lane-request/1` and `lane-assimilation/1` envelopes with a closed
-  `extras` vocabulary, deterministic truncation carrying a `trimmed` record;
-  never raises (`features/envelope/unified.py`). Kind/extra vocabulary lives
-  in `features/envelope/registry.py`.
-- **Where:** `features/envelope/`.
-- **Invariant:** malformed input degrades to an empty/trimmed envelope, never
-  an exception into the turn.
-- **Failure mode:** all exceptions swallowed -> empty envelope.
+Every lane emit — PRE render (uncensored), frontier advisory, frontier audit
+anticipate, midturn/decision advisory, and any lane that registers later — is
+lane MATERIAL (`pre_render.note_lane_material`). The ONE injector
+(`features/banners/unified_inject.py::inject_turn_emit`) turns that material
+into context:
+
+- **Two seams, one carrier.** `on_llm_request` (seam `llm_request`, the turn's
+  opening call) and `on_llm_execution` (seam `llm_execution`, per provider
+  call) both call it. The call ordinal is minted at `on_llm_request` and the
+  execution seam of the SAME provider call reuses it, so one provider call
+  sees exactly ONE `system` carrier under rule id `unified_emit_envelope`.
+- **Lane order** is the declared `EMIT_LANE_ORDER = (pre_render, audit,
+  decision, frontier, midturn)` — also consumed by the display edge.
+- **Same bytes shown and injected.** Both edges render the ONE
+  `EMIT-ENVELOPE/1` object (`emit_envelope.render_envelope`). The display lane
+  keeps its RENDER/1 header + `> ` frame; the carrier keeps its platform
+  marker + BEGIN/END fence — the block between them is the same string.
+- **Dedupe.** Key = `(session_id, turn_id, lane, sha8(block))`. A block
+  already attributed in the list OR already delivered this turn is skipped;
+  the same (turn, call) replay replaces the carrier; a NEW block rides the
+  next call. The history-wide `platform_rule_present` is NOT used (it would
+  land once per session). `turn_id == 0` => inject NOTHING, one row.
+- **Cap.** `emit_inject_max_chars` (default 8000) on the total aggregate:
+  fair share per block, over-share trims BODY with declared fields kept, over
+  total drops whole blocks oldest-first (never the newest), one row per
+  trimmed/dropped block.
+- **Fail-open.** Whole body wrapped; a raising adapter costs that one block
+  (`emit_inject_failed` row); the request is left byte-identical on failure.
+- **Channel.** `system` only. The old `pre_render_injection` tool/user arms
+  are deleted; the knob is read by nobody.
+
+POST is split in two (no last-call signal exists):
+
+- **POST-anticipate** (pre-call, injected): the `audit` block, `kind
+  "anticipate"`, trigger `work_mass` only. Material = the prior stashed audit
+  verdict (consumed once by `collect()`) + work_mass facts + armed
+  closure/risk flags. It speaks in imperatives about what is KNOWN and is
+  never labelled a verdict.
+- **POST-verify** (unchanged): `completion_audit.audit_gate` at the delivery
+  edge; the verdict is stashed via `stash_verdict` and consumed as the next
+  call's `audit` block instead of the deleted `dispatcher_pre`
+  `_audit_delivery_pass` path.
+- Response-dependent triggers (`closure`, `risk_report`, `negative_low_effort`)
+  stay post-generation: their emit is injected on the next call of the SAME
+  turn if one exists (tool loop), else in the next turn's envelope; when no
+  later call exists `finalize_turn` writes one `late_emit` row per block and
+  the block is excluded from any same-turn claim.
+
+Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
+`lane_block_count`, `late_emit`, `emit_inject_truncated`, `emit_inject_failed`,
+`unified_inject_skipped`.
 
 ## 5. Assimilation + stash
 

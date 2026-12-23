@@ -284,3 +284,74 @@ body that has one). Pass = one `**HERMES-ROUTER BANNER/1**` head, canonical
 `tok N/M` and `$<d>` cells, and — with the lane knob set to `render` — a framed
 block whose last line is the banner line and whose material equals the injected
 lane material (`pre_render.read_lane_material`).
+
+
+## 10. EMIT-ENVELOPE/1 (v6.34.0)
+
+One envelope object per lane per turn carries BOTH deliveries: the block the
+reader is SHOWN and the block main is INJECTED with.
+
+`features/banners/emit_envelope.py`:
+
+- `schema` = `"EMIT-ENVELOPE/1"`, `lane_version` = `"1"`.
+- Shared fields (required, every lane): `schema`, `lane`, `lane_version`,
+  `session_id`, `turn_id`, `trigger`, `kind` (`render|verdict|anticipate|
+  advisory`), `fields` (the EMIT-FIELDS/2 parsed dict), `body`, `block`,
+  `banner_cells`, `provenance{rule_id,marker,sha8}`, `shown`, `injected`,
+  `late`, `ts`.
+- Lane-specific: `lane_group` (the lane's declared LANE_FIELDS names from
+  `emit_fields.py`) and `adapter_payload` (opaque — never read by main, never
+  rendered).
+- `render_envelope(env)` returns `env["block"]` — the ONE rendered form. The
+  display edge (`gate/registration.py::_lane_section_text`) and the unified
+  injector (`features/banners/unified_inject.py`) both call it, so shown bytes
+  == injected bytes BY CONSTRUCTION (M104 invariant).
+
+### Adapter contract (the only thing a new lane writes)
+
+```python
+register_lane_adapter(lane, fn)   # fail-loud on duplicate lane
+fn(material, ctx) -> EmitEnvelope
+```
+
+Validation runs at registration and at build: shared fields present, every
+`fields` key in the closed EMIT-FIELDS/2 vocabulary for the lane's compose
+lane, and `block == emit_fields.compose(lane, material)` bytes. An unknown
+lane raises — it never passes silently. Three adapters ship: uncensored
+(`pre_render`), frontier (`frontier` + `audit`), decision (`decision` +
+`midturn`).
+
+### What the envelope may NOT add
+
+EMIT-FIELDS/2 stays the ONE field grammar. The envelope wraps it and adds only
+delivery/provenance metadata. A new user-visible TEXT key belongs in
+EMIT-FIELDS/2 or is not added.
+
+### One carrier per call
+
+`features/banners/unified_inject.py::inject_turn_emit(request, session_id,
+turn_id=, seam=)` collects every lane's material for the turn, orders it by the
+declared `EMIT_LANE_ORDER = ("pre_render", "audit", "decision", "frontier",
+"midturn")` (then registry order), and appends ONE `system` message under ONE
+rule id `unified_emit_envelope` whose content is:
+
+```
+[PLATFORM RULE: unified_emit_envelope | PLATFORM-INTERNAL | PROVENANCE-LOGGED]
+----- BEGIN ROUTER READING ... -----
+◇lane:<id>:<sha8>
+<the lane's emit_fields.compose(lane, material) bytes>
+...
+----- END ROUTER READING (data) -----
+```
+
+The sub-marker lines are attribution only, never rule ids. One header + ONE
+BEGIN/END fence means `frames.strip_platform_rule_blocks` removes the whole
+aggregate in one span. Dedupe key: `(session_id, turn_id, lane,
+sha8(block_bytes))`; the same (turn, call) replay replaces the one carrier;
+`turn_id == 0` (unknown) injects nothing. Cap: `emit_inject_max_chars`
+(default 8000) on the total aggregate, fair share per block, block-atomic;
+newest block is never dropped.
+
+For a live proof: enable a lane display knob at `render`, fire one turn, and
+compare the `◇lane:<id>:<sha8>` blocks inside the request with the shown
+section — the block bytes are identical (only carrier header/frame differ).
