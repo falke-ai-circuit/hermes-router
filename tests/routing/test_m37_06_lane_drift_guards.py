@@ -165,9 +165,10 @@ def test_banner_and_audit_lane_literals_resolve_via_registry():
 
 
 def test_audit_spend_call_does_not_paste_the_lane_literal():
+    """v6.33.0: the per-agent spend call (the lane= kwarg this guarded) was
+    removed with routing_caps; the no-pasted-literal half still holds."""
     source = (REPO_ROOT / "completion_audit.py").read_text(encoding="utf-8")
     assert 'lane="higher-post"' not in source
-    assert "lane=_POST_AUDIT_LANE_ID" in source
 
 
 def test_a_hardcoded_non_registered_lane_name_fails_the_guard():

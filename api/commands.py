@@ -14,8 +14,6 @@ Safety model (blueprint 6 + 6b):
   chokepoint) or reuses router_control mutators directly. No second writer.
 - FORBIDDEN_KEYS (log_path/log_routes/log_max_bytes) unreachable: chat cannot
   set them (mutator never touches them) and config_writer reverts/drops them.
-- Cap is UP-only via bump_cap; lowering = config-file act (documented in
-  /router cap output).
 - Endpoints set only via the existing scheme table (no free-form URL arg —
   SSRF guard, flagship #5).
 - Consequential mutations require a confirmation token (6b.2): issued on the

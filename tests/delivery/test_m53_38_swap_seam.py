@@ -96,7 +96,6 @@ def seam(monkeypatch, tmp_path):
 
     state.clear()
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     att.reset_declarations()
     route_gate.clear_turn_claims()
@@ -129,7 +128,6 @@ def seam(monkeypatch, tmp_path):
     yield {"events": rows, "db": str(db), "ledger": str(ledger)}
     state.clear()
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     att.reset_declarations()
     route_gate.clear_turn_claims()

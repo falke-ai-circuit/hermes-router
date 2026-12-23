@@ -101,14 +101,14 @@ def test_two_distinct_tasks_in_one_held_scope_each_stage_a_pre_swap():
     scope = state.make_scope_id(SID)
     state.record_scope(SID, scope)
 
-    first = router_core.stage_model_swap(SID, route_gate.RouteDecision(
-        task_id="task-aaa", lane=route_gate.LANE_HIGHER_PRE,
+    first = router_core.stage_model_swap(SID, router_core.RouteDecision(
+        task_id="task-aaa", lane=router_core.LANE_COMPLEXITY,
         mode="consult", model_target=MODEL, reason="declared", ts=0.0))
     assert first is not None and first["task_id"] == "task-aaa"
     router_core.pending_model_swap(SID)  # consume
 
-    second = router_core.stage_model_swap(SID, route_gate.RouteDecision(
-        task_id="task-bbb", lane=route_gate.LANE_HIGHER_PRE,
+    second = router_core.stage_model_swap(SID, router_core.RouteDecision(
+        task_id="task-bbb", lane=router_core.LANE_COMPLEXITY,
         mode="consult", model_target=MODEL, reason="declared", ts=0.0))
     assert second is not None and second["task_id"] == "task-bbb"
 

@@ -127,11 +127,6 @@ def test_budget_stub_literal():
     assert out == "budget ledger not present (v3.6 gates not built)"
 
 
-def test_cap_get():
-    out = commands.handle_router_command("cap")
-    assert "cap:" in out and "spend today" in out
-
-
 # ---------------------------------------------------------------------------
 # v3.6-gated knobs reject with 'gate not built' (never write dead config)
 # ---------------------------------------------------------------------------
@@ -207,14 +202,6 @@ def test_token_ttl_expiry(monkeypatch):
     assert "invalid or expired" in out2
 
 
-def test_cap_set_issues_token_and_bump_rejects_lowering():
-    out = commands.handle_router_command("cap set 5.0")
-    assert "confirm within 120s" in out
-    out2 = commands.handle_router_command("cap set 1.0")
-    assert "UP-only" in out2
-    assert "config-file" in out2  # lowering guidance (6b.4 #9)
-
-
 def test_reload_requires_confirmation():
     out = commands.handle_router_command("reload")
     assert "confirm within 120s" in out
@@ -233,7 +220,7 @@ def test_read_only_never_requires_confirmation():
 def test_mutations_disabled_when_not_armed():
     commands._MUTATIONS_ARMED["armed"] = False
     commands._MUTATIONS_ARMED["reason"] = "authz-unverified"
-    out = commands.handle_router_command("cap set 5.0")
+    out = commands.handle_router_command("reload")
     assert "mutations disabled" in out
     assert "authorization not verified" in out
     # read-only still answers (may carry the gate note in its output; the

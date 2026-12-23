@@ -82,7 +82,6 @@ def rows(monkeypatch):
 
     state.clear()
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()
@@ -100,7 +99,6 @@ def rows(monkeypatch):
     yield captured
     state.clear()
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     att.reset_declarations()
     frames.reset_rule_latch()

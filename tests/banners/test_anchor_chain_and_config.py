@@ -220,18 +220,6 @@ def test_yaml_roundtrip_validation(tmp_path, monkeypatch):
     assert "✓" in data["hermes_router"]["note"]
 
 
-def test_bump_cap_up_only():
-    ok, _, eff = config_writer.bump_cap(2.0, 5.0, 2.0)
-    assert ok and eff == 5.0
-    ok, detail, eff = config_writer.bump_cap(2.0, 1.0, 2.0)
-    assert not ok
-    assert eff == 2.0
-    ok, _, _ = config_writer.bump_cap(2.0, "abc", 2.0)
-    assert not ok
-    ok, _, eff = config_writer.bump_cap(2.0, 0.5, 2.0)
-    assert not ok  # below floor is never allowed
-
-
 def test_read_plugin_section_backcompat(monkeypatch):
     monkeypatch.setattr("hermes_cli.config.load_config",
                         lambda: {"uncensored_router": {"enabled": True, "chain": [1]}},

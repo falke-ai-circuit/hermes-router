@@ -189,7 +189,6 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
     # the knobs are patched (turning cooldown ON with stale cooldown state
     # can suppress the consult before it ever stages).
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin.state.clear()
     state.reset_turn_identity(SID + "-stg")
     route_gate.clear_declared(SID + "-stg")

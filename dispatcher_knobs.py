@@ -16,5 +16,13 @@ class _ShimModule(_types.ModuleType):
     def __setattr__(self, name, value):
         setattr(_impl, name, value)
 
+    def __delattr__(self, name):
+        # A delete must delegate too, or monkeypatch undo raises AttributeError
+        # on the shim and leaks every patch this module's tests installed.
+        try:
+            delattr(_impl, name)
+        except AttributeError:
+            pass
+
 
 _sys.modules[__name__].__class__ = _ShimModule

@@ -25,7 +25,6 @@ def _env(monkeypatch):
     state.reset_turn_identity(SID)
     route_gate.clear_declared(SID)
     route_gate.clear_turn_claims(SID)
-    router_core._cooldown_test_reset()
     LOGGED.clear()
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
@@ -36,7 +35,6 @@ def _env(monkeypatch):
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     yield
-    router_core._cooldown_test_reset()
 
 
 def _skips():

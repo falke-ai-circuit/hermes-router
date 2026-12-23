@@ -65,7 +65,6 @@ def _seam_fixture(monkeypatch, knob=True):
     section = {"pre_render_enabled": True, "reask_main": knob}
     state.clear()
     router_core._test_reset()
-    router_core._cooldown_test_reset()
     plugin._reset_declaration_state()
     frames.reset_rule_latch()
     reask.clear_reasked()
