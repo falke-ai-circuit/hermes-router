@@ -1,6 +1,6 @@
 # RESTRUCTURE PROPOSAL — hermes_router
 
-Status: **proposal r6, not applied.** Base: `2edc30d` (= code `f50dee8`, version
+Status: **proposal r7, not applied.** Base: `2edc30d` (= code `f50dee8`, version
 6.32.0). This document is the design anchor for branch `restructure/v7`.
 
 Revision log
@@ -12,7 +12,8 @@ Revision log
 | r3 | closes review round 2 (N1–N11): rule 3 = direct-edge `forbidden` contracts (no `layers`), baseline re-measured 40+7, drift-check regex + negative control, two dev-import sites + allowlist, coverage 94/136 + Appendix A, E9–E14 edge-by-edge, §2.8 with step+owner, version criterion, S3b parity harness, §1.1 numbers on one convention |
 | r4 | closes review round 3: S5 `layers` clause deleted, boundary count fixed to four, pre-commit/mypy wired into `scripts/ci.sh` at S0, D9 counts re-measured, §2.2 tree regenerated from §2.4 + Appendix A (incl. the six named modules that had no destination), E15 (kernel→pipeline reason tokens), `prompts/` data-layer rule enforced, S4a gate lists all seven quantities, composition-root pin |
 | r5 | closes review round 4: `persona_card`/`instinct_frame` → `kernel/contracts/` (no illegal edges; callers listed), D9/D14 pipes escaped and counted at base `2edc30d`, §1.2 says 25 dev, `scripts/*.py` move ordered in S2 while `scripts/*.sh` stay, mypy out of pre-commit (ci.sh only, empty list at S0), six more named modules given destinations, E-table re-ordered, S5 names E8/E10/E13 |
-| r6 (this) | closes review round 5 (N1–N9): Appendix A `instinct_frame` row, `core/decisions.py` + `core/delivery_integrity.py` destinations and tree lines, S2 rewrites `scripts/{ci.sh,gate.sh}` paths + gate runs `bash scripts/ci.sh`, §1.2/Appendix A wording, full caller list, root-module prefixes, §2.8 label, milestone-table columns |
+| r6 | closes review round 5 (N1–N9): Appendix A `instinct_frame` row, `core/decisions.py` + `core/delivery_integrity.py` destinations and tree lines, S2 rewrites `scripts/{ci.sh,gate.sh}` paths + gate runs `bash scripts/ci.sh`, §1.2/Appendix A wording, full caller list, root-module prefixes, §2.8 label, milestone-table columns |
+| r7 (this) | closes review round 6 (C1): the `persona_card`/`instinct_frame` caller count reads **eleven files, fifteen sites** (four module-level, eleven function-local), matching the enumeration and the AST |
 
 Measured 2026-12-22 on `2edc30d`, Python 3.14.9, pytest 9.2.0, full `tests/`
 with `-m "not live"` unless stated. Counts below are re-measured; r1's totals
@@ -355,8 +356,9 @@ recommendation as an ADR — see §2.8.)
   them: `persona_card.py` (imports only `config_access` + `hermes_constants`) →
   `kernel/contracts/persona_card.py` and `instinct_frame.py` (imports
   `persona_card` + `sqlite3`) → `kernel/contracts/instinct_frame.py`. That makes
-  every caller edge legal by construction instead of an exception. **Seven files,
-  eleven sites** (the S2 move ledger carries all of them):
+  every caller edge legal by construction instead of an exception. **Eleven
+  files, fifteen sites — four at module level, eleven function-local** (the S2
+  move ledger carries all of them):
   `core/canonical.py:132` (→ `kernel/state/canonical.py`, kernel → kernel),
   `render_payload.py:463` (→ `pipeline/emit/render_payload.py`, pipeline →
   kernel), `pre_render.py:1245` + `:1311` (uncensored → kernel),
