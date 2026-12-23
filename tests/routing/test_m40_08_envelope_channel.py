@@ -45,8 +45,6 @@ def _seam(monkeypatch):
                         lambda seam, event_detail="", **kw: None, raising=True)
     monkeypatch.setattr(plugin, "_tap_provider_failure",
                         lambda *a, **k: None, raising=True)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff",
-                        lambda *a, **k: None, raising=True)
     monkeypatch.setattr(DB, "debug_banner_enabled", lambda: False,
                         raising=True)
     monkeypatch.setattr(DB, "debug_banner_level", lambda: 0, raising=True)

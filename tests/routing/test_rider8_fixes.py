@@ -145,10 +145,6 @@ def test_compound_turn_fires_both_lanes(monkeypatch):
         "hermes_router.decision_head")
     _dh.configured_backend = lambda: "heuristic"
     _sys.modules["hermes_router.decision_head"] = _dh
-    monkeypatch.setattr(rc, "_pre_cooldown_active",
-                        lambda sid, tid: False)
-    monkeypatch.setattr(rc, "_consult_cooldown_active",
-                        lambda sid, text: False)
     monkeypatch.setattr(rc, "_is_verify_class_exempt", lambda text: False)
     monkeypatch.setattr(rc, "_is_system_injected_turn", lambda text: False)
     rd = rc.dispatch(
@@ -164,7 +160,6 @@ def test_plain_manual_ask_unchanged(monkeypatch):
     from hermes_router import router_core as rc
 
     monkeypatch.setattr(rc, "_lane_enabled", lambda lane: True)
-    monkeypatch.setattr(rc, "_pre_cooldown_active", lambda sid, tid: False)
     monkeypatch.setattr(rc, "_complexity_level", lambda: 0)
     rd = rc.dispatch("decide this: Option A x. Option B y. Pick.",
                      session_id="r8sess-manual", model="m")

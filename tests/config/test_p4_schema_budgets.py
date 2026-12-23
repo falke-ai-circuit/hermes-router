@@ -186,8 +186,8 @@ def test_get_present_value_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(telemetry, "log_route",
                         lambda event, **f: rows.append((event, f)))
     monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"complexity": {"consult_cooldown_turns": 0}})
-    assert config_access.get("complexity.consult_cooldown_turns") == 0
+                        lambda: {"complexity": {"aux_consult_min_interval_sec": 0}})
+    assert config_access.get("complexity.aux_consult_min_interval_sec") == 0
     assert not rows
 
 

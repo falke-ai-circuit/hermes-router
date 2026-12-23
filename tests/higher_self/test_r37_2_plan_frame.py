@@ -69,11 +69,9 @@ def _stage(monkeypatch, reply="1. Read X\n2. Write Y", orientation=True):
            "endpoint": ep, "route_id": "r37-2", "orientation": orientation,
            "reason": "complexity_orientation"}
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff", lambda *a, **kw: None)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     chain = anchor_chain.load_anchor_chain()
     monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda *a, **kw: chain)
-    monkeypatch.setattr(anchor_chain, "cap_check", lambda *a, **kw: (True, 0.0, 0.01))
     monkeypatch.setattr(anchor_chain, "estimate_call_cost", lambda *a, **kw: 0.01)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **kw: None)
     try:

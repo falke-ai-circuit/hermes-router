@@ -56,7 +56,6 @@ def _test_anchor_chain():
         primary=anchor_chain.parse_anchor_uri("openrouter://test/anchor-primary", "primary"),
         judge=anchor_chain.parse_anchor_uri("openrouter://test/anchor-judge", "judge"),
         overflow="pass_through",
-        daily_cap_usd=2.0,
         pricing={},
     )
 

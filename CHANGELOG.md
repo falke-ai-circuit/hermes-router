@@ -1,5 +1,77 @@
 # Changelog
 
+## 6.33.0 — frontier lane: trigger-only emit (daily cap, cooldown, budget, backoff removed)
+
+- **Owner directive:** "remove limits for money and time in frontier lane — it should not be
+  limited by daily cap nor minimum time between emits, pre triggers on complexity and impact
+  area post on volume". The LANE EMIT is now governed ONLY by its triggers (PRE: complexity +
+  `complexity.pre_impact_gate`; POST: `completion_audit.work_mass_gate` + delivery-seam rules)
+  plus manual/declared overrides.
+- **Money removed.** Daily spend cap gone: `anchor_chain.DEFAULT_DAILY_CAP_USD`,
+  `AnchorChainCfg.daily_cap_usd` (+ its config parse), `anchor_chain.cap_check` and
+  `anchor_chain.max_tokens_for_headroom` deleted; `anchor_exec.maybe_execute_anchored` never
+  returns `cap_blocked`; `gate/orchestration.py` `cap_blocked` branch + `router_tools.count`
+  arm + `completion_audit.py` `cap_exhausted` / `completion_audit_cap_resized` / `_CAP_MIN_TOKENS`
+  deleted; `core/routing_caps.py` deleted whole (per-agent `routing_daily_cap_usd` knob, durable
+  sidecar `hermes-router-routing-state.json`, `gate_cap_check`, `deny_routing`,
+  `denied_banner_text`, `record_agent_spend`/`record_cooldown`, initiator ledger) together with
+  its callers in `route_gate.py` (H5 aux-slot gate check + declared_agent step-3.5 cap check),
+  `api/router_tools.py` (request_routing cap-denied arm + `set_cap` action + status fields),
+  `anchor_exec.py`, `completion_audit.py`, `gate/registration.py` alias, `__init__` re-export.
+  The `/router cap` command (`get|set`), `api/commands_config._apply_cap_set`,
+  `api/commands_runtime._execute_confirmed_cap_set`, `api/config_writer.bump_cap` and the
+  `anchor_chain.daily_cap_usd` knob entry are gone. Spend accounting stays as observability only
+  (`anchor_chain.today_spend` / `record_spend`, `/router status` `spend_today_usd`, `/router stats`
+  "spend today: X") — nothing gates on it.
+- **Time removed.** `router_core.pre_cooldown_seconds`, `emit_pre_cooldown_suppressed_consult`,
+  `_pre_cooldown_active` and its skip branch; the whole R16 N-turn consult cooldown block
+  (`consult_cooldown_turns`, `_consult_cooldown_knob`, `_cooldown_normalize/_cooldown_hash`,
+  `_record_cooldown_fire`, `_register_ingress`, `_cooldown_turns_since`, `_consult_cooldown_active`,
+  `_cooldown_test_reset`, `_COOLDOWN_*` state) and the `consult_cooldown` skip branch in the PRE
+  complexity path plus its risk-PRE twin; the anchor failure backoff (`_ANCHOR_FAIL_BACKOFF`,
+  `_ANCHOR_BACKOFF_*`, `hermes-router-backoff.json` sidecar load/save,
+  `anchor_backoff_cfg/window`, `record_anchor_backoff_failure`, `clear_anchor_backoff`,
+  `anchor_backoff_active`, `anchor_backoff_active_count`, the `anchor_backoff_blocked` skip in
+  `stage_model_swap`, its callers in `gate/orchestration.py`, the status field in
+  `api/router_tools.py` and the counter in `scripts/archive/calibrate_struggle.py`).
+- **Per-task consult budget removed.** `consult_budget.py` deleted whole (673 lines:
+  `consult_max_per_task`, `consult_min_turns`, `consult_post_min_turns`, `consult_capped`,
+  `check`/`refund`/`note_model_turn`, `CAPPED_TRIGGER`) with every call site: the PRE budget check
+  in `router_core.stage_model_swap`, the POST budget check + `_refund_post` in
+  `completion_audit.py`, the `note_model_turn` counter write in `gate/orchestration.py`, the
+  `budget_*` terminal refresh branch in `route_gate.py` (`mark_claim_refused` kept as a gate API,
+  no caller) and `route_gate.decide_turn`'s `declared_claim_budget_refused` event arm.
+- **Knobs removed from the public config surface** (schema + `plugin.yaml` config_schema +
+  `config.example.yaml` + `examples/config.example.yaml` + `api/commands_config.py` whitelist):
+  `anchor_chain.daily_cap_usd` (and legacy alias `anchor.daily_cap_usd`), `routing_daily_cap_usd`,
+  `classification.pre_cooldown_seconds`, `complexity.consult_cooldown_turns`,
+  `frontier.consult_cooldown_turns`, `consult_max_per_task`, `consult_min_turns`,
+  `consult_post_min_turns`, `complexity.anchor_backoff.{enabled,base_s,max_s,ttl_s}`.
+  A profile config that still carries them loads clean: the schema simply no longer declares
+  them, so `validate_config()` neither raises nor emits a `config_key_missing` /
+  `config_key_type_mismatch` row for them (the fleet's live configs carry them).
+- **Kept (unchanged):** PRE complexity gate + `complexity.pre_impact_gate` + benign-brief-frame
+  suppression + `pre_mode` shadow/off switches + manual "anchor this" + the `_SWAP_DONE_TTL`
+  per-turn dedupe; POST `work_mass_gate` (tools / work_impact_min_files / work_impact_min_mutations)
+  and the delivery-seam rules; `classification.aux_breaker_cooldown_seconds` and
+  `complexity.aux_consult_min_interval_sec` (semantic-aux breaker, not the frontier lane);
+  fail-open everywhere; every remaining refusal is still a recorded row.
+- **Behaviour decisions (not pure deletes):** (1) `consult_budget`'s `after_delivery` refusal is
+  gone with the module — the async topology (`socket_timeout >= 120`) again parks its banner for
+  a later turn instead of refusing the POST; (2) the decision ledger still labels historical
+  `trigger="pre_cooldown"` rows (`trigger_kind` map + `_NON_FORK_TRIGGERS` kept for old rows);
+  (3) `router_core.last_stage_refusal` remains (the `budget_*` prefix is no longer produced);
+  (4) `/router cap` is deleted rather than left read-only — spend is shown by `/router status`
+  and `/router stats`; (5) `api/commands_config.py` still lists `post_audit_min_turns` (it is a
+  POST cadence trigger, not a suppression).
+- **Pins:** `tests/routing/test_v633_frontier_trigger_only.py` (six: PRE twice in a row;
+  PRE over the old cap with no `cap_blocked` outcome; POST on the first model turn on work mass;
+  complexity gate still suppresses a low-impact ask; work_mass still suppresses a low-volume
+  POST; config tolerates the removed knobs). Deleted suites for the removed features:
+  `test_m45_25_consult_budget`, `test_m46_06_consult_floor`, `test_m46_07_knob_reader`,
+  `test_m46_10_post_floor_rebase`, `test_m47_09_turn_scope`, `test_r16_consult_cooldown`,
+  `test_v331_anchor_backoff`, `test_routing_caps`, `test_agent_cap_scope`.
+
 ## 6.32.0 — M121 unified EMIT-FIELDS schema on every lane
 
 - **M121 (both seams, all lanes):** every lane emit fills the shared spine via

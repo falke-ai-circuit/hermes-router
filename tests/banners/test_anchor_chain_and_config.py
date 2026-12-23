@@ -81,7 +81,6 @@ def test_load_anchor_chain_full_block(monkeypatch):
                 "primary": "openrouter://anthropic/claude-fable-5.1",
                 "judge": "openrouter://openai/o4-mini",
                 "overflow": "pass_through",
-                "daily_cap_usd": 3.5,
                 "pricing": {"openai/o4-mini": {"input_per_1m": 0.5, "output_per_1m": 1.5}},
             }
         }
@@ -89,7 +88,6 @@ def test_load_anchor_chain_full_block(monkeypatch):
     monkeypatch.setattr("hermes_cli.config.load_config", lambda: cfg, raising=False)
     chain = anchor_chain.load_anchor_chain()
     assert chain.primary is not None and chain.judge is not None
-    assert chain.daily_cap_usd == 3.5
     assert chain.pricing.get("openai/o4-mini", {}).get("output_per_1m") == 1.5
     # judge fallback to primary when judge missing
     cfg2 = {"hermes_router": {"anchor_chain": {"primary": "openrouter://a/b"}}}
@@ -133,39 +131,6 @@ def test_corrupt_ledger_fails_open(ledger):
     with open(ledger, "w") as fh:
         fh.write("NOT JSON{{{")
     assert anchor_chain.today_spend() == 0.0
-
-
-def test_cap_check_blocks_over_cap(ledger):
-    chain = anchor_chain.AnchorChainCfg(None, None, daily_cap_usd=2.0)
-    anchor_chain.record_spend(1.9)
-    allowed, spend, projected = anchor_chain.cap_check(chain, 0.2)
-    assert allowed is False
-    assert abs(spend - 1.9) < 1e-9
-    assert abs(projected - 2.1) < 1e-9
-
-
-def test_cap_check_allows_under_cap(ledger):
-    chain = anchor_chain.AnchorChainCfg(None, None, daily_cap_usd=2.0)
-    anchor_chain.record_spend(1.0)
-    allowed, _, projected = anchor_chain.cap_check(chain, 0.5)
-    assert allowed is True
-    assert abs(projected - 1.5) < 1e-9
-
-
-def test_estimate_call_cost_unknown_model_conservative(ledger):
-    ep = anchor_chain.parse_anchor_uri("openrouter://who/unknown-model", "primary")
-    assert ep is not None
-    # default conservative price: 0.5 in / 1.5 out per 1M
-    c = anchor_chain.estimate_call_cost(ep, 1_000_000, 1_000_000, {})
-    assert abs(c - 2.0) < 1e-6
-
-
-def test_estimate_call_cost_priced_model(ledger):
-    ep = anchor_chain.parse_anchor_uri("openrouter://openai/o4-mini", "primary")
-    assert ep is not None
-    pricing = {"openai/o4-mini": {"input_per_1m": 1.0, "output_per_1m": 4.0}}
-    c = anchor_chain.estimate_call_cost(ep, 500_000, 250_000, pricing)
-    assert abs(c - 1.5) < 1e-6
 
 
 # ---------------------------------------------------------------------------

@@ -181,40 +181,11 @@ def _cmd_confirm(args: List[str]) -> str:
     try:
         if sub == "config_set":
             return _execute_confirmed_config_set(args_l)
-        if sub == "cap_set":
-            return _execute_confirmed_cap_set(args_l)
         if sub == "reload":
             return _exec_reload()
         return "unknown pending subcommand: %s" % sub
     except Exception as exc:  # noqa: BLE001
         return "error: confirm execution failed: %s" % str(exc)[:160]
-
-
-def _execute_confirmed_cap_set(args_l: List[str]) -> str:
-    try:
-        from .. import anchor_chain
-        from . import config_writer
-
-        want = float(args_l[1])
-        chain = anchor_chain.load_anchor_chain()
-        ok, detail, eff = config_writer.bump_cap(chain.daily_cap_usd, want,
-                                                 anchor_chain.DEFAULT_DAILY_CAP_USD)
-        if not ok:
-            return "cap set failed: %s" % detail
-
-        def mut(section: Dict[str, Any], _eff=eff) -> None:
-            a = section.get("anchor_chain")
-            a = dict(a) if isinstance(a, dict) else {}
-            a["daily_cap_usd"] = _eff
-            section["anchor_chain"] = a
-        ok_w, wdetail = config_writer.write_plugin_section(mut)
-        if ok_w:
-            after = config_writer.read_plugin_section()
-            return ("cap set: %s (raise-only guard passed)\nfingerprint(after): %s" % (
-                detail, _commands()._config_fingerprint(after)))
-        return "cap set failed: %s" % wdetail
-    except Exception as exc:  # noqa: BLE001
-        return "error: cap set failed: %s" % str(exc)[:160]
 
 
 def _execute_confirmed_config_set(args_l: List[str]) -> str:

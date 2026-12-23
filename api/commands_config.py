@@ -3,7 +3,7 @@ commands.py, R5 leg 3 — pure refactor, zero behavior change).
 
 Contents: the validated config/knob mutation surface — _cmd_config and its
 subcommands (get/list/set/diff/validate/rollback), the knob whitelist, value
-parsing, config-writer application, cap-set, confirmation tokens, mutation
+parsing, config-writer application, confirmation tokens, mutation
 gate/fingerprint/consequential helpers.
 
 commands.py keeps thin re-exports (names unchanged — tests patch
@@ -145,11 +145,7 @@ def _knob_whitelist() -> Dict[str, Dict[str, object]]:
         "classification.aux_breaker_failures": {"type": "int", "min": 1, "max": 10, "lane": "C"},
         "classification.aux_breaker_cooldown_seconds": {"type": "int", "min": 30, "max": 7200, "lane": "C"},
 
-        "classification.pre_cooldown_seconds": {"type": "int", "min": 0, "max": 86400, "lane": "C"},
         "classification.post_audit_min_turns": {"type": "int", "min": 1, "max": 50, "lane": "C"},
-        "consult_max_per_task": {"type": "int", "min": 0, "max": 10, "lane": "C"},
-        "consult_min_turns": {"type": "int", "min": 0, "max": 50, "lane": "C"},
-        "consult_post_min_turns": {"type": "int", "min": 0, "max": 50, "lane": "C"},
         "complexity.enabled": {"type": "bool", "lane": "C"},
         "complexity.level": {"type": "int", "min": 0, "max": 3, "lane": "C"},
         "complexity.shadow": {"type": "bool", "lane": "C"},
@@ -168,14 +164,8 @@ def _knob_whitelist() -> Dict[str, Dict[str, object]]:
         "complexity.bounded_replay.max_input_tokens": {"type": "int", "min": 8000, "max": 400000, "lane": "A"},
         "complexity.bounded_replay.enabled": {"type": "bool", "lane": "A"},
         "complexity.bounded_replay.summary_header": {"type": "bool", "lane": "A"},
-        "complexity.anchor_backoff.enabled": {"type": "bool", "lane": "A"},
-        "complexity.anchor_backoff.base_s": {"type": "float", "min": 5, "max": 600, "lane": "A"},
-        "complexity.anchor_backoff.max_s": {"type": "float", "min": 60, "max": 14400, "lane": "A",
-                                            "cross": ("complexity.anchor_backoff.base_s", ">=")},
-        "complexity.anchor_backoff.ttl_s": {"type": "float", "min": 300, "max": 86400, "lane": "A"},
         "anchor_chain.primary": {"type": "uri", "lane": "A", "role": "primary"},
         "anchor_chain.judge": {"type": "uri", "lane": "A", "role": "judge"},
-        "anchor_chain.daily_cap_usd": {"type": "float", "min": 2.0, "lane": "A", "cap": True},
         "anchor_chain.pricing.input_per_1m": {"type": "float", "min": 0.0, "lane": "A",
                                               "pricing": "input_per_1m"},
         "anchor_chain.pricing.output_per_1m": {"type": "float", "min": 0.0, "lane": "A",
@@ -273,15 +263,13 @@ def _set_nested_value(section: Dict[str, Any], dotted: str, value: object) -> No
 
 
 def mutations_consequential(knob: str) -> bool:
-    """6b.2: cap set, lane/level/threshold/replay/backoff/pricing/endpoint
-    knobs and reload are consequential — they require a confirmation token.
-    Fail-safe: unknown knobs count as consequential."""
+    """6b.2: lane/level/threshold/replay/pricing/endpoint knobs and reload are
+    consequential — they require a confirmation token. Fail-safe: unknown
+    knobs count as consequential."""
     try:
-        if knob == "anchor_chain.daily_cap_usd":
-            return True
         conseq = (
             "complexity.level", "decision_head.threshold",
-            "complexity.bounded_replay", "complexity.anchor_backoff",
+            "complexity.bounded_replay",
             "anchor_chain.pricing", "anchor_chain.primary", "anchor_chain.judge",
             "anchor_chain.overflow",
             # lane on/off switches (Goran-direct 09-07: both lanes activable
@@ -298,7 +286,7 @@ def mutations_consequential(knob: str) -> bool:
 
 def _apply_config_set(knob: str, value: object, extra: Dict[str, str]) -> Tuple[bool, str]:
     """Route one validated mutation into config_writer. Every path —
-    including router_control reuse and cap — lands in write_plugin_section.
+    including router_control reuse — lands in write_plugin_section.
     Returns (ok, detail). Never raises."""
     try:
         from . import config_writer
@@ -360,8 +348,6 @@ def _apply_config_set(knob: str, value: object, extra: Dict[str, str]) -> Tuple[
                 ac = dict(ac) if isinstance(ac, dict) else {}
                 ac["overflow"] = _v
                 section["anchor_chain"] = ac
-        elif knob == "anchor_chain.daily_cap_usd":
-            return _commands()._apply_cap_set(value)
         elif knob.startswith("anchor_chain.pricing."):
             field = str(spec.get("pricing") or knob.rsplit(".", 1)[-1])
             model = str(extra.get("name") or "")
@@ -404,37 +390,6 @@ def _chain_entry_mut_inner(section: Dict[str, Any], knob_tail: str, value: objec
     e2 = dict(hit)
     e2[knob_tail] = value
     section["chain"] = [e2 if e is hit else e for e in chain]
-
-
-def _apply_cap_set(value: object) -> Tuple[bool, str]:
-    """Cap set: raise-only via bump_cap, landing in write_plugin_section."""
-    try:
-        from .. import anchor_chain
-        from . import config_writer
-
-        section = config_writer.read_plugin_section()
-        ac_block = section.get("anchor_chain")
-        ac = ac_block if isinstance(ac_block, dict) else {}
-        try:
-            current = float(ac.get("daily_cap_usd", anchor_chain.DEFAULT_DAILY_CAP_USD))
-        except (TypeError, ValueError):
-            current = anchor_chain.DEFAULT_DAILY_CAP_USD
-        ok_bump, detail, eff = config_writer.bump_cap(current, value, anchor_chain.DEFAULT_DAILY_CAP_USD)
-        if not ok_bump:
-            return False, detail + " (have=%s, floor=%s; lowering the cap is a config-file act)" % (
-                current, anchor_chain.DEFAULT_DAILY_CAP_USD)
-
-        def mut(section: Dict[str, Any], _eff=eff) -> None:
-            a = section.get("anchor_chain")
-            a = dict(a) if isinstance(a, dict) else {}
-            a["daily_cap_usd"] = _eff
-            section["anchor_chain"] = a
-        ok, wdetail = config_writer.write_plugin_section(mut)
-        if ok:
-            return True, "cap set to $%.2f (raise-only enforced; previous $%.2f)" % (eff, current)
-        return False, wdetail
-    except Exception as exc:  # noqa: BLE001
-        return False, "error: %s" % str(exc)[:200]
 
 
 def _rollback_path() -> str:
@@ -521,7 +476,6 @@ def _config_list() -> str:
         extra = " (needs name=<entry>)" if spec.get("requires") == "name=" else ""
         lines.append("  %-46s %-5s%s%s%s" % (name, t, rng, gate, extra))
     lines.append("never chat-settable: %s" % ", ".join(sorted(_commands()._NOT_WRITABLE)))
-    lines.append("lowering the cap: config-file act only (bump_cap is UP-only)")
     return "\n".join(lines)
 
 
@@ -678,13 +632,6 @@ def _config_validate() -> str:
         try:
             ac = section.get("anchor_chain")
             if isinstance(ac, dict):
-                cap_v = ac.get("daily_cap_usd")
-                if cap_v is not None:
-                    try:
-                        if float(cap_v) < 2.0:
-                            problems.append("anchor_chain.daily_cap_usd=%r below floor 2.0" % cap_v)
-                    except (TypeError, ValueError):
-                        problems.append("anchor_chain.daily_cap_usd not numeric")
                 for role in ("primary", "judge"):
                     uri = ac.get(role)
                     if uri is not None and (not isinstance(uri, str) or "://" not in uri):
@@ -786,41 +733,3 @@ def _record_rollback(previous_section: Dict[str, Any], changed_keys: List[str]) 
         _commands().logger.debug("rollback record failed: %s", exc)
 
 
-def _cmd_cap(args: List[str]) -> str:
-    try:
-        from .. import anchor_chain
-
-        if not args or args[0].lower() == "get":
-            chain = anchor_chain.load_anchor_chain()
-            spend = anchor_chain.today_spend()
-            remaining = max(0.0, chain.daily_cap_usd - spend)
-            lines = ["cap: %s" % _commands()._fmt_cost(chain.daily_cap_usd),
-                     "spend today: %s" % _commands()._fmt_cost(spend),
-                     "projected remaining: %s" % _commands()._fmt_cost(remaining),
-                     "raising: /router cap set <usd> (UP-only; lowering is a config-file act)"]
-            gate = _commands()._mutation_gate_line()
-            if gate:
-                lines.append(gate)
-            return "\n".join(lines)
-        if args[0].lower() == "set":
-            if not _commands().mutations_armed():
-                return _commands()._mutation_gate_line() or "mutations disabled"
-            if len(args) < 2:
-                return "usage: /router cap set <usd>"
-            try:
-                want = float(args[1])
-            except (TypeError, ValueError):
-                return "rejected: cap must be a number"
-            from .. import anchor_chain as _ac
-
-            chain = _ac.load_anchor_chain()
-            if want < chain.daily_cap_usd or want < _ac.DEFAULT_DAILY_CAP_USD:
-                return ("rejected: cap is UP-only (have=%s, floor=%s) — lowering the "
-                        "cap is a config-file act" % (_commands()._fmt_cost(chain.daily_cap_usd),
-                                                      _commands()._fmt_cost(_ac.DEFAULT_DAILY_CAP_USD)))
-            summary = "cap set %s -> %s" % (_commands()._fmt_cost(chain.daily_cap_usd), _commands()._fmt_cost(want))
-            token = _commands()._issue_confirmation("cap_set", ["set", args[1]], summary)
-            return ("proposed: %s\nconfirm within 120s: /router confirm %s" % (summary, token))
-        return "unknown cap subcommand: %s (get | set <usd>)" % args[0]
-    except Exception as exc:  # noqa: BLE001
-        return "error: cap failed: %s" % str(exc)[:160]

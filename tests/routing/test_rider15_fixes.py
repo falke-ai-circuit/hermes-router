@@ -232,7 +232,6 @@ def test_anchor_execution_exception_is_observable(r15_reset, monkeypatch):
                "openrouter://test/model-a", "primary"),
            "route_id": "r-r15", "session_id": SID, "orientation": True}
     monkeypatch.setattr(_rc, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(_rc, "clear_anchor_backoff", lambda *a, **k: None)
 
     def _boom(endpoint, api_kwargs):
         raise RuntimeError("chain exploded")

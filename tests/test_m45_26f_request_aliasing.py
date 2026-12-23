@@ -49,8 +49,6 @@ def _seam(monkeypatch):
                                      "task": "brief", "mode": "consult",
                                      "orientation": True},
                         raising=True)
-    monkeypatch.setattr(router_core, "record_anchor_backoff_failure",
-                        lambda *a, **k: None, raising=True)
     monkeypatch.setattr(decision_midturn, "flush_and_scan",
                         lambda sid, req: [], raising=True)
     monkeypatch.setattr(DB, "debug_banner_enabled", lambda: False,

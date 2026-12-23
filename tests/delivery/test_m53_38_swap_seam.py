@@ -120,7 +120,6 @@ def seam(monkeypatch, tmp_path):
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
-    monkeypatch.setattr(router_core, "consult_cooldown_turns", lambda: 0)
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     monkeypatch.setattr(domain_gate, "read", lambda *_a, **_k: _gate())
     monkeypatch.setattr(canonical, "_state_db_path", lambda: str(db))

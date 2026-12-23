@@ -228,8 +228,6 @@ def _mock_anchor_chain(monkeypatch, ep_model="m", base="https://host.example/v1"
 
     monkeypatch.setattr(_ac, "load_anchor_chain", lambda: _CHAIN())
     monkeypatch.setattr(_ac, "estimate_call_cost", lambda *a, **k: 0.0)
-    monkeypatch.setattr(_ac, "cap_check",
-                        lambda chain, cost: (True, 0.0, 1.0))
     return _EP
 
 
@@ -405,7 +403,6 @@ def test_r10_4_risk_consult_fires_decision_stack(r10_reset, monkeypatch):
     # complexity lane off -> the RISK leg is the routing return
     monkeypatch.setattr(rc, "_lane_enabled",
                         lambda lane: lane != rc.LANE_COMPLEXITY)
-    monkeypatch.setattr(rc, "_consult_cooldown_knob", lambda: 0)
     # R21 FABLE-PIN: a risk consult fires only with a config frontier entry.
     monkeypatch.setattr(rc, "_primary_model", lambda: "z-ai/glm-5.3")
     # stash a manual decision hit so the stack has something to fire

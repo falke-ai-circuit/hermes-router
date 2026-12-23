@@ -1,6 +1,6 @@
 """Router-tuning dispatch tests (2026-09-09, Goran-approved).
 
-Covers: A1 verify-class exempt, A2 pre_cooldown_seconds, A3 post_audit_min_turns,
+Covers: A1 verify-class exempt, A3 post_audit_min_turns,
 B1 persona_card_chars, B2 orientation_ask_cap, B3 bounded_replay default 24.
 All new knobs are enabled explicitly per test — the conftest isolation fixture
 pins them to legacy behavior for the rest of the suite.
@@ -21,7 +21,6 @@ PLAN_ASK = ("Design a migration strategy across multiple services with "
 # ---------------------------------------------------------------- A1 -------
 
 def test_verify_exempt_skips_pre_on_imperative_confirm(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
@@ -34,7 +33,6 @@ def test_verify_exempt_skips_pre_on_imperative_confirm(monkeypatch):
 
 
 def test_verify_exempt_covers_typos(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
@@ -44,7 +42,6 @@ def test_verify_exempt_covers_typos(monkeypatch):
 
 
 def test_verify_exempt_does_not_skip_analysis_asks(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
@@ -60,7 +57,6 @@ def test_verify_exempt_does_not_skip_analysis_asks(monkeypatch):
 
 
 def test_verify_exempt_override_still_anchors(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
@@ -75,63 +71,6 @@ def test_verify_exempt_override_still_anchors(monkeypatch):
 
 
 # ---------------------------------------------------------------- A2 -------
-
-@pytest.fixture()
-def _cooldown_env(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 600)
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
-                        lambda: {"pre_mode": "route"})
-    state.clear()
-    yield
-    state.clear()
-
-
-def _route_to_orientation(monkeypatch, session_id, ask=PLAN_ASK):
-    """Dispatch a complexity ask and record a staged orientation consult."""
-    d = router_core.dispatch(ask, session_id=session_id, model="m")
-    assert d.reason == "complexity_orientation"
-    if state.last_staged_consult(session_id)[0] is None:
-        state.record_staged_consult(session_id, time.time(),
-                                    task_id=d.task_id)
-    return d
-
-
-def test_pre_cooldown_blocks_second_orientation_in_window(monkeypatch, _cooldown_env):
-    _route_to_orientation(monkeypatch, "cd1")
-    d2 = router_core.dispatch(PLAN_ASK + " and also map dependencies across the repo",
-                              session_id="cd1", model="m")
-    assert d2.reason == "pre_cooldown_skip"
-
-
-def test_pre_cooldown_fires_after_window(monkeypatch, _cooldown_env):
-    _route_to_orientation(monkeypatch, "cd2")
-    # age the staged ts beyond the window (different task_id => cooldown applies)
-    state.record_staged_consult("cd2", time.time() - 601, task_id="old-task")
-    d2 = router_core.dispatch(PLAN_ASK + " and also map dependencies across the repo",
-                              session_id="cd2", model="m")
-    assert d2.reason == "complexity_orientation"
-
-
-def test_pre_cooldown_fires_in_new_session(monkeypatch, _cooldown_env):
-    _route_to_orientation(monkeypatch, "cd3a")
-    d2 = router_core.dispatch(PLAN_ASK, session_id="cd3b", model="m")
-    assert d2.reason == "complexity_orientation"
-
-
-def test_pre_cooldown_fail_open_when_state_missing(monkeypatch, _cooldown_env):
-    # No record_staged_consult call at all — consult must still fire.
-    d = router_core.dispatch(PLAN_ASK, session_id="cd4", model="m")
-    assert d.reason == "complexity_orientation"
-
-
-def test_pre_cooldown_zero_disables(monkeypatch, _cooldown_env):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
-    _route_to_orientation(monkeypatch, "cd5")
-    d2 = router_core.dispatch(PLAN_ASK + " and also map dependencies across the repo",
-                              session_id="cd5", model="m")
-    assert d2.reason == "complexity_orientation"
-
 
 # ---------------------------------------------------------------- A3 -------
 

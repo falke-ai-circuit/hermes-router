@@ -699,49 +699,6 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         except Exception:  # noqa: BLE001 — ledger never breaks the PRE seam
             pass
 
-        # M46-10: the POST age floor's basis is MODEL TURNS since the ask, so
-        # every provider call is counted for the ask's scope here — the host
-        # fires llm_request once per provider call, and each call is one
-        # assistant message row (the unit M46-08 measured). Counting on the
-        # session-turn counter instead made the measured default 4 unreachable
-        # (median 1 user message per session). Fail-open: a counter that cannot
-        # be written must never cost the turn; the floor then simply sees 0 and
-        # stays open.
-        #
-        # M46-10b: ONE SCOPE CONVENTION. The task id is computed HERE and
-        # passed explicitly, because the POST gate (completion_audit.py:2303 /
-        # :2312 / :2735) reads the counter under task_id_for(session, ask,
-        # model). Writing with the ask only used to produce `s-<sid>|<hash>`
-        # while the gate read the bare `<hash>`; the two never matched and the
-        # floor was inert on the live path. `api_request_id` makes a provider
-        # RETRY a re-entry rather than a second model turn (the host applies
-        # this middleware inside its own retry loop and reuses the id).
-        # M47-09 (§3): the writer keys on the SCOPE, not on the ask. `task_id`
-        # stays on the row as the CLAIM identity (ask-hashed, unchanged this
-        # unit) so a budget row joins a claim row by two fields instead of a
-        # re-derivation. `scope_id` is the counter's key.
-        try:
-            from .. import consult_budget as _cb_turn
-            from .. import router_core as _rc_ids
-
-            _cb_turn_sid = _ingress_sid or _hub()._session_id_from_context(**context)
-            _cb_turn_model = str(request.get("model") or "")
-            _cb_turn_tid = ""
-            try:
-                _cb_turn_tid = str(
-                    _rc_ids.task_id_for(_cb_turn_sid, content,
-                                        _cb_turn_model) or "")
-            except Exception:  # noqa: BLE001 — identity is best-effort
-                _cb_turn_tid = ""
-            _cb_turn.note_model_turn(
-                _cb_turn_sid, task_id=_cb_turn_tid, scope_id=_scope_id,
-                ask=content, model=_cb_turn_model,
-                api_request_id=str(context.get("api_request_id") or ""),
-                turn_id=str(context.get("turn_id") or ""),
-                api_call_count=context.get("api_call_count"))
-        except Exception:  # noqa: BLE001 — counter never breaks the seam
-            pass
-
         # ------------------------------------------------------------------
         # M41-11: THE DEFERRED JUDGEMENT'S CORRECTION IS APPLIED HERE.
         # A turn whose POST judge did not land inside its budget delivered as
@@ -4798,8 +4755,6 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
     staged for this session (PRE dispatcher pass), run the FULL request
     against the anchor endpoint via a per-call client:
 
-      - cap check: today's spend + estimate vs daily cap. Over cap -> log
-        cap_blocked and pass the flash call through (overflow behavior).
       - anchored call succeeds -> return a sentinel Result the caller
         (conversation_loop) receives via next_call contract violation? NO —
         the execution-middleware contract REQUIRES calling next_call exactly
@@ -4927,28 +4882,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
         # the caller keeps the brief.
         outcome = _hub().anchor_exec.maybe_execute_anchored(
             session_id, _hub().copy.deepcopy(request))
-        if isinstance(outcome, tuple) and outcome and outcome[0] == "cap_blocked":
-            info = outcome[1] if len(outcome) > 1 else {}
-            _hub()._log_route("PRE", event_detail="cap_blocked",
-                       lane=_hub().router_core.LANE_COMPLEXITY, route_id=info.get("route_id"),
-                       task_id=info.get("task_id"), spend=round(float(info.get("spend", 0.0)), 4),
-                       cap=round(float(info.get("cap", 0.0)), 2),
-                       session_id=session_id)
-            try:
-                _hub().router_tools.count("cap_blocked")
-            except Exception:  # noqa: BLE001
-                pass
-            return next_call(request)
         if not (isinstance(outcome, tuple) and outcome and outcome[0] == "done"):
             # Anchored call failed or no swap: fail-open to flash, log skip.
-            # v3.3.1: a REAL anchored failure (not cap_blocked — that's spend
-            # policy, not anchor health, and must not count) enters the
-            # failure-backoff ledger so cross-turn re-fires are benched for
-            # the exponential window instead of hammering the endpoint.
-            if rec:
-                _hub().router_core.record_anchor_backoff_failure(
-                    session_id, str(rec.get("task_id") or ""),
-                    reason="anchored_call_failed")
             # v3.6 P0.2: provider-failure tap (anchor provider failed) + P0.5
             # route_skipped enrichment (fail_kind + finish_reason).
             # R16-1 (rider 16, T1r9 R9-1): rec['endpoint'] is an
@@ -5165,9 +5100,6 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                                                 trigger="midturn")
                 except Exception:  # noqa: BLE001
                     pass
-        # v3.3.1: anchored SUCCESS clears the failure-backoff entry for this
-        # (session, task) — after envelope delivery, before next_call.
-        _hub().router_core.clear_anchor_backoff(session_id, str(rec.get("task_id") or ""))
         # v3.6 §10.2 debug banner — frontier anchor success fire point. Banner
         # rides the ADVISORY ENVELOPE (model context) data only; the user-facing
         # canonical content is untouched here (the anchor result enters as tool

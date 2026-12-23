@@ -32,7 +32,7 @@ def test_pre_route_still_available_optin():
     monkey.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "route", "mid_mode": "off"})
     chain = anchor_chain.AnchorChainCfg(
         primary=anchor_chain.parse_anchor_uri("nous://openai/gpt-5.6-luna-pro", "primary"),
-        judge=None, overflow="pass_through", daily_cap_usd=2.0, pricing={})
+        judge=None, overflow="pass_through", pricing={})
     monkey.setattr(rc.anchor_chain, "load_anchor_chain", lambda: chain)
     d = rc.dispatch(PLAN_ASK, session_id="s2", model="m")
     assert d.lane == rc.LANE_COMPLEXITY
@@ -47,7 +47,7 @@ def test_anchor_override_survives_pre_off():
     monkey.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "off", "mid_mode": "off"})
     chain = anchor_chain.AnchorChainCfg(
         primary=anchor_chain.parse_anchor_uri("nous://openai/gpt-5.6-luna-pro", "primary"),
-        judge=None, overflow="pass_through", daily_cap_usd=2.0, pricing={})
+        judge=None, overflow="pass_through", pricing={})
     monkey.setattr(rc.anchor_chain, "load_anchor_chain", lambda: chain)
     d = rc.dispatch("Compare Redis vs CDN caching for 50k rps.\nanchor this",
                     session_id="s4", model="m")
@@ -135,7 +135,7 @@ def test_pre_route_now_orientation_not_plan(monkeypatch):
     monkey.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "route", "mid_mode": "off"})
     chain = anchor_chain.AnchorChainCfg(
         primary=anchor_chain.parse_anchor_uri("nous://openai/gpt-5.6-luna-pro", "primary"),
-        judge=None, overflow="pass_through", daily_cap_usd=2.0, pricing={})
+        judge=None, overflow="pass_through", pricing={})
     monkey.setattr(rc.anchor_chain, "load_anchor_chain", lambda: chain)
     d = rc.dispatch(PLAN_ASK, session_id="s5", model="m")
     assert d.lane == rc.LANE_COMPLEXITY
@@ -162,8 +162,7 @@ def test_orientation_frame_in_payload():
     monkey.setattr(ax, "_resolve_key", lambda e: "test-key")
     monkey.setattr(ax.anchor_chain, "load_anchor_chain", lambda: mock.Mock(
         endpoint_for=lambda role: rec["endpoint"],
-        pricing={}, daily_cap_usd=2.0))
-    monkey.setattr(ax.anchor_chain, "cap_check", lambda c, e: (True, 0.0, 0.01))
+        pricing={}))
     monkey.setattr(ax, "estimate_tokens_from_payload", lambda p: (10, 10))
     monkey.setattr(ax, "_resolve_key", lambda endpoint: "test-key")
     monkey.setattr(ax.anchor_chain, "estimate_call_cost", lambda *a, **k: 0.01)

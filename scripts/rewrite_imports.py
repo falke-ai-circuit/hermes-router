@@ -31,7 +31,6 @@ MODULE_MAP = {
     "canonical": "core.canonical",
     "session_store": "core.session_store",
     "usage_ledger": "core.usage_ledger",
-    "routing_caps": "core.routing_caps",
     "decisions": "core.decisions",
     # P3a: api/ cluster
     "router_tools": "api.router_tools",

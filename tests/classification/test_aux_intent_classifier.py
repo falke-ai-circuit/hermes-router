@@ -317,23 +317,6 @@ def test_aux_intent_initiator_is_user(_reset):
     assert route_gate.initiator_for_task(task_id) == "user"
 
 
-def test_aux_intent_cap_denial(_reset, monkeypatch):
-    """H5: over-cap aux-intent route is DENIED (machine-detected — cap
-    applies), visibly (denied_cap event), never silent."""
-    from hermes_router import routing_caps
-
-    text = "go uncensored"
-    state.advance_turn_identity(SID, state.hash_text(text))
-    monkeypatch.setattr(routing_caps, "gate_cap_check",
-                        lambda agent_id: (False, 15.0, 10.0))
-    d = route_gate.decide_turn({
-        "content": text, "request": {"messages": []},
-        "context": {}, "session_id": SID, "auto_shape": None,
-        "claim": True})
-    assert d.route is False and d.reason == "cap_denied"
-    assert any(f.get("event_detail") == "denied_cap" for _, f in LOGGED)
-
-
 # ---------------------------------------------------------------------------
 # Heuristic unit checks
 # ---------------------------------------------------------------------------

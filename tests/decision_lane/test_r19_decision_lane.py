@@ -40,8 +40,6 @@ def _reset(monkeypatch):
     monkeypatch.setattr(decision, "_cfg", lambda: dict(decision.DEFAULTS))
     monkeypatch.setattr(router_core, "_decision_cfg",
                         lambda: dict(decision.DEFAULTS))
-    monkeypatch.setattr(router_core, "consult_cooldown_turns",
-                        lambda: 0, raising=True)
     yield
     decision.reset_limits()
     debug_banner._ANCHOR_BANNERS.clear()

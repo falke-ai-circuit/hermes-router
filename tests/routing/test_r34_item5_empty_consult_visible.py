@@ -38,7 +38,6 @@ def _run_empty_consult(monkeypatch, content):
         "session_id": SID,
     }
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async",
                         lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call",

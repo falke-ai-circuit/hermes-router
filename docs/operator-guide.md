@@ -95,7 +95,6 @@ Fail-open is silent by design — the turn always delivers. Signs to check:
 | `complexity.level` | 0/2 | 0 = manual only, 2 = auto |
 | `complexity.audit_mode` | complex | POST audit: off / complex / always |
 | `complexity.audit_sync_seconds` | 45 | sync consult budget; 0 = async |
-| `pre_cooldown_seconds` | 600 | min seconds between PRE consults |
 | `post_audit_min_turns` | 3 | POST cadence (also fires on closure / ≥3 tools) |
 
 ### Knob reference — lane display & render

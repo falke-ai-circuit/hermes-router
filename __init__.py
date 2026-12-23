@@ -29,7 +29,6 @@ from . import refusal_doctrine
 from .core import canonical
 from .core import config_access  # noqa: F401 — re-export (single config accessor)
 from .core import decisions  # noqa: F401 — re-export
-from .core import routing_caps  # noqa: F401 — re-export
 from .core import session_store
 from .core import state
 from .core import telemetry

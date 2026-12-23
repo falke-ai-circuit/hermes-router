@@ -4,7 +4,7 @@ as missing.
 Live: `config_key_missing path=anchor_chain.enabled/.model/.endpoint/
 .api_key_env/.threshold/.summary_header at=load_validation`, 73-78 bogus keys
 per profile per load, fleet-wide — while the live nested shape
-(primary/models/pricing/judge/daily_cap_usd) demonstrably works (sonnet-5.5
+(primary/models/pricing/judge) demonstrably works (sonnet-5.5
 consults with correct cost rows).
 
 Fix under test: the validator knows the nested shape. Legacy flat leaves stop
@@ -32,7 +32,7 @@ NESTED = {
     "models": {"primary": "anthropic/claude-sonnet-5.5"},
     "pricing": {"anthropic/claude-sonnet-5.5": {"in": 3.0, "out": 15.0}},
     "judge": {"model": "anthropic/claude-sonnet-5.5"},
-    "daily_cap_usd": 2.0,
+    "max_history_turns": 12,
 }
 
 
@@ -61,13 +61,13 @@ def test_nested_anchor_chain_produces_no_legacy_missing_rows(events):
 
 
 def test_real_drift_inside_nested_still_warns(events, monkeypatch):
-    bad = dict(NESTED, daily_cap_usd="two dollars")
+    bad = dict(NESTED, max_history_turns="many")
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"enabled": True, "anchor_chain": bad})
     config_access.validate_config()
     mism = [f for e, f in events
             if e == "config_key_type_mismatch"
-            and f.get("path") == "anchor_chain.daily_cap_usd"]
+            and f.get("path") == "anchor_chain.max_history_turns"]
     assert mism, "real nested drift must still be reported"
 
 
@@ -84,4 +84,4 @@ def test_legacy_flat_block_still_validates_when_no_nested_shape(events,
 
 def test_get_still_reads_nested_values(events):
     """Validation-only change: reads through get() are untouched."""
-    assert config_access.get("anchor_chain.daily_cap_usd") == 2.0
+    assert config_access.get("anchor_chain.max_history_turns") == 12

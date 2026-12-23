@@ -88,11 +88,10 @@ All keys are typed, defaulted, and validated in `core/schema.py` (`SCHEMA`);
 | `log_path` / `log_routes` / `log_max_bytes` | str, bool, int | route-event log (0600, content-free) |
 | `debug_banner` | bool or int 0..3 / false | developer verbosity switch (see operator-guide; distinct from per-lane display knobs) |
 | `chain` | list / [] | uncensored render chain (primary → fallback endpoint dicts) |
-| `routing_daily_cap_usd` | float / 0.0 | daily routing spend cap |
 | `render_max_chars` | int / 0 (off) | render body clamp |
 | `flinch_reason_gate` | bool / true | censorship-vs-technical verdict gate |
 | `classification.*` | dict | pre_patterns, semantic_gate, two_vote_confirm/groups, aux_classify |
-| `complexity.*` / `frontier.*` | dict | pov_mode, stage1, consult_cooldown_turns, aux_consult_min_interval_sec, ttl/base/max |
+| `complexity.*` / `frontier.*` | dict | pov_mode, stage1, aux_consult_min_interval_sec, ttl/base/max |
 | `anchor_chain.*` | dict | endpoint/model/key, reasoning_effort, threshold, caps |
 | `decision.*` / `decision_head.*` | dict | decision-lane mode/model/miner, backend (heuristic default, optional RouteLLM mf) |
 | `risk.*` / `reflex.*` | dict | risk consult chain, reflex pov_mode |
@@ -141,11 +140,10 @@ Lanes: uncensored (`shadow`), frontier (`higher-pre`/`higher-post`), decision
 
 - Turn on `debug_banner` (or run `/router diag`) for per-stage spend/decision
   banners inline; `router_status` shows lanes, masked anchor chain, today's
-  counts, spend vs cap.
+  counts and spend today.
 - No route fired? Check `log_path` event lines (`route_fired`, `route_skipped`,
-  `cap_blocked`, `two_vote_*`, `model_override_*` — content-free).
-- Spend: `<profile>/hermes-router-spend.json`; anchor backoff:
-  `<profile>/hermes-router-backoff.json`.
+  `two_vote_*`, `model_override_*` — content-free).
+- Spend: `<profile>/hermes-router-spend.json`.
 - Protected-group confirm gate (two-vote aux semantic confirm) is fail-CLOSED
   by design: aux outage → no render. That is deliberate.
 - Known open gaps: `docs/known-gaps-2026-09-06.md`.

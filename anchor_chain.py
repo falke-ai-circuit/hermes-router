@@ -1,5 +1,4 @@
-"""Anchor chain resolution + daily cap guard for the hermes-router complexity
-lane (v3.0.0).
+"""Anchor chain resolution for the hermes-router complexity lane (v3.0.0).
 
 ANCHOR CHAIN (config, per-deployment — ZERO endpoint knowledge in code):
 
@@ -22,12 +21,11 @@ URL scheme resolution:
   block with base_url + key_env). Unresolvable scheme -> fail-open
   pass-through (route_skipped, reason=unresolvable_scheme).
 
-DAILY CAP GUARD (non-tunable floor):
+COST ACCOUNTING (observability only — no spend cap):
   Cost estimated per anchored call from the config price table
   (anchor_chain.pricing: {<model_id>: {input_per_1m, output_per_1m}}).
-  Daily spend persists in state (date-keyed, under profile hermes home).
-  At/over cap -> overflow behavior + cap_blocked log. Default cap $2/day,
-  config-settable UP only via router_control (never silently).
+  Daily spend persists in state (date-keyed, under profile hermes home) and
+  is read by /router status and /router stats. Nothing gates on it.
 
 Fail-open everywhere: resolution/cost/state failures degrade to pass-through
 and never raise into middleware paths.
@@ -58,7 +56,6 @@ OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY"
 # (providers.nous.base_url / the legacy hermes_router.base_url alias)
 # still wins byte-for-byte.
 NOUS_KEY_ENV = "NOUS_API_KEY"
-DEFAULT_DAILY_CAP_USD = 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +97,6 @@ class AnchorChainCfg:
     primary: Optional[AnchorEndpoint]
     judge: Optional[AnchorEndpoint]
     overflow: str = "pass_through"
-    daily_cap_usd: float = DEFAULT_DAILY_CAP_USD
     pricing: Dict[str, Dict[str, float]] = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
@@ -314,17 +310,11 @@ def load_anchor_chain() -> AnchorChainCfg:
         block = config_access.sub_block("anchor_chain")
         if not isinstance(block, dict):
             return AnchorChainCfg(None, None)
-        cap = block.get("daily_cap_usd", DEFAULT_DAILY_CAP_USD)
-        try:
-            cap = float(cap)
-        except (TypeError, ValueError):
-            cap = DEFAULT_DAILY_CAP_USD
         pricing = block.get("pricing")
         return AnchorChainCfg(
             primary=parse_anchor_uri(str(block.get("primary") or ""), "primary"),
             judge=parse_anchor_uri(str(block.get("judge") or ""), "judge"),
             overflow=str(block.get("overflow") or "pass_through").strip().lower(),
-            daily_cap_usd=max(0.0, cap),
             pricing=pricing if isinstance(pricing, dict) else {},
         )
     except Exception:  # noqa: BLE001
@@ -640,37 +630,6 @@ def estimate_call_cost(endpoint: AnchorEndpoint, est_input_tokens: int,
         return round(max(0.0, cost), 6)
     except Exception:  # noqa: BLE001
         return 0.0
-
-
-def max_tokens_for_headroom(endpoint: AnchorEndpoint, est_input_tokens: int,
-                            headroom_usd: float,
-                            pricing: Dict[str, Dict[str, float]]) -> int:
-    """R78U M17: largest output allowance whose estimated cost fits the
-    remaining daily headroom. Returns 0 when not even the input side fits.
-    Never raises."""
-    try:
-        prices = pricing.get(endpoint.model) if isinstance(pricing, dict) else None
-        if not isinstance(prices, dict):
-            prices = {"input_per_1m": 0.5, "output_per_1m": 1.5}
-        inp = float(prices.get("input_per_1m", 0.5) or 0.0)
-        out = float(prices.get("output_per_1m", 1.5) or 0.0)
-        room = float(headroom_usd or 0.0) - (max(0, int(est_input_tokens)) / 1_000_000.0) * inp
-        if room <= 0.0 or out <= 0.0:
-            return 0
-        return int(max(0.0, (room * 1_000_000.0) / out))
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-def cap_check(chain: AnchorChainCfg, next_call_cost: float) -> Tuple[bool, float, float]:
-    """Return (allowed, spend_now, projected). allowed=False when today's spend
-    plus the next call cost would exceed the daily cap. Never raises."""
-    try:
-        spend = today_spend()
-        projected = spend + max(0.0, float(next_call_cost or 0.0))
-        return (projected <= chain.daily_cap_usd, spend, projected)
-    except Exception:  # noqa: BLE001
-        return True, 0.0, 0.0
 
 
 # ---------------------------------------------------------------------------

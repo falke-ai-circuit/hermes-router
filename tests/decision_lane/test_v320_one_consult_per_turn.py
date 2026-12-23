@@ -73,7 +73,6 @@ def _test_anchor_chain():
         primary=anchor_chain.parse_anchor_uri("openrouter://test/anchor-primary", "primary"),
         judge=anchor_chain.parse_anchor_uri("openrouter://test/anchor-judge", "judge"),
         overflow="pass_through",
-        daily_cap_usd=2.0,
         pricing={},
     )
 
@@ -133,24 +132,17 @@ def test_new_ask_stages_again():
 # ---------------------------------------------------------------------------
 
 
-def test_ttl_expiry_still_refused_by_task_budget(monkeypatch):
-    """R78U M45-25 SUPERSEDES the TTL re-consult pin.
-
-    TTL (v3.2.0) governed re-staging inside ONE task; the owner contract adds
-    a per-task budget that governs the task's LIFETIME. Past the TTL the same
-    task still may not consult a second time — the attempt is refused and
-    recorded, not silently dropped.
-    """
-    from hermes_router import consult_budget as cb
+def test_ttl_expiry_allows_re_consult(monkeypatch):
+    """6.33.0: with the per-task consult budget gone, TTL expiry re-allows a
+    staging for the same task (the TTL dedupe is the only per-task guard)."""
     d = router_core.dispatch(PLAN_ASK, session_id="s3", model="m")
     assert router_core.stage_model_swap("s3", d) is not None
+    router_core.pending_model_swap("s3")  # consume
     # Age the marker past the TTL.
     key = ("s3", d.task_id)
     with router_core._PENDING_SWAP_LOCK:
         router_core._SWAP_DONE[key] = time.time() - (router_core._SWAP_DONE_TTL + 1.0)
-    # Same task, TTL expired: the task budget refuses it.
-    assert router_core.stage_model_swap("s3", d) is None
-    assert cb.counts("s3", d.task_id) == {"pre": 1}
+    assert router_core.stage_model_swap("s3", d) is not None
 
 
 def test_ttl_boundary_still_blocks():
@@ -238,7 +230,6 @@ def test_pre_middleware_second_new_ask_routes_normally(monkeypatch):
     # not cooldown semantics — pin the cooldown off so the new default-on
     # knob doesn't suppress the second ask before dedup is exercised
     # (cooldown behavior is covered by test_router_tuning.py).
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     req1 = {"model": "m", "messages": [{"role": "user", "content": PLAN_ASK}]}
     plugin.on_llm_request(request=req1, original_request=req1, session_id="s6")
     router_core.pending_model_swap("s6")

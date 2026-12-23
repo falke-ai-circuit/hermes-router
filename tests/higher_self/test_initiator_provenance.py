@@ -6,9 +6,8 @@ the consult — the gate's claim source threaded to the spend recording:
   source=declared_agent (request_routing action)         -> initiator="agent"
   source=auto (auto-PRE complexity, auto-POST audit)     -> initiator="auto"
   unclaimed/legacy path                                  -> initiator="auto"
-Cap re-scope: the gate's on-demand cap now applies to declared_agent only;
-user + auto are exempt at the gate (the frozen anchor_chain.cap_check at
-the execution seam remains the hard guard for every lane).
+The per-agent spend cap that once keyed these sites was retired in 6.33.0;
+the initiator tag on the ledger rows is unchanged.
 """
 import json
 import os
@@ -29,7 +28,6 @@ from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import router_tools  # noqa: E402
-from hermes_router import routing_caps  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router import usage_ledger  # noqa: E402
 
@@ -53,10 +51,8 @@ def _rr(lane="higher-pre", session_id=SID):
 
 @pytest.fixture()
 def caps_tmp(tmp_path, monkeypatch):
-    p = str(tmp_path / "routing-state.json")
-    routing_caps._test_reset(p)
-    yield p
-    routing_caps._test_reset(None)
+    """Retained fixture name (the spend-cap sidecar was retired in 6.33.0)."""
+    yield str(tmp_path / "unused")
 
 
 @pytest.fixture(autouse=True)
@@ -206,34 +202,3 @@ def test_consult_meta_initiator_unclaimed_is_auto(tmp_path, monkeypatch):
     assert completion_audit is not None  # import-path sanity
 
 
-def test_denied_cap_keeps_agent_initiator(monkeypatch, caps_tmp):
-    """Cap denial only fires on the declared_agent lane (action pre-check
-    AND gate claim check) — its denied_cap event keeps initiator="agent"
-    (correct per cost model)."""
-    monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"routing_daily_cap_usd": 1.0})
-    routing_caps.record_agent_spend(routing_caps.agent_identity(), 1.5)
-    # Action-level denial: no claim registered, event carries agent tag.
-    out = _rr(lane="higher-pre")
-    assert out["ok"] is False and out["error"] == "cap_denied"
-    events = routing_caps.read_denied_events()
-    assert events and events[0]["event"] == "denied_cap"
-    assert events[0]["initiator"] == "agent"
-    # Gate-level denial for a directly-registered agent claim:
-    route_gate.register_declared(SID, route_gate.LANE_HIGHER_PRE,
-                                 route_gate.SOURCE_DECLARED_AGENT)
-    d = route_gate.claim_pass("work the problem", SID, "minimax-m3")
-    assert d.route is False and d.reason == "cap_denied"
-    route_gate.clear_declared(SID)
-
-
-def test_user_phrase_over_cap_still_routes(monkeypatch, caps_tmp):
-    """Leg 6 re-scope: a user-declared phrase is NOT gated by the per-agent
-    on-demand cap — explicit user ask routes even over cap (execution seam
-    cap_check remains the hard guard)."""
-    monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"routing_daily_cap_usd": 1.0})
-    routing_caps.record_agent_spend(routing_caps.agent_identity(), 5.0)  # massively over cap
-    d = route_gate.claim_pass("ask your higher self: blind spots?", SID,
-                              "minimax-m3")
-    assert d.route is True and d.source == route_gate.SOURCE_DECLARED_USER

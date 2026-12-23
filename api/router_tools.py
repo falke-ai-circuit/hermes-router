@@ -3,13 +3,12 @@
 Two tools registered via ctx.register_tool (spotify plugin pattern):
 
   router_status  — read-only: lane states, anchor chain (masked), today's
-                   anchored/skipped/blocked counts, spend vs cap, last
+                   anchored/skipped counts, spend today, last
                    route_skipped reason, decision head status.
   router_control — single validated-action control surface:
       enable_lane / disable_lane (lane=uncensored|complexity)
       set_level  (0-3, per-profile complexity intensity)
       set_endpoint (lane=anchor role=primary|judge model=<scheme>://<model>)
-      set_cap    (raise only — config_writer.bump_cap enforces the floor)
       reload     (dirty-flag config re-read — NO gateway bounce)
       ping       (live smoke: ONE call, cheap model, max_tokens<=64)
       set_decision_head (amendment: heuristic|routellm_mf, no other effects)
@@ -46,7 +45,7 @@ VALID_LANES = ("uncensored", "complexity")
 VALID_ROLES = ("primary", "judge")
 VALID_CONTROL_ACTIONS = (
     "enable_lane", "disable_lane", "set_level", "set_endpoint",
-    "set_cap", "reload", "ping", "set_decision_head",
+    "reload", "ping", "set_decision_head",
     "set_pre_mode", "set_audit_mode", "request_routing",
 )
 
@@ -57,7 +56,7 @@ VALID_CONTROL_ACTIONS = (
 
 
 def count(event_detail: str) -> None:
-    """Track anchored/route_skipped/cap_blocked/request_routing events.
+    """Track anchored/route_skipped/request_routing events.
     Never raises."""
     try:
         with _LOCK:
@@ -65,8 +64,6 @@ def count(event_detail: str) -> None:
                 _COUNTERS["anchored"] = int(_COUNTERS.get("anchored", 0)) + 1
             elif event_detail == "route_skipped":
                 _COUNTERS["skipped"] = int(_COUNTERS.get("skipped", 0)) + 1
-            elif event_detail == "cap_blocked":
-                _COUNTERS["blocked"] = int(_COUNTERS.get("blocked", 0)) + 1
             elif event_detail == "request_routing":
                 _COUNTERS["request_routing"] = \
                     int(_COUNTERS.get("request_routing", 0)) + 1
@@ -163,13 +160,11 @@ def router_status() -> str:
             "debug_banner": int(section.get("debug_banner", 1)) if not isinstance(section.get("debug_banner"), bool) else (1 if section.get("debug_banner") else 0),
             "struggle_feeder": "armed",
             "anchor_chain": ac_masked,
-            "daily_cap_usd": chain.daily_cap_usd,
             "spend_today_usd": round(spend, 4),
             "counts_today_process": counters,
             "last_route_skipped_reason": last_skip,
             "decision_head": decision_head.status(),
             "pending_swap": bool(pend),
-            "anchor_backoff_active": router_core.anchor_backoff_active_count(),
             "swallow_counts": _swallow_counts(),
             "seam_fires": _seam_fires(),
             "debug_banner": int(section.get("debug_banner", 1)) if not isinstance(section.get("debug_banner"), bool) else (1 if section.get("debug_banner") else 0),
@@ -205,7 +200,7 @@ def _resolve_endpoint_from_model(model_ref: str) -> Optional[str]:
 
 
 def router_control(action: str = "", lane: str = "", level: Any = None,
-                   role: str = "", model: str = "", cap: Any = None,
+                   role: str = "", model: str = "",
                    backend: str = "", session_id: str = "") -> str:
     """Single validated-action control tool. Returns a JSON string result.
     Never raises; every invalid input returns ok=false with a reason."""
@@ -305,29 +300,6 @@ def router_control(action: str = "", lane: str = "", level: Any = None,
             return json.dumps({"ok": ok, "action": action, "role": role,
                                "model": uri, "detail": detail})
 
-        if action == "set_cap":
-            section = config_writer.read_plugin_section()
-            ac_block = section.get("anchor_chain")
-            ac = ac_block if isinstance(ac_block, dict) else {}
-            try:
-                current = float(ac.get("daily_cap_usd", anchor_chain.DEFAULT_DAILY_CAP_USD))
-            except (TypeError, ValueError):
-                current = anchor_chain.DEFAULT_DAILY_CAP_USD
-            ok_bump, detail, eff = config_writer.bump_cap(current, cap, anchor_chain.DEFAULT_DAILY_CAP_USD)
-            if not ok_bump:
-                return json.dumps({"ok": False, "error": detail,
-                                   "current_cap": current,
-                                   "floor": anchor_chain.DEFAULT_DAILY_CAP_USD})
-
-            def mut(section: Dict[str, Any], _eff: float = eff):
-                a = section.get("anchor_chain")
-                a = dict(a) if isinstance(a, dict) else {}
-                a["daily_cap_usd"] = _eff
-                section["anchor_chain"] = a
-            ok, wdetail = config_writer.write_plugin_section(mut)
-            return json.dumps({"ok": ok, "action": action, "cap_usd": eff,
-                               "detail": wdetail if ok else detail})
-
         if action == "reload":
             with _LOCK:
                 _RELOAD_FLAG["at"] = time.time()
@@ -373,34 +345,18 @@ def _request_routing(lane: str = "", session_id: str = "") -> str:
     the same empty-session id the middleware passes when session_id is
     absent).
 
-    Guards: lane validated against route_gate.VALID_ROUTE_LANES; the
-    per-agent daily cap is checked BEFORE the claim registers (a cap-denied
-    request returns ok=false with reason=cap_denied and emits the same
-    visible denial banner as the gate path); a fresh existing claim makes
-    this a no-op ok=true deduped=true (double-declare dedupe H7.5). The
-    registry is in-process single-owner state owned by route_gate — no
-    second writer is introduced. Never raises."""
+    Guards: lane validated against route_gate.VALID_ROUTE_LANES; a fresh
+    existing claim makes this a no-op ok=true deduped=true (double-declare
+    dedupe H7.5). The registry is in-process single-owner state owned by
+    route_gate — no second writer is introduced. Never raises."""
     try:
         from .. import route_gate
-        from .. import routing_caps
 
         lane_n = (lane or "").strip().lower()
         if lane_n not in route_gate.VALID_ROUTE_LANES:
             return json.dumps({"ok": False, "error": "invalid_lane",
                                "valid": list(route_gate.VALID_ROUTE_LANES)})
         sid = str(session_id or "")
-        # Cap check FIRST — denial is visible even on the declared path.
-        # Leg 9: spend keys by AGENT IDENTITY (profile), not session.
-        agent_id = routing_caps.agent_identity()
-        allowed, spend, cap_val = routing_caps.gate_cap_check(agent_id)
-        if not allowed:
-            routing_caps.deny_routing(agent_id, lane=lane_n, initiator="agent",
-                                      session_id=sid)
-            return json.dumps({"ok": False, "error": "cap_denied",
-                               "agent_id": agent_id,
-                               "lane": lane_n, "spend_usd": round(spend, 4),
-                               "cap_usd": round(cap_val, 2),
-                               "detail": routing_caps.denied_banner_text(spend, cap_val)})
         fresh = route_gate.register_declared(sid, lane_n,
                                              route_gate.SOURCE_DECLARED_AGENT)
         try:
@@ -571,7 +527,7 @@ STATUS_SCHEMA = {
     "description": (
         "Read-only hermes-router status: lane states (uncensored/complexity), "
         "anchor chain (masked), today's anchored/skipped/blocked counts, spend "
-        "vs daily cap, last route_skipped reason, and decision-head status."
+        "spend today, last route_skipped reason, and decision-head status."
     ),
     "parameters": {"type": "object", "properties": {}, "required": []},
 }
@@ -582,7 +538,7 @@ CONTROL_SCHEMA = {
         "Single validated-action control surface for hermes-router. Actions: "
         "enable_lane/disable_lane (lane=uncensored|complexity), set_level "
         "(0-3 complexity intensity), set_endpoint (lane=anchor role=primary|judge "
-        "model=<scheme>://<model>), set_cap (raise only), reload (dirty-flag "
+        "model=<scheme>://<model>), reload (dirty-flag "
         "config re-read, NO gateway bounce), ping (ONE cheap live smoke call, "
         "max_tokens<=64), set_decision_head (heuristic|routellm_mf), "
         "set_pre_mode (route|shadow|off — frontier orientation brief on/off), "
@@ -606,22 +562,21 @@ CONTROL_SCHEMA = {
         "providers, no bare completions, no switching the model parameter "
         "mid-turn: a bare model call is never a valid outcome (no envelope, no "
         "banner, no ledger). "
-        "Guards: config edits go through the atomic config-writer; caps are "
+        "Guards: config edits go through the atomic config-writer; "
         "UP-only; route logging and the loop guard are never alterable from here; "
-        "request_routing respects the per-agent daily cap and the one-claim-per-turn dedupe."
+        "request_routing respects the one-claim-per-turn dedupe."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
-                "description": "One of: enable_lane, disable_lane, set_level, set_endpoint, set_cap, reload, ping, set_decision_head, set_pre_mode, set_audit_mode, request_routing.",
+                "description": "One of: enable_lane, disable_lane, set_level, set_endpoint, reload, ping, set_decision_head, set_pre_mode, set_audit_mode, request_routing.",
             },
             "lane": {"type": "string", "description": "For lane actions: uncensored | complexity. set_endpoint uses lane=anchor. request_routing: higher-pre | higher-post | shadow."},
             "level": {"type": ["integer", "string"], "description": "For set_level: 0-3 int. For set_pre_mode: route|shadow|off. For set_audit_mode: off|complex|always."},
             "role": {"type": "string", "description": "For set_endpoint: primary | judge."},
             "model": {"type": "string", "description": "For set_endpoint: <scheme>://<model>, e.g. openrouter://openai/o4-mini."},
-            "cap": {"type": "number", "description": "For set_cap: new daily cap in USD (raise only)."},
             "backend": {"type": "string", "description": "For set_decision_head: heuristic | routellm_mf."},
             "session_id": {"type": "string", "description": "For request_routing: the CURRENT session id (supplied by the tool environment)."},
         },
@@ -681,7 +636,6 @@ def register(ctx) -> None:
             level=args.get("level"),
             role=args.get("role", ""),
             model=args.get("model", ""),
-            cap=args.get("cap"),
             backend=args.get("backend", ""),
             session_id=str(kw.get("session_id") or args.get("session_id", "") or ""),
         ),

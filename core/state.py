@@ -579,9 +579,8 @@ _TURN_ID_MAX = 512
 # M47-11 (F1): INCARNATION. The turn ordinal is per-session and this map is
 # FIFO-bounded, so an evicted session that returns used to be recreated at
 # counter 1 and re-mint the IDENTICAL scope string `s:<sid>|t:1` — while the
-# counter store (`consult_budget.MAX_SCOPES = 4096`) still held that key. A
-# brand-new ask then inherited a previous ask's model turns: wrong-allow on the
-# POST floor, or a spent slot refused as another task's. Every entry CREATED
+# counter store (the retired per-task consult budget) still held that key. A
+# brand-new ask then inherited a previous ask's model turns. Every entry CREATED
 # below burns the next value of this process-monotonic sequence; reuse keeps
 # its incarnation, so one turn is still one scope and a recreated entry stamps
 # a scope id no earlier turn can ever own again.

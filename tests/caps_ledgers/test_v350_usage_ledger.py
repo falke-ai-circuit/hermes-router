@@ -236,7 +236,6 @@ def _anchor_rec(monkeypatch, ep, mode):
     rec = {"task_id": "t1", "lane": "complexity", "mode": mode,
            "endpoint": ep, "route_id": "r1"}
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff", lambda *a, **kw: None)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     return rec
 

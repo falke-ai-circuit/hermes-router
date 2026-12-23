@@ -22,7 +22,7 @@ __init__.py (hub: re-exports + aliases into gate/registration)
    +-- passes/     L2   dispatcher_pre (1241), dispatcher_post (346), dispatcher_knobs (350)
    +-- features/   L1   detection/ (11 modules), banners/ (6), envelope/ (2), patterns/ (engine + packs)
    +-- core/       L0   telemetry, config_access, schema, state, delivery_decision,
-   |                     phantom_writes, usage_ledger, routing_caps, turn_provenance ...
+   |                     phantom_writes, usage_ledger, turn_provenance ...
    +-- lanes/      data-only (registry 402, builtins 164) — imports nothing
    +-- ROOT tier   legacy, unconstrained: ~30 modules that belong to NO package layer
                          (decision, completion_audit, anchor_exec, route_gate,
@@ -177,8 +177,10 @@ the delivered body on `post_llm_call`.
 7. **One emit frame + one banner producer.** `features/banners/frame.py` is
    the frame; `features/banners/turn_record.py::_render_cells` is the only
    producer of banner text.
-8. **One consult per turn per leg, budgeted.** `consult_max_per_task` and the
-   per-leg floors are read live per dispatch.
+8. **The frontier lane's emit is governed only by its triggers.** PRE:
+   complexity + impact-area gate; POST: work-volume gate; plus manual /
+   declared overrides. No spend cap, no per-task cap, no cooldown, no
+   backoff.
 9. **Fail-open persistence/telemetry.** Ledger/route-log writes never raise
    into the turn.
 10. **Acceptance token is read, not recomputed.** `assimilation` emits the
@@ -195,8 +197,6 @@ the delivered body on `post_llm_call`.
 | Token ledger | `<profile>/hermes-router-tokens.jsonl` | `core/usage_ledger.py::record_tokens` |
 | Decisions ledger | `<profile>/hermes-router-decisions.jsonl` | `core/decisions.py` |
 | Render inbox | `<profile>/uncensored-router-renders.jsonl` | `render_inbox.py` |
-| Routing state (caps/cooldown) | `<profile>/hermes-router-routing-state.json` | `core/routing_caps.py` |
-| Backoff ledger | `<profile>/hermes-router-backoff.json` | `router_core.py` |
 | Session state / FTS | `state.db` (profile home) | `core/state.py`, `decision.py`, `completion_audit.py` |
 | Config | `hermes_router:` block in profile `config.yaml` (legacy `uncensored_router:` alias resolves) | read live per dispatch |
 
@@ -222,8 +222,7 @@ Pointers only (no proposals here; sources: M109 architecture review §6):
 - **P5 in-process stash**: `completion_audit._PENDING`,
   `assimilation._LAST_ACCEPTANCE`, `router_core` staged record are
   process-local; a gateway bounce drops them (fail-open, next turn has no
-  verdict). Durable cooldown exists separately
-  (`core/routing_caps.py::record_cooldown`).
+  verdict).
 - **P6 tree clutter**: `reviews/` and R-era docs remain in the published tree.
 - Do not touch without a measured reason: `core/`,
   `lanes/registry.py`, `features/banners/frame.py`,

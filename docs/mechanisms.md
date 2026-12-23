@@ -161,12 +161,13 @@ Lane reference: `docs/lanes.md`.
 - **Invariant:** every billed call has a spend row; estimated costs carry `*`.
 - **Failure mode:** no token counts -> no spend cell (never `tok 0/0`).
 
-## 13. Caps
+## 13. Caps (removed in 6.33.0)
 
-- **What:** `core/routing_caps.py:47 STATE_FILENAME =
-  hermes-router-routing-state.json`; `routing_cap_usd:199`, `gate_cap_check:296`,
-  `agent_spend:305`, `record_cooldown:317` (restart-durable), `deny_routing:409`.
-- **Where:** `core/routing_caps.py`.
-- **Invariant:** caps raise-only via `router_control`; logging and loop guard
-  are untouchable.
-- **Failure mode:** cap reached -> overflow pass-through / deny_routing.
+- **What:** the daily spend cap (`anchor_chain.daily_cap_usd`,
+  `routing_daily_cap_usd`, `core/routing_caps.py`) and the per-task consult
+  budget / N-turn cooldown / anchor failure backoff are gone. The frontier
+  lane's emit is governed only by its triggers (PRE: complexity + impact;
+  POST: work volume) and manual/declared overrides.
+- **Where:** n/a — `core/routing_caps.py` and `consult_budget.py` deleted.
+- **Invariant:** spend accounting remains observability only
+  (`anchor_chain.today_spend`, `/router status`); nothing gates on it.

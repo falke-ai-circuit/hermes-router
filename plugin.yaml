@@ -1,6 +1,6 @@
 # hermes-router — three-lane, no-swap Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.32.0
+version: 6.33.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -76,9 +76,6 @@ config_schema:
   log_max_bytes: {type: int, default: 10485760, description: "Route log rotation — code-owned, router_control can never alter it"}
   substance_frame: {type: str, default: "", description: "Override PRE substance frame text"}
   render_method_spec: {type: str, default: "", description: "v3.3.6 method card override — deliverable-shape spec passed to the uncensored renderer (wins over ask-scored SKILL.md lift); per-profile render format contract"}
-  consult_max_per_task: {type: int, default: 1, description: "R78U M45-25 per-task consult budget: consults allowed per leg (one PRE + one POST) on one task; the nth+1 is REFUSED and recorded as consult_capped"}
-  consult_min_turns: {type: int, default: 1, description: "R78U M46-06/M46-07 PRE REPEAT-consult floor in TASK turns (not session turns), counted PER LEG: a task's FIRST consult is never floored and may fire on task turn 1; each later PRE waits until the task has aged to this many task turns. 1 = inert (first-consult-exempt, cap still binds). Read live"}
-  consult_post_min_turns: {type: int, default: 4, description: "R78U M46-10 POST age floor in MODEL TURNS, counted from the ORIGINAL ask: a POST fires only once the ask has reached this many model turns (one provider call / assistant row each), so it lands in the delivered body of a later turn instead of on the PRE's own turn. Below it the refusal is recorded as below_min_turns. Default 4 = the M46-08 measured knee (median POST-bearing task length; local minimum of tasks-lost per waste-row-saved). Read live, settable"}
   debug_banner: {type: bool, default: false, description: "v3.6 §10.2 debug route banner — diagnostic appended to the DELIVERED representation only (canonical content never carries it); consequential knob, token-guarded via /router; default OFF"}
   classification:
     type: dict
@@ -88,7 +85,7 @@ config_schema:
     description: "LANE 2: {level: 0-3} — 0 off, 1 manual-only (anchor this), 2 conservative-auto (planning/arch), 3 aggressive-auto (+debug/cross-file/multipart); {enabled: bool}"
   anchor_chain:
     type: dict
-    description: "LANE 2 anchor: {primary: <scheme>://<model>, judge: <scheme>://<model>, overflow: pass_through, daily_cap_usd: 2.0, pricing: {<model>: {input_per_1m, output_per_1m}}}"
+    description: "LANE 2 anchor: {primary: <scheme>://<model>, judge: <scheme>://<model>, overflow: pass_through, pricing: {<model>: {input_per_1m, output_per_1m}}}"
   decision_head:
     type: dict
     description: "Optional complexity decision head: {backend: heuristic|routellm_mf, threshold: 0.5, weights_path: str} — default heuristic, routellm_mf needs torch + cached weights (RouteLLM mf, Apache-2.0)"
@@ -124,7 +121,6 @@ config_schema:
   orientation_ask_cap: {type: int, default: 4000, description: "Orientation ask char cap"}
   thread_digest_chars: {type: int, default: 3000, description: "Thread digest char budget"}
   thread_digest_asks: {type: int, default: 6, description: "Thread digest ask count"}
-  routing_daily_cap_usd: {type: float, default: 0.0, description: "Daily routing spend cap in USD; 0 = unset"}
   model: {type: str, default: "", description: "Legacy single-endpoint model id"}
   strict_config: {type: bool, default: false, description: "Refuse load when required keys are missing"}
   pov_mode: {type: str, default: "auto", description: "POV mode for consults: auto or explicit"}

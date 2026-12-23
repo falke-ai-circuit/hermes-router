@@ -36,11 +36,9 @@ hermes_router:
   complexity:
     pov_mode: auto
     stage1: true
-    consult_cooldown_turns: 5
     aux_consult_min_interval_sec: 300
   frontier:
     pov_mode: auto
-    consult_cooldown_turns: 5
     aux_consult_min_interval_sec: 300
     ttl_s: 0
     base_s: 0
@@ -67,7 +65,6 @@ hermes_router:
     models: {}
     pricing: {}
     judge: {}
-    daily_cap_usd: 0.0
     max_history_turns: 12
     failover: []
     reasoning_effort: ''
@@ -138,7 +135,6 @@ hermes_router:
     judge: ''
     failover: []
     overflow: pass_through
-    daily_cap_usd: 2.0
     reasoning_effort: ''
     max_history_turns: 12
     complexity_level: 2
@@ -203,7 +199,6 @@ hermes_router:
   on_demand_routing: false
   on_demand_aux_classify: false
   orientation_ask_cap: 4000
-  routing_daily_cap_usd: 0.0
   thread_digest_chars: 3000
   thread_digest_asks: 6
   flinch_reason_gate: true

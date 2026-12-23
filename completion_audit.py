@@ -126,11 +126,6 @@ def is_refusal_shaped_body(text: str) -> bool:
     except Exception:  # noqa: BLE001 — an error must not bypass a billing floor
         return False
 
-# R78U M17: the smallest output allowance that can still emit a verdict. Below
-# this a "resized to fit the remaining cap" consult would be starved into
-# empty_response, which is the failure mode the 12000-token budget existed to
-# stop — so headroom below the floor is a named cap_exhausted, not a runt call.
-_CAP_MIN_TOKENS = 600
 # trailing "\n" preserved: _NOTE_MARKER is concatenated with _NOTE_PREFIX at
 # the note-assembly site (pre-R8h contract).
 _NOTE_MARKER = _HS_AUDIT_MARKER + "\n"
@@ -3234,22 +3229,10 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
     {note, model, endpoint, tokens_in, tokens_out, cost} or None.
     Never raises.
 
-    R78U M45-25: gated by consult_budget BEFORE the call — one POST consult
-    per task, and none below the min-turn threshold. A refused leg returns
-    None and leaves a consult_capped row behind (never a silent skip).
-
-    M45-25b F2: the slot is spent at ALLOW time, so every path that reaches
-    the call and comes back with NO provider response (raise, timeout, empty
-    completion) or that never reaches the call at all (no endpoint, daily cap)
-    REFUNDS it. Only a real response keeps the task's one POST spent.
     """
-    _cap_key = ""
     # M46-07: the async topology (socket_timeout >= 120) consults in a daemon
     # thread AFTER the response has shipped, so its banner can only land on a
-    # LATER turn — never in this task's delivered body. The ruling forbids that:
-    # pass the seam's deliverability to the gate, which refuses such a POST
-    # (`after_delivery`) instead of parking a banner the body cannot carry.
-    _banner_park = socket_timeout >= 120  # async path parks banner; sync injects inline
+    # LATER turn — never in this task's delivered body.
     # M47-09: `_scope_source` names WHERE this row's key came from — a reviewer
     # counts `text_fallback` residuals instead of guessing (ruling §3/§6).
     # M47-11 (F2): a caller that RESOLVED the id passes its provenance too, so
@@ -3260,36 +3243,6 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
         _scope_source = "fire_time"
     else:
         scope_id, _scope_source = _resolve_scope(session_id, ask, model)
-    try:
-        from . import consult_budget as _cb
-
-        _cap = _cb.check(session_id, task_id, leg="post", ask=ask, model=model,
-                         deliverable=not _banner_park, scope_id=scope_id or key,
-                         scope_source=_scope_source)
-        if not _cap.get("allow"):
-            _reason = str(_cap.get("reason") or "consult_capped")
-            logger.info("completion_audit_skipped reason=%s", _reason)
-            if diag is not None:
-                diag["reason"] = _reason
-            return None
-        _cap_key = str(_cap.get("key") or "")
-    except Exception:  # noqa: BLE001 — budget check is fail-open
-        pass
-
-    def _refund_post(reason: str) -> None:
-        """F2: no provider response -> give the task's POST slot back."""
-        if not _cap_key:
-            return
-        try:
-            from . import consult_budget as _cb_r
-
-            if _cb_r.refund(key=_cap_key, leg="post"):
-                logger.info("completion_audit_budget_refunded reason=%s", reason)
-                if diag is not None:
-                    diag["budget_refunded"] = reason
-        except Exception:  # noqa: BLE001 — a refund never breaks delivery
-            pass
-
     banner_park = socket_timeout >= 120  # async path parks banner; sync injects inline
     try:
         chain = anchor_chain.load_anchor_chain()
@@ -3298,7 +3251,6 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
             logger.info("completion_audit_skipped reason=no_primary_endpoint")
             if diag is not None:
                 diag["reason"] = "no_primary_endpoint"
-            _refund_post("no_primary_endpoint")
             return None
         max_chars = audit_max_chars()
         # R34-19e: budget-aware total cap — under ~40s the frontier call cannot
@@ -3341,50 +3293,8 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
         api_kwargs = {"messages": msgs,
                       "max_tokens": _mt,
                       "temperature": 0.2}
-        # cap check mirrors the PRE lane; consult is small but respects spend
         est_in, est_out = anchor_exec.estimate_tokens_from_payload(api_kwargs)
         est_cost = anchor_chain.estimate_call_cost(ep, est_in, est_out, chain.pricing)
-        allowed, spend_now, _ = anchor_chain.cap_check(chain, est_cost)
-        if not allowed:
-            # R78U M17: the daily cap is a BUDGET, not a silent veto. The
-            # estimate prices the FULL max_tokens allowance, so a consult that
-            # would spend a few hundred output tokens was refused for the
-            # worst-case price — live: 27 orchestrator + 4 valmet fires, every
-            # one `cap_blocked`, zero consults, zero text, and the terminal row
-            # said only `returned=none`. Size the allowance to the remaining
-            # headroom: if headroom can still buy a viable verdict the consult
-            # RUNS; if it cannot, the cause is a named `cap_exhausted` with the
-            # numbers, never a causeless None.
-            _headroom = max(0.0, float(chain.daily_cap_usd) - float(spend_now))
-            _fit_mt = anchor_chain.max_tokens_for_headroom(
-                ep, int(est_in), _headroom, chain.pricing)
-            if _fit_mt >= _CAP_MIN_TOKENS:
-                _log("completion_audit_cap_resized",
-                     max_tokens_from=_mt, max_tokens_to=_fit_mt,
-                     headroom_usd=round(_headroom, 6),
-                     cap_usd=float(chain.daily_cap_usd),
-                     spend_usd=round(float(spend_now), 6),
-                     session_id=session_id)
-                _mt = int(_fit_mt)
-                api_kwargs["max_tokens"] = _mt
-                est_in, est_out = anchor_exec.estimate_tokens_from_payload(api_kwargs)
-                est_cost = anchor_chain.estimate_call_cost(
-                    ep, est_in, est_out, chain.pricing)
-                allowed, spend_now, _ = anchor_chain.cap_check(chain, est_cost)
-            if not allowed:
-                _detail = ("cap_usd=%.4f spend_usd=%.4f headroom_usd=%.4f "
-                           "est_cost=%.4f fit_tokens=%d floor=%d"
-                           % (float(chain.daily_cap_usd), float(spend_now),
-                              round(_headroom, 6), est_cost, int(_fit_mt),
-                              int(_CAP_MIN_TOKENS)))
-                _log("completion_audit_skipped", reason="cap_exhausted",
-                     detail=_detail, model=str(getattr(ep, "model", "") or ""),
-                     session_id=session_id)
-                if diag is not None:
-                    diag["reason"] = "cap_exhausted"
-                    diag["detail"] = _detail
-                _refund_post("cap_exhausted")
-                return None
         try:
             content, cost, pt, ct = anchor_exec.anchored_call(
                 ep, api_kwargs, timeout=socket_timeout)
@@ -3396,30 +3306,12 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
                 diag["reason"] = "consult_raised"
                 diag["detail"] = "%s: %.160s" % (type(_ac_err).__name__,
                                                  str(_ac_err))
-            _refund_post("consult_raised")
             return None
         if cost is None and est_cost > 0:
             cost = est_cost
         if cost and cost > 0:
             try:
                 anchor_chain.record_spend(cost)
-            except Exception:  # noqa: BLE001
-                pass
-            # Leg 2 (request-routing blueprint): durable per-agent counter +
-            # cooldown for the higher-post lane, post-claim only (H7.1).
-            # Leg 6: initiator resolves from the gate's claim source.
-            try:
-                from . import route_gate as _rg
-                from . import routing_caps
-
-                _initiator = _rg.initiator_for_task(str(key or ""))
-                # Leg 9: spend keys by AGENT IDENTITY (profile) — accumulate
-                # across ALL of the agent's sessions.
-                routing_caps.record_agent_spend(
-                    routing_caps.agent_identity(), cost,
-                    initiator=_initiator,
-                    lane=_POST_AUDIT_LANE_ID)
-                routing_caps.record_cooldown(session_id)
             except Exception:  # noqa: BLE001
                 pass
         if content is None:
@@ -3430,8 +3322,7 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
             # R78U M13: the blanket token is now only the fallback. The lane
             # records WHY (thread-local, same thread), so a provider timeout, a
             # content filter, an empty answer and a missing key are four
-            # countable reasons instead of one — the cap has its own token too
-            # (`cap_blocked`, above), and it is never reported as an anchor
+            # countable reasons instead of one — never reported as an anchor
             # failure.
             try:
                 _pl_chars = sum(len(str(_m.get("content") or "")) for _m in (msgs or [])
@@ -3463,7 +3354,6 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
                 # line — the caller folds it into `audit_gate_returned cause=`.
                 diag["reason"] = _reason_token
                 diag["detail"] = str(_fail_detail or _fail_reason or "")[:200]
-            _refund_post(_reason_token)
             return None
         verdict_text = str(content).strip()
         # M51-01: this lane's answer normalises in CODE, not in the prompt. An

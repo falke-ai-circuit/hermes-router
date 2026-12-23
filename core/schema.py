@@ -4,8 +4,8 @@
 #   1. plugin.yaml config_schema (the top-level scalars + section dict keys);
 #   2. the code-read key inventory of dispatcher_knobs + the residual readers
 #      (the finer internal knobs: pov_mode, jev_native_model, stage1,
-#      rescan_dedupe, consult_cooldown_turns, thread_digest_*, banner_*,
-#      aux_consult_min_interval_sec, routing_daily_cap_usd, ...).
+#      rescan_dedupe, thread_digest_*, banner_*,
+#      aux_consult_min_interval_sec, ...).
 #
 # config_access.get(path) validates against SCHEMA: unknown path or missing
 # value never silently returns None — the typed default comes back and a
@@ -98,7 +98,6 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("on_demand_routing", bool, False),
     _k("on_demand_aux_classify", bool, False),
     _k("orientation_ask_cap", int, 4000),
-    _k("routing_daily_cap_usd", float, 0.0, nullable=True),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
     # M87 — unc lane bounded tool loop. `unc_lane_tools` is the max loop STEPS;
@@ -203,10 +202,8 @@ _V1_KEYS: Tuple[Key, ...] = (
     # --- finer leaf knobs inside the sub-blocks (code-read) ---
     _k("complexity.pov_mode", str, "auto"),
     _k("complexity.stage1", bool, True),
-    _k("complexity.consult_cooldown_turns", int, 5),
     _k("complexity.aux_consult_min_interval_sec", int, 300),
     _k("frontier.pov_mode", str, "auto"),
-    _k("frontier.consult_cooldown_turns", int, 5),
     _k("frontier.aux_consult_min_interval_sec", int, 300),
     _k("frontier.ttl_s", int, 0, nullable=True),
     _k("frontier.base_s", int, 0, nullable=True),
@@ -223,14 +220,13 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("decision.pre", dict, {}),
     _k("decision.post", dict, {}),
     # R34-6: the LIVE nested anchor_chain shape (primary/models/pricing/
-    # judge/daily_cap_usd) demonstrably works (sonnet-5.5 consults with
+    # judge) demonstrably works (sonnet-5.5 consults with
     # correct cost rows) but the validator only knew the legacy flat leaves,
     # so every load emitted ~73-78 bogus config_key_missing rows per profile.
     _k("anchor_chain.primary", dict, {}),
     _k("anchor_chain.models", dict, {}),
     _k("anchor_chain.pricing", dict, {}),
     _k("anchor_chain.judge", dict, {}),
-    _k("anchor_chain.daily_cap_usd", float, 0.0),
     # R34-9: consult payload hygiene + empty-response recovery knobs.
     _k("anchor_chain.max_history_turns", int, 12),
     _k("anchor_chain.failover", list, [], nullable=True),
@@ -360,7 +356,6 @@ _GROUPED_KEYS: Tuple[Key, ...] = (
        legacy_of="anchor_chain.failover"),
     # read today but undeclared (anchor_chain.py); default = live fallback.
     _k("anchor.overflow", str, "pass_through", legacy_of="anchor_chain.overflow"),
-    _k("anchor.daily_cap_usd", float, 2.0, legacy_of="anchor_chain.daily_cap_usd"),
     _k("anchor.reasoning_effort", str, "", nullable=True,
        legacy_of="anchor_chain.reasoning_effort"),
     _k("anchor.max_history_turns", int, 12,

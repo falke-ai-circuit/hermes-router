@@ -870,8 +870,7 @@ def _type_name(value: Any) -> str:
 # R34-6: the nested anchor_chain keys that make up the LIVE shape. When any
 # of them is present the block is on the nested schema and the legacy flat
 # leaves are simply not part of it.
-_ANCHOR_CHAIN_NESTED_KEYS = ("primary", "models", "pricing", "judge",
-                             "daily_cap_usd")
+_ANCHOR_CHAIN_NESTED_KEYS = ("primary", "models", "pricing", "judge")
 
 
 def _nested_anchor_chain(section: Dict[str, Any]) -> bool:

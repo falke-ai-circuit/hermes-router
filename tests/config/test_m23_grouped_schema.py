@@ -206,8 +206,6 @@ ALIAS_CASES = (
      {"classify": {"aux": {"breaker_cooldown_s": 900}}}, 900),
     ("anchor_chain.primary", "anchor.primary",
      {"anchor": {"primary": "nous://m"}}, "nous://m"),
-    ("anchor_chain.daily_cap_usd", "anchor.daily_cap_usd",
-     {"anchor": {"daily_cap_usd": 5.5}}, 5.5),
     ("complexity.level", "anchor.complexity_level",
      {"anchor": {"complexity_level": 3}}, 3),
     ("persona_mode", "persona.mode", {"persona": {"mode": "none"}}, "none"),

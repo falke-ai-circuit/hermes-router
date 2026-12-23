@@ -20,9 +20,10 @@ Hardening (reviewer + frontier, binding):
       initiated the route); never stamped auto.
 - H4  aux timeout 3s (not 8); timeout/failure logs `intent_aux_error`,
       DISTINCT from `intent_none` (frontier condition b).
-- H5  aux-intent routes pass gate_cap_check like declared_agent (own
-      daily-cap exposure; user-initiated but machine-detected — cap
-      applies).
+- H5  aux-intent routes are user-initiated but machine-detected: the
+      declared claim they register is tagged source=declared_agent by the
+      gate path (no per-agent spend cap remains — the retried cap check
+      was retired with the daily-cap removal).
 - H6  one-classify-per-turn cache keyed by TURN IDENTITY
       (state.current_turn_id — same key discipline as the turn-claim
       record), NOT a content hash: a mid-turn content mutation cannot

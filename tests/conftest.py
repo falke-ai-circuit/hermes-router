@@ -108,20 +108,11 @@ def _drain_deferred_intent_workers(_hermes_aux_no_network, _aux_hermes_adapter,
 @pytest.fixture(autouse=True)
 def _isolate_daily_spend(monkeypatch, tmp_path):
     """The suite must not depend on how much this profile has ACTUALLY spent
-    today. `cap_check` reads the live spend ledger, so once the real number
-    crosses `daily_cap_usd` every consult returns ("cap_blocked", …) and ~42
-    envelope/consult tests go red for a reason that has nothing to do with the
-    code under test (live 2026-10-21: conductor at $2.0009 of $2.00, 42 red).
-    Tests that exercise the cap patch `today_spend` themselves and win."""
+    today: every test starts with its own spend ledger (the daily cap that once
+    read it is gone, the spend accounting is still observability)."""
     from hermes_router import anchor_chain
-    from hermes_router.core import routing_caps
-    # Redirect the STORAGE, never the arithmetic: capping tests must still be
-    # able to record spend and assert a denial, while an unrelated envelope test
-    # must not inherit whatever this profile has really spent today.
     lp = str(tmp_path / "anchor-spend-test.json")
     monkeypatch.setattr(anchor_chain, "_LEDGER_PATH_OVERRIDE", lp)
-    cp = str(tmp_path / "routing-caps-test.json")
-    monkeypatch.setattr(routing_caps, "_STATE_PATH_OVERRIDE", cp)
 
 
 @pytest.fixture(autouse=True)
@@ -426,7 +417,6 @@ def _isolate_router_config(monkeypatch, request):
     # 2026-09-09 router-tuning knobs: pin to legacy behavior unless the test
     # enables them explicitly (same isolation class as the pins above).
     monkeypatch.setattr(_pcard, "persona_card_chars_budget", lambda: 0, raising=True)
-    monkeypatch.setattr(_rc, "pre_cooldown_seconds", lambda: 0, raising=True)
     monkeypatch.setattr(_rc, "post_audit_min_turns", lambda: 1, raising=True)
     # M41-11: the POST judgement's async lane is pinned OFF for the suite.
     # Budget 0 = the pre-M41-11 INLINE read (documented kill switch), so no
@@ -440,9 +430,6 @@ def _isolate_router_config(monkeypatch, request):
         monkeypatch.setattr(_di, "budget_ms", lambda: 0, raising=True)
     except Exception:  # noqa: BLE001 — isolation must never break collection
         pass
-    # R16 (2026-09-22): consult cooldown pinned to legacy behavior (0=off)
-    # suite-wide unless a test enables it (same isolation class as above).
-    monkeypatch.setattr(_rc, "consult_cooldown_turns", lambda: 0, raising=True)
     # R34-19: the PRE->POST pairing store is module-level and TTL'd at 300s,
     # while the suite runs in ~4 minutes — so a PRE recorded by one test was
     # still live for every test after it, handing later POSTs a PRE they never

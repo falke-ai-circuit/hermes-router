@@ -28,7 +28,6 @@ from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import router_tools  # noqa: E402
-from hermes_router import routing_caps  # noqa: E402
 from hermes_router import state  # noqa: E402
 
 SID = "s-leg7"
@@ -351,7 +350,7 @@ def _wire_complexity(monkeypatch):
             "openrouter://test/anchor-primary", "primary"),
         judge=anchor_chain.parse_anchor_uri(
             "openrouter://test/anchor-judge", "judge"),
-        overflow="pass_through", daily_cap_usd=10.0, pricing={})
+        overflow="pass_through", pricing={})
     monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain",
                         lambda: chain)
 
@@ -417,7 +416,6 @@ def test_midturn_tool_claim_does_not_block_next_user_turn(monkeypatch):
     (new ask, no tool-role messages) routes normally again."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     _wire_complexity(monkeypatch)
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     # Leg 8: the declared shadow claim executes via the render chain — stub
     # the ladder so the test never egresses.
     monkeypatch.setattr(plugin, "_render_with_retry_ladder",
@@ -457,7 +455,6 @@ def test_leg7c_auto_then_midturn_tool_claim_no_second_consult(monkeypatch):
     standdown, reason=turn_claim_exists."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     _wire_complexity(monkeypatch)
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     ask = ("Design a multi-stage migration plan for splitting the "
            "monolith into services, including architecture trade-offs.")
     state.advance_turn_identity(SID, state.hash_text(ask))

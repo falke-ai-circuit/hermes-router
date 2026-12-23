@@ -60,7 +60,6 @@ def _pre_run(monkeypatch, user_text, content="ORIENTATION BRIEF\n- shape: done")
         return (content, 0.0, 10, 5)
 
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call", _call)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **k: None)

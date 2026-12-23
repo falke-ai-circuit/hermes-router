@@ -44,8 +44,6 @@ def _stage_rec(monkeypatch):
         "session_id": SID,
     }
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff",
-                        lambda *a, **k: None)
     return rec
 
 

@@ -54,7 +54,6 @@ def _reset(monkeypatch):
     state.reset_turn_identity(SID)
     route_gate.clear_declared(SID)
     route_gate.clear_turn_claims(SID)
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
     monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
     from hermes_router import config_access, decision
@@ -102,7 +101,6 @@ def test_item1_alias_package_lane_named_emission(monkeypatch):
         monkeypatch.setattr(pkg, "_log_route",
                             lambda e, **f: seen.append((e, dict(f))))
         arc = importlib.import_module(ALIAS_PKG + ".router_core")
-        monkeypatch.setattr(arc, "pre_cooldown_seconds", lambda: 0)
         monkeypatch.setattr(arc, "_complexity_level", lambda: 0)
         d = arc.dispatch("decide this: how should we restructure the audit "
                          "pipeline? I want your open take.",
@@ -196,11 +194,9 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
     state.reset_turn_identity(SID + "-stg")
     route_gate.clear_declared(SID + "-stg")
     route_gate.clear_turn_claims(SID + "-stg")
-    monkeypatch.setattr(router_core, "consult_cooldown_turns", lambda: 5)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     # the mocked harness has no configured primary model -> no staged swap ->
     # no legacy staging record; give the consult a concrete target.
     monkeypatch.setattr(router_core, "_primary_model", lambda: "m")

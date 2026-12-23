@@ -28,7 +28,6 @@ from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import router_tools  # noqa: E402
-from hermes_router import routing_caps  # noqa: E402
 from hermes_router import state  # noqa: E402
 
 SID = "s-leg3"
@@ -51,10 +50,9 @@ def _rr(lane="higher-pre", session_id=SID):
 
 @pytest.fixture()
 def caps_tmp(tmp_path, monkeypatch):
-    p = str(tmp_path / "routing-state.json")
-    routing_caps._test_reset(p)
-    yield p
-    routing_caps._test_reset(None)
+    """Retained name for the tests below (the per-agent spend-cap sidecar
+    it used to point at was retired in 6.33.0)."""
+    yield str(tmp_path / "unused")
 
 
 @pytest.fixture(autouse=True)
@@ -105,15 +103,12 @@ def test_request_routing_double_declare_dedupes():
     assert route_gate.peek_declared(SID)["lane"] == "higher-pre"
 
 
-def test_request_routing_cap_denied_before_claim(monkeypatch, caps_tmp):
-    monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"routing_daily_cap_usd": 1.0})
-    routing_caps.record_agent_spend(routing_caps.agent_identity(), 1.5)
+def test_request_routing_never_denied_by_spend(monkeypatch, caps_tmp):
+    """6.33.0: no per-agent spend cap — a declared request registers."""
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
     out = _rr(lane="higher-pre")
-    assert out["ok"] is False and out["error"] == "cap_denied"
-    assert route_gate.peek_declared(SID) is None  # NO claim registered
-    events = routing_caps.read_denied_events()
-    assert events and events[0]["event"] == "denied_cap"
+    assert out["ok"] is True and out["deduped"] is False
+    assert route_gate.peek_declared(SID) is not None
 
 
 # ---------------------------------------------------------------------------

@@ -38,10 +38,10 @@ def install_legacy_aliases(root_name: str) -> None:
     spelling (see scripts/rewrite_imports.py)."""
     from ..api import (commands, commands_config, commands_diag,
                        commands_runtime, config_writer, router_tools)
-    from ..core import (canonical, config_access, decisions, routing_caps,
+    from ..core import (canonical, config_access, decisions,
                         session_store, state, telemetry, usage_ledger)
 
-    for _m in (canonical, config_access, decisions, routing_caps,
+    for _m in (canonical, config_access, decisions,
                session_store, state, telemetry, usage_ledger, config_writer,
                commands, commands_config, commands_diag, commands_runtime,
                router_tools):

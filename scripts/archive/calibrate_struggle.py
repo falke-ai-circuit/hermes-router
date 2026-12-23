@@ -270,22 +270,6 @@ def anchor_refire_candidates(events: List[Dict[str, Any]]) -> List[Dict[str, Any
 
 
 # ---------------------------------------------------------------------------
-# v3.3.1 anchor_backoff_blocked counter (the suppressed re-fire total)
-# ---------------------------------------------------------------------------
-
-
-def anchor_backoff_blocked_count(events: List[Dict[str, Any]]) -> int:
-    """Count anchor_backoff_blocked log lines (v3.3.1 F2): each line is a
-    staging attempt the backoff ledger suppressed — the "would-have-wasted"
-    counter (an anchor attempt + its cap estimate NOT spent). Never raises."""
-    try:
-        return sum(1 for ev in events
-                   if ev.get("event_detail") == "anchor_backoff_blocked")
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-# ---------------------------------------------------------------------------
 # state.db best-effort history join (data contract (b))
 # ---------------------------------------------------------------------------
 
@@ -362,7 +346,6 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     refires = anchor_refire_candidates(events)
     sdb = state_db_evidence(args.profiles_root, events)
-    backoff_blocked = anchor_backoff_blocked_count(events)
 
     summary = {
         "route_files": len(route_files),
@@ -372,7 +355,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         "kinds": {},  # struggle classifier purged v3.7 — retro-classify removed
         "anchor_refire_candidates": refires[:20],
         "anchor_refire_total_routes": sum(1 for r in refires),
-        "anchor_backoff_blocked_total": backoff_blocked,
         "state_db_join": sdb,
         "note": ("Phase 1 validates detector feeding (forward-enriched "
                  "struggle_shadow lines), not infra percentages — conductor "

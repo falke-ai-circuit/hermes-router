@@ -32,7 +32,6 @@ import hermes_router as plugin  # noqa: E402
 from hermes_router import anchor_chain  # noqa: E402
 from hermes_router import completion_audit  # noqa: E402,F401 (import-order parity)
 from hermes_router import config_access  # noqa: E402
-from hermes_router import consult_budget as budget  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import state  # noqa: E402
@@ -62,7 +61,6 @@ def _chain():
         judge=anchor_chain.parse_anchor_uri("openrouter://test/anchor-judge",
                                            "judge"),
         overflow="pass_through",
-        daily_cap_usd=2.0,
         pricing={},
     )
 
@@ -71,7 +69,6 @@ def _chain():
 def _reset(monkeypatch):
     LOGGED.clear()
     state.clear()
-    budget.reset()
     router_core._test_reset()
     route_gate.clear_declared(SID)
     route_gate.clear_turn_claims(SID)
@@ -84,13 +81,8 @@ def _reset(monkeypatch):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _capture_log)
     monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain", _chain)
-    monkeypatch.setattr(config_access, "router_section", lambda: {
-        "consult_max_per_task": 1,
-        "consult_min_turns": 0,
-        "consult_post_min_turns": 0,
-    })
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
     yield
-    budget.reset()
     router_core._test_reset()
     state.clear()
     route_gate.clear_declared(SID)
@@ -101,24 +93,24 @@ def _reset(monkeypatch):
 # 1. the collapse: one held turn scope, two distinct declared tasks
 # ---------------------------------------------------------------------------
 
-def test_two_distinct_tasks_in_one_held_scope_each_get_a_pre_slot():
+def test_two_distinct_tasks_in_one_held_scope_each_stage_a_pre_swap():
     """PIN of the measured cause: a tool-loop turn holds ONE scope id
-    (`i:1|t:1`) for hours; the cap is per TASK, so task B is not refused just
-    because task A already consulted in the same scope."""
+    (`i:1|t:1`) for hours; the turn-claim contract is per TURN, so a distinct
+    task id inside the same held scope still gets its own staging when no
+    claim owns the turn."""
     scope = state.make_scope_id(SID)
     state.record_scope(SID, scope)
 
-    first = budget.check(SID, "task-aaa", leg="pre", scope_id=scope)
-    assert first["allow"] is True, first
-    assert first["count"] == 1
+    first = router_core.stage_model_swap(SID, route_gate.RouteDecision(
+        task_id="task-aaa", lane=route_gate.LANE_HIGHER_PRE,
+        mode="consult", model_target=MODEL, reason="declared", ts=0.0))
+    assert first is not None and first["task_id"] == "task-aaa"
+    router_core.pending_model_swap(SID)  # consume
 
-    second = budget.check(SID, "task-bbb", leg="pre", scope_id=scope)
-    assert second["allow"] is True, second
-    assert second["count"] == 1
-
-    again = budget.check(SID, "task-aaa", leg="pre", scope_id=scope)
-    assert again["allow"] is False, "one PRE per TASK still holds"
-    assert again["reason"] == budget.CAPPED_TRIGGER
+    second = router_core.stage_model_swap(SID, route_gate.RouteDecision(
+        task_id="task-bbb", lane=route_gate.LANE_HIGHER_PRE,
+        mode="consult", model_target=MODEL, reason="declared", ts=0.0))
+    assert second is not None and second["task_id"] == "task-bbb"
 
 
 # ---------------------------------------------------------------------------
@@ -140,14 +132,11 @@ def test_declared_claim_stages_exactly_once_across_provider_calls():
     assert executed and executed[-1].get("staged") is True
 
     task_id = staged["task_id"]
-    assert int(budget.counts(SID, task_id).get("pre") or 0) == 1
 
     # second provider call of the SAME turn (host re-fires on_llm_request)
     d2 = route_gate.claim_pass(DECLARED, SID, MODEL)
     assert d2.route is False, "execute-once: the turn is already claimed"
     assert router_core.peek_pending_swap(SID) is not None
-    assert int(budget.counts(SID, task_id).get("pre") or 0) == 1, \
-        "no second PRE slot may be spent"
 
     # the seat is REAL and single-use: the execution seam consumes it exactly once
     consumed = router_core.pending_model_swap(SID)
@@ -161,8 +150,6 @@ def test_declared_claim_stages_exactly_once_across_provider_calls():
     assert d3.route is False
     assert d3.reason == "turn_claim_exists"
     assert not _events("declared_claim_standdown_unexecuted")
-    assert not _events("declared_claim_budget_refused")
-    assert int(budget.counts(SID, task_id).get("pre") or 0) == 1
 
 
 def test_next_turn_declared_ask_is_not_capped_by_the_previous_turn():
@@ -193,29 +180,5 @@ def test_next_turn_declared_ask_is_not_capped_by_the_previous_turn():
     assert second is not None and second["task_id"] != first_task
     executed = _events("request_routing_executed")
     assert executed[-1].get("staged") is True
-    assert not _events("declared_claim_budget_refused")
 
 
-# ---------------------------------------------------------------------------
-# 3. a budget refusal is terminal and named
-# ---------------------------------------------------------------------------
-
-def test_budget_refusal_is_terminal_and_not_a_standdown(monkeypatch):
-    scope = state.make_scope_id(SID)
-    state.record_scope(SID, scope)
-    task_id = router_core.task_id_for(SID, DECLARED, MODEL)
-    # the task's ONE PRE slot is already spent (as it was in the live session)
-    assert budget.check(SID, task_id, leg="pre", scope_id=scope)["allow"] is True
-
-    d = route_gate.claim_pass(DECLARED, SID, MODEL)
-    assert d.route is True  # the decision still names the ask
-    assert not _events("declared_claim_standdown_unexecuted"), \
-        "a spent budget is not a staging failure"
-    refused = _events("declared_claim_budget_refused")
-    assert refused, "the refusal must be named"
-    assert refused[-1].get("reason", "").startswith("budget_")
-    assert _events("claim_refused"), "the claim is consumed, not retried"
-
-    rec = route_gate._peek_turn_claim(SID, DECLARED, MODEL)
-    assert rec is not None and rec.get("executed") is True
-    assert rec.get("refused") is True

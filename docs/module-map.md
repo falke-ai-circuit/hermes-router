@@ -39,7 +39,6 @@ the six packages.)
 | `core/state.py` | 35.0 | 882 | 50/0 | In-process state: pending-render map, counters, sidecars, `state.db` access. |
 | `core/phantom_writes.py` | 72.3 | 1645 | 42/6 | Strips/rewrites unexecuted write claims in delivered bodies (`apply_guard`). |
 | `core/usage_ledger.py` | 17.4 | 390 | 11/0 | Token/spend ledger (`record_tokens` -> `hermes-router-tokens.jsonl`), cost estimation and aggregation. |
-| `core/routing_caps.py` | 16.5 | 439 | 18/0 | Daily spend cap + restart-durable cooldown (`hermes-router-routing-state.json`), `deny_routing`. |
 | `core/decisions.py` | 18.7 | 453 | 13/0 | Decision-record writer (`hermes-router-decisions.jsonl`). |
 | `core/canonical.py` | 27.8 | 642 | 20/1 | Canonical row formatting for ledgers/artefacts. |
 | `core/turn_provenance.py` | 45.4 | 1012 | 27/1 | Per-turn provenance row assembly. |
@@ -136,7 +135,7 @@ Root `dispatcher_*.py` are re-export shims (held by `tests/test_architecture_doc
 
 Other root modules (not individually measured above): `advisory_consumption.py`,
 `anchor_chain.py`, `bypass_watch.py`, `classifier.py`, `closure_pass.py`,
-`complexity.py`, `consult_budget.py`, `decision_extract.py`, `decision_head.py`,
+`complexity.py`, `decision_extract.py`, `decision_head.py`,
 `decision_log.py`, `decision_miner.py`, `decision_signatures.py`,
 `element_citation.py`, `flinch_reason.py`, `fork_sources.py`, `instinct_frame.py`,
 `instinct_triggers.py`, `intent_classifier.py`, `lane_certify.py`,

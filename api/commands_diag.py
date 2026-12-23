@@ -223,20 +223,18 @@ def _render_status() -> str:
         judge = (ac.get("judge") or {}).get("model") if isinstance(ac.get("judge"), dict) else None
         lines.append("anchor: primary=%s judge=%s overflow=%s" % (
             primary or "(unset)", judge or "unset", ac.get("overflow")))
-        lines.append("cap: spend_today=%s cap=%s" % (
-            _fmt_cost(float(data.get("spend_today_usd") or 0.0)),
-            _fmt_cost(float(data.get("daily_cap_usd") or 0.0))))
+        lines.append("spend today: %s" % (
+            _fmt_cost(float(data.get("spend_today_usd") or 0.0))))
         counts = data.get("counts_today_process") or {}
-        lines.append("process counters: anchored=%s skipped=%s blocked=%s" % (
-            counts.get("anchored", 0), counts.get("skipped", 0), counts.get("blocked", 0)))
+        lines.append("process counters: anchored=%s skipped=%s" % (
+            counts.get("anchored", 0), counts.get("skipped", 0)))
         if data.get("last_route_skipped_reason"):
             lines.append("last route_skipped reason: %s" % data.get("last_route_skipped_reason"))
         dh = data.get("decision_head") or {}
         if isinstance(dh, dict):
             lines.append("decision head: backend=%s threshold=%s" % (
                 dh.get("backend"), dh.get("threshold")))
-        lines.append("pending swap: %s | anchor backoff active: %s" % (
-            data.get("pending_swap"), data.get("anchor_backoff_active")))
+        lines.append("pending swap: %s" % (data.get("pending_swap"),))
         lines.append("debug_banner: %s | frontier: pre=%s post=%s" % (
             "ON" if data.get("debug_banner") else "OFF",
             data.get("pre_mode") or "?", data.get("audit_mode") or "?"))
@@ -322,11 +320,10 @@ def _cmd_stats(args: List[str]) -> str:
         agg = usage_ledger.aggregate(recs, since_ts=since_ts, session_id=session_filter)
         lines.extend(_fmt_stats(agg, since_ts, session_filter))
 
-        # spend vs cap (authoritative cost number)
+        # spend today (authoritative cost number)
         try:
             spend = anchor_chain.today_spend()
-            cap = anchor_chain.load_anchor_chain().daily_cap_usd
-            lines.append("spend today: %s of %s cap" % (_fmt_cost(spend), _fmt_cost(cap)))
+            lines.append("spend today: %s" % _fmt_cost(spend))
         except Exception:  # noqa: BLE001
             pass
 
@@ -406,8 +403,7 @@ def _cmd_chain() -> str:
                 lines.append("  %s: %s://%s" % (role, scheme, model))
             else:
                 lines.append("  %s: unset" % role)
-        lines.append("  overflow: %s | daily_cap_usd: %s" % (
-            ac.get("overflow") or "pass_through", ac.get("daily_cap_usd") or "default"))
+        lines.append("  overflow: %s" % (ac.get("overflow") or "pass_through"))
         pricing = ac.get("pricing")
         if isinstance(pricing, dict) and pricing:
             shown = 0
@@ -429,7 +425,7 @@ def _cmd_log(args: List[str]) -> str:
         if not args:
             return ("usage: /router log tail [N] [--filter <kind>] | /router log grep <detail>\n"
                     "event kinds: POST/PRE/SEMANTIC + event_detail (route_fired, "
-                    "route_skipped, cap_blocked, canonical_committed, ...)")
+                    "route_skipped, canonical_committed, ...)")
         sub = args[0].lower()
         rest = args[1:]
         if sub == "tail":
@@ -494,13 +490,6 @@ def _cmd_health() -> str:
             lines.append("lifecycle: partially enabled (one lane off — fail-open by design)")
         else:
             lines.append("lifecycle: disabled_by_config (both lanes off)")
-        spend = float(data.get("spend_today_usd") or 0.0)
-        cap = float(data.get("daily_cap_usd") or 0.0)
-        if cap and spend >= cap:
-            lines.append("cap state: cap_blocked territory (spend >= cap; anchored calls overflow pass-through)")
-        counts = data.get("counts_today_process") or {}
-        if counts.get("blocked", 0):
-            lines.append("cap blocks this process: %d" % counts["blocked"])
         gate = _mutation_gate_line()
         if gate:
             lines.append(gate)

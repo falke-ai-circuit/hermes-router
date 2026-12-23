@@ -32,7 +32,6 @@ from hermes_router import provenance_footer  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import router_tools  # noqa: E402
-from hermes_router import routing_caps  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router import usage_ledger  # noqa: E402
 
@@ -56,10 +55,8 @@ def _rr(lane="higher-pre", session_id=SID):
 
 @pytest.fixture()
 def caps_tmp(tmp_path, monkeypatch):
-    p = str(tmp_path / "routing-state.json")
-    routing_caps._test_reset(p)
-    yield p
-    routing_caps._test_reset(None)
+    """Retained fixture name (the spend-cap sidecar was retired in 6.33.0)."""
+    yield str(tmp_path / "unused")
 
 
 @pytest.fixture(autouse=True)
@@ -137,26 +134,17 @@ def test_on_demand_higher_post_claim_consumed_without_pre_envelope(monkeypatch, 
 # ---------------------------------------------------------------------------
 
 
-def test_cap_denial_banner_is_the_delivered_text(monkeypatch, caps_tmp):
-    """Goran amendment, content-level: the denial banner must reach the
-    DELIVERY as parked text with the exact spend/cap figures — asserted on
-    the parked content, never on a transport status."""
-    parked = []
-    monkeypatch.setattr(debug_banner, "park_anchor_banner",
-                        lambda sid, text: parked.append((sid, text)))
-    monkeypatch.setattr(config_access, "router_section",
-                        lambda: {"routing_daily_cap_usd": 2.0})
-    routing_caps.record_agent_spend(routing_caps.agent_identity(), 2.5)
-    # Leg 6: the capped lane is declared_agent — register an agent claim.
+def test_declared_agent_claim_routes_with_no_spend_denial(monkeypatch,
+                                                          caps_tmp):
+    """6.33.0: the per-agent daily cap is gone — a declared_agent claim on
+    the higher-pre lane routes (no cap_denied arm exists)."""
     route_gate.register_declared(SID, route_gate.LANE_HIGHER_PRE,
                                  route_gate.SOURCE_DECLARED_AGENT)
     d = route_gate.decide_turn({"content": "work the problem",
                                 "request": _request("x"), "context": {},
                                 "session_id": SID, "auto_shape": None,
                                 "claim": True})
-    assert d.route is False and d.reason == "cap_denied"
-    assert parked == [(SID, routing_caps.denied_banner_text(2.5, 2.0))]
-    assert "$2.50/$2.00" in parked[0][1]  # exact figures in the visible text
+    assert d.reason != "cap_denied"
 
 
 def test_consult_output_carries_higher_self_frame(monkeypatch, caps_tmp):

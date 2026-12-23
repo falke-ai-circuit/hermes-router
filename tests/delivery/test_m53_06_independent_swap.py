@@ -84,7 +84,6 @@ def rows(monkeypatch):
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
     monkeypatch.setattr(router_core, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
-    monkeypatch.setattr(router_core, "consult_cooldown_turns", lambda: 0)
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     yield captured
     state.clear()

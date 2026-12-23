@@ -199,7 +199,6 @@ def test_l3_no_audit_without_risk_report(monkeypatch):
 
 
 def test_dispatch_risk_turn_fires_consult(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
     d = router_core.dispatch("rotate the fleet credentials now",
                              session_id=SID, model="m")
@@ -209,7 +208,6 @@ def test_dispatch_risk_turn_fires_consult(monkeypatch):
 
 
 def test_dispatch_benign_turn_no_consult(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
     d = router_core.dispatch("what is the capital of France",
                              session_id=SID + "-b", model="m")
@@ -217,7 +215,6 @@ def test_dispatch_benign_turn_no_consult(monkeypatch):
 
 
 def test_dispatch_risk_off_mode(monkeypatch):
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
     monkeypatch.setattr(risk, "risk_cfg",
                         lambda: dict(risk._RISK_DEFAULTS, mode="off"))
@@ -229,7 +226,6 @@ def test_dispatch_risk_off_mode(monkeypatch):
 def test_risk_master_switch_off(monkeypatch):
     monkeypatch.setattr(risk, "risk_cfg",
                         lambda: dict(risk._RISK_DEFAULTS, enabled=False))
-    monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 0)
     monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
     d = router_core.dispatch("rotate the fleet credentials now",
                              session_id=SID + "-d", model="m")

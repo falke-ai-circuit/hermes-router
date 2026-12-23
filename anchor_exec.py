@@ -6,12 +6,10 @@ Performs the ANCHORED frontier call when the dispatcher stages a swap:
      router_core.pending_model_swap(session_id) yields a record, this module
      builds a per-call OpenAI-compatible client (model + base_url + key from
      the anchor chain endpoint) and runs the WHOLE request against it.
-  2. Cap guard runs BEFORE the call: today's spend + estimated cost vs the
-     daily cap. At/over cap -> overflow (pass-through to flash) + cap_blocked.
-  3. Spend is recorded after the call from the response's usage block when
+  2. Spend is recorded after the call from the response's usage block when
      present, else from the estimate.
 
-Fail-open: any transport/HTTP/cap/key failure returns None and the caller
+Fail-open: any transport/HTTP/key failure returns None and the caller
 passes the flash request through unchanged (route_skipped logged by caller).
 Never raises. Zero endpoint knowledge lives outside config + this module's
 scheme table.
@@ -2476,11 +2474,8 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
     """The llm_execution middleware entry point for the complexity lane.
 
     Consumes router_core.pending_model_swap(session_id); when a swap is staged:
-      1. cap check (today's spend + estimate vs daily cap) — at/over cap:
-         record nothing, return None (caller passes flash through; caller logs
-         cap_blocked via anchor_chain state).
-      2. anchored_call() with the swap's endpoint.
-      3. record spend; stash a consult envelope for the agent-facing tool.
+      1. anchored_call() with the swap's endpoint.
+      2. record spend; stash a consult envelope for the agent-facing tool.
     Returns a REPLACEMENT payload dict {"request": {...}} ONLY when the
     anchored call fully succeeded and the caller should use the frontier
     result — actually returns an opaque result object the caller (__init__)
@@ -2503,14 +2498,6 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
 
         est_in, est_out = estimate_tokens_from_payload(api_kwargs)
         est_cost = anchor_chain.estimate_call_cost(endpoint, est_in, est_out, chain.pricing)
-        allowed, spend_now, projected = anchor_chain.cap_check(chain, est_cost)
-        if not allowed:
-            rec["blocked"] = True
-            rec["spend"] = spend_now
-            rec["cap"] = chain.daily_cap_usd
-            rec["_blocked_payload"] = rec  # surfaced to caller for logging
-            return ("cap_blocked", {"spend": spend_now, "cap": chain.daily_cap_usd,
-                                    "route_id": rec.get("route_id"), "task_id": rec.get("task_id")})
 
         # v3.6.1 PRE-orientation (Goran 09-08): when the swap carries the
         # orientation flag, frontier does NOT solve the task — it answers the
@@ -2828,26 +2815,6 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
         real_cost = cost if cost is not None else est_cost
         if real_cost > 0:
             anchor_chain.record_spend(real_cost)
-            # Leg 2 (request-routing blueprint): the agent's durable
-            # per-agent cap counter accumulates ONLY here — after a
-            # successful claim (H7.1). Best-effort, never breaks the lane.
-            # Leg 6: initiator resolves from the gate's claim source
-            # (declared_user->user, declared_agent->agent, auto/legacy->auto).
-            try:
-                from . import route_gate as _rg
-                from . import routing_caps
-
-                _initiator = _rg.initiator_for_task(
-                    str(rec.get("task_id") or ""))
-                # Leg 9: spend keys by AGENT IDENTITY (profile) — accumulate
-                # across ALL of the agent's sessions.
-                routing_caps.record_agent_spend(
-                    routing_caps.agent_identity(), real_cost,
-                    initiator=_initiator,
-                    lane="higher-pre")
-                routing_caps.record_cooldown(session_id)
-            except Exception:  # noqa: BLE001
-                pass
         # v3.5.0 tokens-ledger tap (blueprint 5.2): record the anchor lane's
         # real usage tokens when the provider supplied them; usage-absent
         # calls record nothing (never estimate). Strictly fail-open — a

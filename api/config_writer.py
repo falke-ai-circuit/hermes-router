@@ -11,8 +11,6 @@ ALL plugin config edits flow through write_plugin_section():
   5. os.replace(tmp, config.yaml) — atomic on POSIX
 
 Guards:
-  - caps are visible but hard-capped: set_cap can only RAISE the cap (floor
-    DEFAULT_DAILY_CAP_USD never lowered below the shipped floor)
   - NO action can alter route logging (log_path/log_routes/log_max_bytes are
     filtered out) or the loop guard (not config-addressable)
   - every validation failure aborts BEFORE os.replace — a bad write can never
@@ -209,18 +207,3 @@ def write_plugin_section(mutator, *, _path: Optional[str] = None) -> Tuple[bool,
     except Exception as exc:  # noqa: BLE001 — never raise into tool handlers
         logger.debug("config write failed: %s", exc)
         return False, f"error: {exc}"
-
-
-def bump_cap(current_cap: float, requested_cap: float, floor: float) -> Tuple[bool, str, float]:
-    """Cap is config-settable UP only. Returns (ok, detail, effective_cap).
-    Never raises."""
-    try:
-        want = float(requested_cap)
-        have = float(current_cap)
-    except (TypeError, ValueError):
-        return False, "cap must be a number", current_cap
-    if want < 0:
-        return False, "cap must be >= 0", current_cap
-    if want < have or want < floor:
-        return False, f"cap is UP-only (have={have}, floor={floor})", current_cap
-    return True, "ok", want

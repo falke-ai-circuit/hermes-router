@@ -107,10 +107,6 @@ def _consume_confirmation(token: str) -> Optional[Dict[str, object]]:
     return _commands_runtime._consume_confirmation(token)
 
 
-def _execute_confirmed_cap_set(args_l: List[str]) -> str:
-    return _commands_runtime._execute_confirmed_cap_set(args_l)
-
-
 def _execute_confirmed_config_set(args_l: List[str]) -> str:
     return _commands_runtime._execute_confirmed_config_set(args_l)
 
@@ -240,7 +236,6 @@ _RATE_WINDOWS: Dict[str, List[float]] = {}
 _RATE_LIMITS = {
     "default": 30,       # per 60s, per subcommand kind
     "config": 10,
-    "cap": 6,
     "confirm": 10,
     "sessions": 6,
     "stats": 10,
@@ -380,10 +375,6 @@ def _chain_entry_mut_inner(section: Dict[str, Any], knob_tail: str, value: objec
     return _commands_config._chain_entry_mut_inner(section, knob_tail, value, entry_name)
 
 
-def _apply_cap_set(value: object) -> Tuple[bool, str]:
-    return _commands_config._apply_cap_set(value)
-
-
 # ---------------------------------------------------------------------------
 # Config rollback sidecar (6b.4 #3)
 # ---------------------------------------------------------------------------
@@ -418,7 +409,6 @@ _MENU = [
     ("config", "Configure", "get [knob] | list | set <knob> <value> | diff | validate | rollback"),
     ("lane", "Configure", "uncensored|frontier on|off — flip either routing lane (token-guarded); bare = current state"),
     ("frontier", "Configure", "frontier pre on|off / post on|off|always / state (orientation + higher-self audit)"),
-    ("cap", "Configure", "get | set <usd> (raise-only)"),
     ("confirm", "Configure", "confirm <token> — execute a pending consequential mutation"),
     ("ping", "Diagnose", "ONE live anchor smoke call (async, timeout 20s) — bills the cap"),
     ("doctor", "Diagnose", "passive probes: config parse, ledgers, log writability [--ping]"),
@@ -479,15 +469,6 @@ def _config_validate() -> str:
 
 def _config_rollback(rest: List[str]) -> str:
     return _commands_config._config_rollback(rest)
-
-
-# ---------------------------------------------------------------------------
-# Cap subcommand
-# ---------------------------------------------------------------------------
-
-
-def _cmd_cap(args: List[str]) -> str:
-    return _commands_config._cmd_cap(args)
 
 
 # ---------------------------------------------------------------------------
@@ -567,8 +548,6 @@ def handle_router_command(raw_args: str) -> str:
             return _cmd_doctor(args)
         if sub == "budget":
             return _cmd_budget()
-        if sub == "cap":
-            return _cmd_cap(args)
         if sub == "reload":
             return _cmd_reload(args)
         if sub == "ping":

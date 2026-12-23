@@ -41,8 +41,6 @@ def _sink(monkeypatch):
                         lambda sid: {"task_id": "t-12", "route_id": "r-12",
                                      "mode": "consult", "endpoint": None},
                         raising=True)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff",
-                        lambda *a, **k: None, raising=True)
     monkeypatch.setattr(decision_midturn, "flush_and_scan",
                         lambda sid, req: [], raising=True)
     return rows

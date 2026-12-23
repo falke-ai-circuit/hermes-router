@@ -56,11 +56,9 @@ def test_the_failure_path_parks_the_frozen_string(monkeypatch):
            "mode": router_core.MODE_CONSULT, "endpoint": ep, "route_id": "r-u5",
            "orientation": True, "reason": "complexity_orientation"}
     monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
-    monkeypatch.setattr(router_core, "clear_anchor_backoff", lambda *a, **kw: None)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     chain = anchor_chain.load_anchor_chain()
     monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda *a, **kw: chain)
-    monkeypatch.setattr(anchor_chain, "cap_check", lambda *a, **kw: (True, 0.0, 0.01))
     monkeypatch.setattr(anchor_chain, "estimate_call_cost", lambda *a, **kw: 0.01)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **kw: None)
     from hermes_router import decision as _dec

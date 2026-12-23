@@ -26,7 +26,7 @@ Discipline:
 - Redacted: the formatter renders enum names / model ids / integers ONLY.
   Raw prompts, outputs, and exceptions never enter a banner (§10.2).
 - NEVER banner: aux stage-2 classification calls, the main flash model,
-  cap_blocked/skipped calls (no LLM content landed).
+  skipped calls (no LLM content landed).
 - Failure isolation (§10.4-H): the ONLY code inside the boundary is the
   banner build itself. Any error -> log `debug_banner_failed`, deliver
   canonical without banner. Never fails the request, never retries, no
@@ -73,7 +73,7 @@ VALID_LANES = ("uncensored-render", "uncensored-post", "frontier-anchor",
                "reflex")  # R19.13 reflex modularization: new lane id, same label
 
 # Lanes that must never banner (defense-in-depth — callers also gate):
-FORBIDDEN_LANES = ("aux", "aux-classify", "flash", "cap_blocked", "skipped")
+FORBIDDEN_LANES = ("aux", "aux-classify", "flash", "skipped")
 
 
 def _banner_section() -> Dict[str, Any]:

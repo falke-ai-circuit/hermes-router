@@ -620,9 +620,8 @@ def _parse(seg: str) -> List[Dict[str, Any]]:
 def _merge(parsed: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Fold one lane's fragments into ONE segment — counting LEGS, not copies.
 
-    A lane holds at most one measurement per LEG per turn (`consult_budget`
-    RULE 1: one PRE and one POST per task, maximum; an over-budget attempt is
-    refused and recorded, never sent). But the SAME leg is registered by three
+    A lane holds at most one measurement per LEG per turn. But the SAME leg
+    is registered by three
     separate paths — fire (`debug_banner.park_anchor_banner`), park
     (`BannerLifecycle.park`) and promote — and `register()` deliberately
     STACKS aggregating kinds (`consult`/`audit`/`advisory`), so ONE call

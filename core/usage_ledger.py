@@ -344,7 +344,7 @@ def tag_last_render_initiator(session_id: str, initiator: str) -> bool:
     context at that seam). Rewrites the ledger tail record in place; a
     record already carrying an initiator keeps it (fresh tags overwrite only
     when the record is untagged — same preservation rule as
-    routing_caps.record_agent_spend). Returns True when tagged. Never
+    the retired per-agent spend counter). Returns True when tagged. Never
     raises; observability must never break delivery."""
     try:
         tag = str(initiator or "").strip()

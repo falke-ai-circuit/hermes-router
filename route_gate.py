@@ -377,14 +377,6 @@ def _pkg():
     return _sys.modules[__package__]
 
 
-def _caps():
-    """Late-bound routing_caps import (leg 2: per-agent gate cap + denial
-    banner + durable state). Deferred to call time — import-cycle doctrine."""
-    from . import routing_caps
-
-    return routing_caps
-
-
 def _pkg_fn(name: str, fallback_module_attr: Optional[tuple] = None) -> Callable:
     """Resolve a helper through the package namespace at CALL time so test
     monkeypatches on the package are always seen; fall back to the owning
@@ -1059,12 +1051,10 @@ def mark_claim_produced(session_id: str, reason: str = "",
 def mark_claim_refused(session_id: str, reason: str = "", **kw: Any) -> bool:
     """The claim was CONSUMED by a TERMINAL refusal (no consult, no retry).
 
-    M50-24: a consult-budget refusal (`budget_consult_capped`) can never
-    succeed on a retry — the slot is spent — so leaving the claim
-    `executed=False` re-fired it on every provider call of the turn and logged
-    each attempt as `declared_claim_standdown_unexecuted reason=staging_no_record`
-    (the measured 198). The record is marked executed AND refused; the
-    release contract skips a refused claim so the turn does not reopen.
+    A TERMINAL refusal (one that can never succeed on a retry) must not
+    leave the claim `executed=False`, or every provider call of the turn
+    re-fires it. The record is marked executed AND refused; the release
+    contract skips a refused claim so the turn does not reopen.
     Never raises.
     """
     try:
@@ -1455,9 +1445,6 @@ def _aux_intent_decision(content: str, session_id: str,
                            from intent_none)
 
     H6: ONE classify per turn (turn-identity cache inside the classifier).
-    H5: a ROUTING verdict passes the per-agent cap check like
-    declared_agent (machine-detected but user-phrased — cap applies);
-    denial -> visible banner + denied_cap event, NEVER silent.
     A route registers the declared claim (single-owner registry) so the
     existing claim_pass envelope (shadow render branch / anchor staging)
     executes it EXACTLY once, unchanged. Never raises."""
@@ -1571,27 +1558,6 @@ def _aux_intent_decision(content: str, session_id: str,
         aux_lane = _aux_lane_id(lane, verdict.get("subtype"))
         if aux_lane is None:
             return None
-
-        # H5: per-agent daily cap — machine-detected, so the cap binds
-        # (same exposure as declared_agent). Denial NEVER silent.
-        _caps_mod = _caps()
-        if _caps_mod is not None:
-            _agent_id = _caps_mod.agent_identity()
-            _cap_allowed, _cap_spend, _cap_val = \
-                _caps_mod.gate_cap_check(_agent_id)
-            if not _cap_allowed:
-                _caps_mod.deny_routing(_agent_id, lane=str(aux_lane),
-                                       initiator="user",
-                                       session_id=session_id)
-                try:
-                    _pkg_fn("_log_route")(
-                        "PRE", event_detail="denied_cap",
-                        agent_id=_agent_id, lane=str(aux_lane),
-                        spend=round(_cap_spend, 4), cap=round(_cap_val, 2),
-                        session_id=session_id)
-                except Exception:  # noqa: BLE001 — observability only
-                    pass
-                return GateDecision(route=False, reason="cap_denied")
 
         # R18 (Goran 09-24): aux consult burst pacing — knob
         # complexity.aux_consult_min_interval_sec (int, default 300,
@@ -1776,48 +1742,6 @@ def decide_turn(ctx: Dict[str, Any]) -> GateDecision:
         if _skip_anchor_requested(content):
             return GateDecision(route=False, reason="override_skip")
 
-        # 3.5 Gate step-1 per-agent daily cap (leg 2, reviewer H1; leg 6
-        # re-scope): caps the DECLARED_AGENT on-demand lane only. User
-        # phrases are explicit asks (uncapped by the per-agent gate knob);
-        # auto lanes are governed by their existing cadence knobs. The
-        # frozen anchor_chain.cap_check at the execution seam remains the
-        # HARD guard for every lane. Denied routing emits a visible
-        # delivery banner + denied_cap ledger event — NEVER silent (Goran
-        # amendment). Fail-open: cap-check errors allow. Claim phase only —
-        # the fence early-returns above are never capped.
-        if bool(ctx.get("claim")):
-            _declared_probe = peek_declared(session_id)
-            _is_agent_claim = (
-                _declared_probe is not None and
-                _declared_probe.get("source") == SOURCE_DECLARED_AGENT)
-            if not _is_agent_claim:
-                # User phrase (explicit ask) / auto / legacy: exempt from
-                # the per-agent on-demand cap at the gate.
-                pass
-            else:
-                _caps_mod = _caps()
-                # Leg 9: cap spend keys by AGENT IDENTITY (profile), not
-                # session — a fresh session must still see the agent's
-                # accumulated daily spend. agent_id is greppable in the
-                # denied_cap/allowed events.
-                _agent_id = _caps_mod.agent_identity()
-                _cap_allowed, _cap_spend, _cap_val = \
-                    _caps_mod.gate_cap_check(_agent_id)
-                if not _cap_allowed:
-                    _caps_mod.deny_routing(_agent_id, lane="",
-                                           initiator=INITIATOR_AGENT,
-                                           session_id=session_id)
-                    try:
-                        _pkg_fn("_log_route")(
-                            "PRE", event_detail="denied_cap",
-                            agent_id=_agent_id,
-                            spend=round(_cap_spend, 4),
-                            cap=round(_cap_val, 2),
-                            session_id=session_id)
-                    except Exception:  # noqa: BLE001
-                        pass
-                    return GateDecision(route=False, reason="cap_denied")
-
         # 3.6 Turn record (leg 7/7b/7c, single claim point): the turn-claim
         #    peek is the FIRST binding check — before declared peek AND
         #    before auto-shape evaluation — for every pass. A fresh turn
@@ -1984,9 +1908,7 @@ def decide_turn(ctx: Dict[str, Any]) -> GateDecision:
             #   timeout/fail      -> NO_ROUTE (reason=intent_aux_error, H4
             #                        — DISTINCT from intent_none)
             # Route events carry source=aux_intent (H1 first-class declared
-            # source; initiator=user). H5: aux-intent routes pass
-            # gate_cap_check like declared_agent — user-initiated but
-            # machine-detected, so the per-agent daily cap applies.
+            # source; initiator=user).
             if not declared.route and on_demand_aux_classify_enabled():
                 from .intent_classifier import _intent_suspect as _suspect_fn
                 # M34-14 (supersedes the M34-09 heuristic): declared intent
@@ -2355,35 +2277,22 @@ def claim_pass(content: str, session_id: str, model: str,
                     # every higher-pre fire staged=False, no
                     # frontier_consult rows since Sep 30).
                     #
-                    # M50-24: name the ACTUAL refusal. A budget refusal is
-                    # terminal (that task's PRE slot is spent, retrying per
-                    # provider call only re-logs it), so the claim is
-                    # consumed and reported as `declared_claim_budget_refused`
-                    # — never as a staging failure the next pass must retry.
+                    # Name the ACTUAL refusal (stage_model_swap records why
+                    # staging returned None: swap_already_staged / no_endpoint
+                    # / fable_target_not_explicit / stage_error).
                     _why = ""
                     try:
                         _why = str(_rc.last_stage_refusal(session_id,
                                                           _task) or "")
                     except Exception:  # noqa: BLE001 — observability only
                         _why = ""
-                    if _why.startswith("budget_"):
-                        mark_turn_claim_executed(session_id)
-                        mark_claim_refused(session_id, _why)
-                        _pkg_fn("_log_route")(
-                            "PRE",
-                            event_detail="declared_claim_budget_refused",
-                            lane=str(decision.lane or ""),
-                            source=str(decision.source or ""),
-                            reason=_why, task_id=_task,
-                            session_id=session_id)
-                    else:
-                        _pkg_fn("_log_route")(
-                            "PRE",
-                            event_detail="declared_claim_standdown_unexecuted",
-                            lane=str(decision.lane or ""),
-                            source=str(decision.source or ""),
-                            reason=_why or "staging_no_record", task_id=_task,
-                            session_id=session_id)
+                    _pkg_fn("_log_route")(
+                        "PRE",
+                        event_detail="declared_claim_standdown_unexecuted",
+                        lane=str(decision.lane or ""),
+                        source=str(decision.source or ""),
+                        reason=_why or "staging_no_record", task_id=_task,
+                        session_id=session_id)
                 else:
                     # Leg 7c: the declared claim's consult has now FIRED —
                     # flag the turn-claim record executed so every later

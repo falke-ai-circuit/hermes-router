@@ -214,112 +214,6 @@ def last_stage_refusal(session_id: str, task_id: str) -> str:
     except Exception:  # noqa: BLE001
         return ""
 
-# v3.3.1 anchor failure backoff: (session_id, task_id) -> ledger record.
-# _SWAP_DONE prevents re-staging INSIDE one turn (TTL 600s), but each NEW
-# user turn on the same stuck ask outlives it -> fresh anchor staging ->
-# fresh failure -> repeat (live 2026-09-05: task ba9ce5849a6f… fired its
-# anchor attempt 27x over 103 min into a failing OpenRouter endpoint; 98
-# anchored_call_failed route_skips across 3 profiles). The ledger remembers
-# the anchor FAILED for this (session, task): a failed attempt enters
-# exponential backoff (base_s doubling per consecutive fail, capped max_s)
-# so the dispatcher stops re-paying full price every turn; a SUCCESS clears
-# the entry. Same TTL-reap + MAX-size discipline as _SWAP_DONE. The key
-# includes session_id — cross-session same-ask never inherits backoff (each
-# session's first consult attempt is legitimate). cap_blocked does NOT
-# count as a failure (spend policy, not anchor health). Fail-open: ledger
-# writes never raise; on any error staging proceeds (v3.3.0 behavior).
-# Static mode / uncensored lane untouched — this only gates complexity-lane
-# anchor staging (zero interaction with renders, caps, canonical events).
-_ANCHOR_FAIL_BACKOFF: Dict[Tuple[str, str], Dict[str, Any]] = {}
-_ANCHOR_BACKOFF_BASE_S = 30.0    # first-fail window
-_ANCHOR_BACKOFF_MAX_S = 1800.0   # window cap (30 min)
-_ANCHOR_BACKOFF_TTL_S = 3600.0   # 1h memory of failure
-_ANCHOR_BACKOFF_MAX = 256
-
-# v3.8.1 P1-2 — JSON sidecar persistence for the backoff ledger (pattern:
-# render_inbox reconciled sidecar). The in-process ledger dies on gateway
-# restart, resetting every backoff window — the live 2026-09-05 incident
-# (27 anchor attempts / 103 min post-bounce) continued across restarts. The
-# sidecar (hermes-router-backoff.json, profile hermes home) is loaded lazily
-# on first ledger access after boot and rewritten atomically on every update.
-# Fail-open everywhere: load errors -> empty ledger, save errors -> skipped;
-# TTL reap also runs on load so stale entries never resurrect a window.
-_BACKOFF_SIDECAR_FILENAME = "hermes-router-backoff.json"
-_backoff_sidecar_loaded = False
-
-
-def _backoff_sidecar_path() -> str:
-    """Profile-scoped sidecar path via hermes_constants (mirrors render_inbox).
-    Falls back to /tmp with a shadow-qualified name. Never raises."""
-    try:
-        import hermes_constants
-        return str(hermes_constants.get_hermes_home() / _BACKOFF_SIDECAR_FILENAME)
-    except Exception:  # noqa: BLE001
-        return os.path.join("/tmp", "shadow-" + _BACKOFF_SIDECAR_FILENAME)
-
-
-def _load_backoff_sidecar_locked() -> None:
-    """Warm the in-process ledger from the sidecar (caller holds
-    _PENDING_SWAP_LOCK). One-shot per process; Tolerates torn/corrupt files;
-    TTL-reap on load. Never raises."""
-    global _backoff_sidecar_loaded
-    if _backoff_sidecar_loaded:
-        return
-    _backoff_sidecar_loaded = True
-    try:
-        path = _backoff_sidecar_path()
-        if not os.path.exists(path):
-            return
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        if not isinstance(data, dict):
-            return
-        try:
-            ttl = float(anchor_backoff_cfg().get("ttl_s", _ANCHOR_BACKOFF_TTL_S))
-        except Exception:  # noqa: BLE001
-            ttl = _ANCHOR_BACKOFF_TTL_S
-        now = time.time()
-        for sid, tasks in data.items():
-            if not isinstance(tasks, dict):
-                continue
-            for tid, rec in tasks.items():
-                try:
-                    last = float(rec.get("last_fail_ts", 0))
-                    if now - last > ttl:
-                        continue  # TTL-reap on load: expired failure memory
-                    _ANCHOR_FAIL_BACKOFF[(str(sid), str(tid))] = {
-                        "fails": max(1, int(rec.get("fails", 1))),
-                        "last_fail_ts": last,
-                        "last_reason": str(rec.get("last_reason", ""))[:200],
-                    }
-                except (TypeError, ValueError):
-                    continue
-    except Exception:  # noqa: BLE001 — sidecar load must never break routing
-        logger.debug("anchor backoff sidecar load failed", exc_info=True)
-
-
-def _save_backoff_sidecar_locked() -> None:
-    """Atomically rewrite the sidecar from the in-process ledger (caller
-    holds _PENDING_SWAP_LOCK). Fail-open: any error is swallowed."""
-    try:
-        path = _backoff_sidecar_path()
-        d = os.path.dirname(path)
-        if d:
-            os.makedirs(d, exist_ok=True)
-        out: Dict[str, Dict[str, Any]] = {}
-        for (sid, tid), rec in _ANCHOR_FAIL_BACKOFF.items():
-            out.setdefault(sid, {})[tid] = {
-                "fails": int(rec.get("fails", 1)),
-                "last_fail_ts": float(rec.get("last_fail_ts", 0.0)),
-                "last_reason": str(rec.get("last_reason", ""))[:200],
-            }
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False)
-        os.replace(tmp, path)
-    except Exception:  # noqa: BLE001 — sidecar write must never break routing
-        logger.debug("anchor backoff sidecar save failed", exc_info=True)
-
 # tool-result envelopes consumed by the consult tool (route_id -> envelope)
 _CONSULT_RESULTS: Dict[str, Dict[str, Any]] = {}
 _CONSULT_RESULTS_MAX = 32
@@ -529,102 +423,12 @@ def _int_knob(name: str, default: int) -> int:
         return default
 
 
-def pre_cooldown_seconds() -> int:
-    """pre_cooldown_seconds (int, default 600, 0=off). Never raises."""
-    try:
-        return max(0, _int_knob("pre_cooldown_seconds", 600))
-    except Exception:  # noqa: BLE001
-        return 600
-
-
-def emit_pre_cooldown_suppressed_consult(session_id: str, task_id: str,
-                                         since_s: int) -> None:
-    """D1 E3 rider (SPEC-impulse-lane-v1.md v1.1): the 600s pre_cooldown
-    consult suppression was SILENT at the ledger layer. Emit a counted
-    suppressed-consult ledger line — ledger-visible, NOT banner-displayed.
-    Never raises, never breaks dispatch."""
-    try:
-        from . import decision as _dlane
-
-        _dlane.bump_counter("pre_cooldown_suppressed_consult")
-        _dlane.ledger_write({
-            "session_id": session_id, "task_id": task_id,
-            "trigger": "pre_cooldown",
-            "trigger_kind": _dlane.trigger_kind("pre"),
-            "choice": "", "outcome": "suppressed_consult",
-            "fail_open_reason": "pre_cooldown_skip_consult",
-            "verdict_json": json.dumps(
-                {"kind": "suppressed_consult", "since_s": since_s},
-                default=str),
-        })
-    except Exception:  # noqa: BLE001 — observability must never break dispatch
-        pass
-
-
 def post_audit_min_turns() -> int:
     """post_audit_min_turns (int, default 3, 1 = current behavior). Never raises."""
     try:
         return max(1, _int_knob("post_audit_min_turns", 3))
     except Exception:  # noqa: BLE001
         return 3
-
-
-# ---------------------------------------------------------------------------
-# R16 (2026-09-22): N-turn consult cooldown keyed by normalized content hash.
-# Auto-lane consults (complexity_orientation + risk_r2/r3) on the same task
-# payload are suppressed until the session has done N turns of genuinely
-# different work. Cooldown key = (session_id, sha1(normalize(ingress)));
-# normalize(): lowercase, collapse whitespace runs, digits -> '#'. Work
-# counting = ingress turns whose OWN cooldown hash differs from K (repeated
-# same-hash watcher pings must NOT advance the counter — the motivating bug).
-# Declared/manual asks never reach the consult arms -> structural bypass.
-# Fail-open everywhere: advisory lane, never blocks a turn.
-# ---------------------------------------------------------------------------
-_COOLDOWN_LOCK = threading.Lock()
-_COOLDOWN_STATE: Dict[str, Dict[str, List]] = {}  # session -> hash -> [fire_ts, fire_turn]
-_COOLDOWN_MAX_KEYS = 256          # bounded dict per session (_ANCHOR_BANNERS pattern)
-_COOLDOWN_TTL_SECONDS = 24 * 3600
-
-
-def _cooldown_normalize(text: str) -> str:
-    """lowercase, collapse whitespace runs to single space, digits -> '#'.
-    Never raises."""
-    try:
-        t = re.sub(r"[0-9]+", "#", str(text or "").lower())
-        return re.sub(r"\s+", " ", t).strip()
-    except Exception:  # noqa: BLE001
-        return ""
-
-
-def _cooldown_hash(session_id: str, text: str) -> str:
-    """sha1(normalize(text))[:12] — cooldown key half. Never raises."""
-    try:
-        import hashlib
-        return hashlib.sha1(
-            (str(session_id or "") + "\x00" + _cooldown_normalize(text))
-            .encode("utf-8", "replace")).hexdigest()[:12]
-    except Exception:  # noqa: BLE001
-        return ""
-
-
-def consult_cooldown_turns() -> int:
-    """complexity.consult_cooldown_turns (int, default 5, 0=disabled) via
-    the canonical reader.
-    Public knob accessor — patchable in tests, same shape as
-    pre_cooldown_seconds/post_audit_min_turns. Never raises."""
-    try:
-        block = _complexity_cfg() or {}
-        return max(0, int(block.get("consult_cooldown_turns", 5)))
-    except Exception:  # noqa: BLE001
-        return 5
-
-
-def _consult_cooldown_knob() -> int:
-    """Internal alias — fail-open to 5 on accessor error."""
-    try:
-        return consult_cooldown_turns()
-    except Exception:  # noqa: BLE001
-        return 5
 
 
 def aux_consult_min_interval() -> int:
@@ -639,103 +443,6 @@ def aux_consult_min_interval() -> int:
         return max(0, int(block.get("aux_consult_min_interval_sec", 300)))
     except Exception:  # noqa: BLE001
         return 300
-
-
-def _record_cooldown_fire(session_id: str, cd_hash: str,
-                          ts: Optional[float] = None) -> None:
-    """Record a consult FIRE for key K: [ts, current_work_seq]. Bounded
-    256 keys per session, FIFO eviction (the internal "\x00seq" marker is
-    never evicted). Never raises."""
-    try:
-        if not cd_hash:
-            return
-        now = float(ts if ts is not None else time.time())
-        with _COOLDOWN_LOCK:
-            sess = _COOLDOWN_STATE.setdefault(str(session_id or ""), {})
-            marker = sess.get("\x00seq")
-            if cd_hash not in sess and len(sess) >= _COOLDOWN_MAX_KEYS:
-                for k in list(sess.keys()):
-                    if k != "\x00seq":
-                        sess.pop(k, None)  # FIFO: oldest real key evicted
-                        break
-            sess[cd_hash] = [now, int(marker[1]) if marker else 0]
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def _register_ingress(session_id: str, cd_hash: str) -> None:
-    """Advance the session's ingress-work sequence ONLY when this ingress's
-    cooldown hash differs from the previous registered one — repeated
-    same-hash watcher pings must NOT advance the counter (the motivating
-    bug). Registered for EVERY dispatch pass (plain work turns count too).
-    Never raises."""
-    try:
-        if not cd_hash:
-            return
-        with _COOLDOWN_LOCK:
-            sess = _COOLDOWN_STATE.setdefault(str(session_id or ""), {})
-            marker = sess.get("\x00seq")
-            if marker is None or marker[0] != cd_hash:
-                nxt = (marker[1] + 1) if marker else 1
-                sess["\x00seq"] = [cd_hash, nxt]
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def _cooldown_turns_since(session_id: str, cd_hash: str) -> Optional[int]:
-    """Hash-different ingress turns since the last fire for key K, or None
-    when no live (TTL 24h) fire record exists. Never raises."""
-    try:
-        if not cd_hash:
-            return None
-        with _COOLDOWN_LOCK:
-            sess = _COOLDOWN_STATE.get(str(session_id or ""), {})
-            entry = sess.get(cd_hash)
-            marker = sess.get("\x00seq")
-        if not entry:
-            return None
-        fire_ts, fire_seq = entry
-        if (time.time() - float(fire_ts)) > _COOLDOWN_TTL_SECONDS:
-            return None  # TTL expired
-        cur_seq = int(marker[1]) if marker else 0
-        return max(0, cur_seq - int(fire_seq))
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _consult_cooldown_active(session_id: str, user_text: str) -> bool:
-    """True when the auto-lane consult candidate must be suppressed.
-    Registers the candidate's ingress in the work sequence FIRST (a
-    suppressed same-hash ping must not corrupt the sequence), then checks
-    the fire record. Logs consult_cooldown_suppressed on a hit.
-    Fail-open False."""
-    try:
-        needed = _consult_cooldown_knob()
-        if needed <= 0:
-            return False
-        cd_hash = _cooldown_hash(session_id, user_text)
-        if not cd_hash:
-            return False
-        _register_ingress(session_id, cd_hash)
-        turns_since = _cooldown_turns_since(session_id, cd_hash)
-        if turns_since is None or turns_since >= needed:
-            return False
-        try:
-            from .core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
-            _lr("PRE", session_id=session_id,
-                event_detail="consult_cooldown_suppressed",
-                cd_hash=cd_hash[:8], turns_since=turns_since, needed=needed)
-        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
-            _obs_warn('consult_cooldown_suppressed', _obs_exc)  # rider 19 item 1
-        return True
-    except Exception:  # noqa: BLE001 — advisory lane never blocks
-        return False
-
-
-def _cooldown_test_reset() -> None:
-    """Tests-only: clear cooldown state."""
-    with _COOLDOWN_LOCK:
-        _COOLDOWN_STATE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -779,25 +486,6 @@ def _is_verify_class_exempt(user_text: str) -> bool:
         if _VERIFY_ANALYSIS_DIMS_RE.search(t):
             return False
         return bool(_VERIFY_IMPERATIVE_RE.search(t))
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _pre_cooldown_active(session_id: str, task_id: str = "") -> bool:
-    """True when a real staged orientation consult fired for this session
-    within the cooldown window. Fail-open False (missing/unreadable state =>
-    consult fires). Same task_id is exempt (one-consult-per-turn dedup
-    semantics preserved); cooldown never applies to override_anchor."""
-    try:
-        window = pre_cooldown_seconds()
-        if window <= 0:
-            return False
-        ts, staged_task = state.last_staged_consult(session_id)
-        if ts is None:
-            return False
-        if task_id and staged_task and task_id == staged_task:
-            return False  # same (session, task) re-fire — dedup path owns it
-        return (time.time() - ts) < window
     except Exception:  # noqa: BLE001
         return False
 
@@ -869,153 +557,6 @@ def adaptive_cfg() -> Dict[str, Any]:
         return dict(block) if isinstance(block, dict) else {}
     except Exception:  # noqa: BLE001
         return {}
-
-
-# ---------------------------------------------------------------------------
-# v3.3.1 — anchor failure backoff config + ledger API
-# ---------------------------------------------------------------------------
-
-
-def anchor_backoff_cfg() -> Dict[str, Any]:
-    """complexity.anchor_backoff block (dual-section reader as existing).
-    Defect-fix defaults LIVE on deploy: enabled=True, base_s=30, max_s=1800,
-    ttl_s=3600. enabled:false restores v3.3.0 behavior exactly (escape
-    hatch). Never raises."""
-    try:
-        block = _complexity_cfg().get("anchor_backoff")
-        cfg = dict(block) if isinstance(block, dict) else {}
-        out: Dict[str, Any] = {
-            "enabled": bool(cfg.get("enabled", True)),
-            "base_s": _ANCHOR_BACKOFF_BASE_S,
-            "max_s": _ANCHOR_BACKOFF_MAX_S,
-            "ttl_s": _ANCHOR_BACKOFF_TTL_S,
-        }
-        for k in ("base_s", "max_s", "ttl_s"):
-            try:
-                v = float(cfg.get(k) or 0)
-                if v > 0:
-                    out[k] = v
-            except (TypeError, ValueError):
-                pass
-        return out
-    except Exception:  # noqa: BLE001
-        return {"enabled": True, "base_s": _ANCHOR_BACKOFF_BASE_S,
-                "max_s": _ANCHOR_BACKOFF_MAX_S, "ttl_s": _ANCHOR_BACKOFF_TTL_S}
-
-
-def anchor_backoff_window(fails: int) -> float:
-    """Exponential backoff window: base_s * 2**(fails-1) capped at max_s.
-    1st fail -> 30s, 2nd -> 60s, 3rd -> 120s … capped 30min. Never raises."""
-    try:
-        cfg = anchor_backoff_cfg()
-        base = float(cfg.get("base_s", _ANCHOR_BACKOFF_BASE_S))
-        cap = float(cfg.get("max_s", _ANCHOR_BACKOFF_MAX_S))
-        n = max(1, int(fails))
-        return min(base * (2 ** (n - 1)), cap)
-    except Exception:  # noqa: BLE001
-        return _ANCHOR_BACKOFF_MAX_S
-
-
-def record_anchor_backoff_failure(session_id: str, task_id: str,
-                                  reason: str = "") -> None:
-    """F1 ledger write from the consumption site (__init__.py route_skipped
-    branch, BEFORE return next_call): increment fails + set last_fail_ts for
-    (session_id, task_id). Same TTL-reap + size-cap discipline as _SWAP_DONE.
-    Never raises (fail-open: on error the ledger write is skipped)."""
-    try:
-        key = (str(session_id or ""), str(task_id or ""))
-        if not key[1]:
-            return
-        now = time.time()
-        with _PENDING_SWAP_LOCK:
-            _load_backoff_sidecar_locked()
-            rec = _ANCHOR_FAIL_BACKOFF.get(key)
-            if rec is None:
-                rec = {"fails": 0, "last_fail_ts": 0.0, "last_reason": ""}
-                _ANCHOR_FAIL_BACKOFF[key] = rec
-            rec["fails"] = int(rec.get("fails", 0)) + 1
-            rec["last_fail_ts"] = now
-            if reason:
-                rec["last_reason"] = str(reason)[:200]
-            # TTL reap + size cap (same discipline as _SWAP_DONE).
-            ttl = float(anchor_backoff_cfg().get("ttl_s", _ANCHOR_BACKOFF_TTL_S))
-            for k in [k for k, v in _ANCHOR_FAIL_BACKOFF.items()
-                      if now - float(v.get("last_fail_ts", 0)) > ttl]:
-                _ANCHOR_FAIL_BACKOFF.pop(k, None)
-            while len(_ANCHOR_FAIL_BACKOFF) > _ANCHOR_BACKOFF_MAX:
-                oldest = min(_ANCHOR_FAIL_BACKOFF,
-                             key=lambda k: _ANCHOR_FAIL_BACKOFF[k].get("last_fail_ts", 0))
-                _ANCHOR_FAIL_BACKOFF.pop(oldest, None)
-            _save_backoff_sidecar_locked()
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def clear_anchor_backoff(session_id: str, task_id: str) -> None:
-    """F1 ledger clear from the consumption site (__init__.py outcome=="done"
-    branch, after envelope delivery): SUCCESS clears the entry — the next
-    stage for this key is allowed immediately. Never raises."""
-    try:
-        key = (str(session_id or ""), str(task_id or ""))
-        with _PENDING_SWAP_LOCK:
-            _load_backoff_sidecar_locked()
-            if _ANCHOR_FAIL_BACKOFF.pop(key, None) is not None:
-                _save_backoff_sidecar_locked()
-                from .core.telemetry import log_route as _log_route  # P1: core telemetry (import cycle broken)
-
-                _log_route("PRE", event_detail="anchor_backoff_cleared",
-                           task_id=key[1], session_id=key[0])
-    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
-        _obs_warn('anchor_backoff_cleared', _obs_exc)  # rider 19 item 1
-
-
-def anchor_backoff_active(session_id: str, task_id: str,
-                          now: Optional[float] = None) -> bool:
-    """True when (session_id, task_id) sits inside its backoff window (a
-    previous attempt failed recently). disabled config -> always False
-    (v3.3.0 byte-compat). Never raises."""
-    try:
-        if not anchor_backoff_cfg().get("enabled", True):
-            return False
-        key = (str(session_id or ""), str(task_id or ""))
-        with _PENDING_SWAP_LOCK:
-            _load_backoff_sidecar_locked()
-            rec = _ANCHOR_FAIL_BACKOFF.get(key)
-            if rec is None:
-                return False
-            fails = int(rec.get("fails", 0))
-            last = float(rec.get("last_fail_ts", 0))
-        cfg = anchor_backoff_cfg()
-        ttl = float(cfg.get("ttl_s", _ANCHOR_BACKOFF_TTL_S))
-        cur = float(now if now is not None else time.time())
-        if cur - last > ttl:
-            return False
-        return (cur - last) <= anchor_backoff_window(fails)
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def anchor_backoff_active_count() -> int:
-    """router_status observability: number of ledger entries currently inside
-    their backoff window (TTL-expired entries don't count). Never raises."""
-    try:
-        if not anchor_backoff_cfg().get("enabled", True):
-            return 0
-        cur = time.time()
-        cfg = anchor_backoff_cfg()
-        ttl = float(cfg.get("ttl_s", _ANCHOR_BACKOFF_TTL_S))
-        with _PENDING_SWAP_LOCK:
-            _load_backoff_sidecar_locked()
-            n = 0
-            for rec in _ANCHOR_FAIL_BACKOFF.values():
-                last = float(rec.get("last_fail_ts", 0))
-                if cur - last > ttl:
-                    continue
-                if (cur - last) <= anchor_backoff_window(int(rec.get("fails", 1))):
-                    n += 1
-        return n
-    except Exception:  # noqa: BLE001
-        return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1144,12 +685,6 @@ def dispatch(user_text: str, *, session_id: str, model: str = "",
     """
     task_id = task_id_for(session_id, user_text, model)
     now = time.time()
-    # R16: register every dispatch pass in the cooldown work sequence
-    # (hash-different turns advance; same-hash re-fires hold). Knob=0 is a
-    # cheap no-op short-circuit.
-    if _consult_cooldown_knob() > 0:
-        _register_ingress(session_id, _cooldown_hash(session_id, user_text))
-
     def _dec(lane: str, mode: str, target: Optional[str], reason: str,
              override: Optional[str] = None, orientation: bool = False) -> RouteDecision:
         rd = RouteDecision(task_id=task_id, lane=lane, mode=mode,
@@ -1200,23 +735,6 @@ def dispatch(user_text: str, *, session_id: str, model: str = "",
         override = complexity.detect_override(user_text)
         if override == "skip":
             return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None, "override_skip", override)
-
-        # Router tuning A2 (2026-09-09): PRE cooldown — after step-0 override
-        # handling (override beats cooldown, per dispatch brief).
-        if _pre_cooldown_active(session_id, task_id) and override != "anchor":
-            _cool_ts, _ = None, ""
-            _since = -1
-            try:
-                from .core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
-                _cool_ts, _ = state.last_staged_consult(session_id)
-                _since = int(time.time() - _cool_ts) if _cool_ts else -1
-                _lr("PRE", session_id=session_id,
-                    event_detail="pre_cooldown_active", since=_since,
-                    task_id=task_id)
-            except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
-                _obs_warn('pre_cooldown_active', _obs_exc)  # rider 19 item 1
-            emit_pre_cooldown_suppressed_consult(session_id, task_id, _since)
-            return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None, "pre_cooldown_skip")
 
         # v3.3.0 F3 — infra suppression guard, AFTER step-0 override handling
         # (an explicit "anchor this" must never be swallowed by a cooldown).
@@ -1544,56 +1062,26 @@ def dispatch(user_text: str, *, session_id: str, model: str = "",
                     return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
                                 "complexity_" + str(meta.get("stage", "stage1")),
                                 override, orientation=False)
-                # R16: auto-lane consult candidate — cooldown check on the
-                # normalized content hash (declared/manual never reaches here).
-                _cd_log_only = False
-                if _consult_cooldown_active(session_id, user_text):
-                    # R34-13: the no-fire cause is visible in the same event
-                    # family as every other skip (the classifier verdict is
-                    # carried too, so a cooldown skip is distinguishable from
-                    # a clear_simple).
-                    try:
-                        from .core.telemetry import log_route as _lr_cd
-                        _lr_cd("PRE", session_id=session_id,
-                               event_detail="complexity_skip",
-                               reason="consult_cooldown", score=_skip_score,
-                               stage1=str(meta.get("stage1") or ""),
-                               task_id=task_id, level=level)
-                    except Exception as _obs_exc:  # noqa: BLE001
-                        _obs_warn('complexity_skip', _obs_exc)
-                    if not _indep_armed:
-                        return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
-                                    "consult_cooldown_suppressed")
-                    # M53-06 §1a site 3/3: an ARMED profile never returns here.
-                    # The consult stays suppressed (that IS the cooldown), but
-                    # the turn continues to the transform edge, where POST
-                    # decides. Unarmed keeps today's return byte for byte.
-                    _note_route_independence(session_id, "consult_cooldown",
-                                             task_id)
-                    _cd_log_only = True
-                if not _cd_log_only:
-                    _record_cooldown_fire(session_id,
-                                          _cooldown_hash(session_id, user_text))
-                    # R8-4 (rider 8): compound turn — decision consult fires
-                    # async BEFORE the orientation consult routes.
-                    _fire_decision_stack()
-                    if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
-                        return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
-                                    "consult_no_frontier_config")
-                    # R42: coverage countable from the ledger without log parsing.
-                    try:
-                        from .core.telemetry import log_route as _lr_pref  # P1
+                # R8-4 (rider 8): compound turn — decision consult fires
+                # async BEFORE the orientation consult routes.
+                _fire_decision_stack()
+                if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                    return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
+                                "consult_no_frontier_config")
+                # R42: coverage countable from the ledger without log parsing.
+                try:
+                    from .core.telemetry import log_route as _lr_pref  # P1
 
-                        _lr_pref("PRE", session_id=session_id,
-                                 event_detail="pre_orientation_fired",
-                                 trigger=str(locals().get("_imp_why") or "impact"),
-                                 stage1=str(meta.get("stage1") or ""),
-                                 score=_skip_score, task_id=task_id, level=level)
-                    except Exception:  # noqa: BLE001 — telemetry only
-                        pass
-                    return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
-                                "complexity_orientation",
-                                orientation=True)
+                    _lr_pref("PRE", session_id=session_id,
+                             event_detail="pre_orientation_fired",
+                             trigger=str(locals().get("_imp_why") or "impact"),
+                             stage1=str(meta.get("stage1") or ""),
+                             score=_skip_score, task_id=task_id, level=level)
+                except Exception:  # noqa: BLE001 — telemetry only
+                    pass
+                return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
+                            "complexity_orientation",
+                            orientation=True)
             if override == "anchor":
                 # explicit ask outranks a "clear_simple" verdict at any level:
                 # manual-only semantics (L1) and the inline override contract.
@@ -1711,13 +1199,6 @@ def dispatch(user_text: str, *, session_id: str, model: str = "",
                             semantic_stage2=bool(_rcfg.get("semantic_stage2", True)),
                         )
                         if _rcls in ("r2", "r3"):
-                            # R16: risk auto-consult inherits the same cooldown
-                            # map (same normalized-hash keying; risk_r2/r3 only).
-                            if _consult_cooldown_active(session_id, user_text):
-                                return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT,
-                                            None, "consult_cooldown_suppressed")
-                            _record_cooldown_fire(
-                                session_id, _cooldown_hash(session_id, user_text))
                             try:
                                 from .core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
                                 # R34-14 item 9: a risk fire must be
@@ -1914,72 +1395,11 @@ def stage_model_swap(session_id: str, decision: RouteDecision,
             pass
         key = (str(session_id or ""), str(decision.task_id or ""))
         now = time.time()
-        # R78U M45-25 (contract RULE 1/2/3): the per-task consult budget is
-        # checked IMMEDIATELY BEFORE the spend, behind the complexity gate that
-        # already routed here. One PRE per task; below the min-turn threshold
-        # nothing fires; the refusal is a recorded row, never silent.
-        try:
-            from . import consult_budget as _cb
-
-            # M47-09: the PRE leg reads the SAME scope the POST leg reads —
-            # the stamp written by this turn's llm_request pass (this call IS
-            # inside that pass, after the advance). One scope convention for
-            # both legs, per M46-10b. Text fallback only when no stamp exists.
-            _scope = ""
-            # M47-11 (F2): the label names the branch that actually produced
-            # the id. `make_scope_id` is a TURN-ID fallback and never returns
-            # empty, so the old `"stamp" if _scope else "text_fallback"` labelled
-            # the turn fallback as a stamp and made `text_fallback` unreachable
-            # here — two residuals read as zero.
-            _scope_source = "text_fallback"
-            try:
-                from . import state as _st_scope
-
-                _scope = str(_st_scope.scope_for(str(session_id or "")) or "")
-                if _scope:
-                    _scope_source = "stamp"
-                else:
-                    _scope = _st_scope.make_scope_id(str(session_id or ""))
-                    _scope_source = "turn_fallback" if _scope else "text_fallback"
-            except Exception:  # noqa: BLE001 — identity is best-effort
-                _scope = ""
-                _scope_source = "text_fallback"
-            _cap = _cb.check(str(session_id or ""),
-                             str(decision.task_id or ""), leg="pre",
-                             model=str(getattr(decision, "model_target", "") or ""),
-                             scope_id=_scope,
-                             scope_source=_scope_source)
-            if not _cap.get("allow"):
-                # M50-24: name the budget reason; the gate treats `budget_*`
-                # as terminal (the slot is spent) instead of retrying it.
-                _note_stage_refusal(key, "budget_%s" % (
-                    str(_cap.get("reason") or "consult_capped")))
-                return None
-        except Exception:  # noqa: BLE001 — budget check is fail-open
-            pass
         with _PENDING_SWAP_LOCK:
             done_ts = _SWAP_DONE.get(key)
         if done_ts is not None and now - done_ts <= _SWAP_DONE_TTL:
             _note_stage_refusal(key, "swap_already_staged")
             return None  # swap_already_staged — one consult per turn
-        # v3.3.1 anchor failure backoff: a recent FAILED attempt for this
-        # (session, task) benches the anchor for its exponential window —
-        # no staging, log anchor_backoff_blocked (the would-have-wasted
-        # counter). disabled config -> always False (v3.3.0 behavior).
-        if anchor_backoff_active(key[0], key[1], now=now):
-            try:
-                from .core.telemetry import log_route as _log_route  # P1: core telemetry (import cycle broken)
-
-                with _PENDING_SWAP_LOCK:
-                    rec = _ANCHOR_FAIL_BACKOFF.get(key) or {}
-                fails = int(rec.get("fails", 0))
-                _log_route("PRE", event_detail="anchor_backoff_blocked",
-                           fails=fails, backoff_s=round(anchor_backoff_window(fails), 1),
-                           task_id=key[1], session_id=key[0])
-            except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
-                _obs_warn('anchor_backoff_blocked', _obs_exc)  # rider 19 item 1
-            _note_stage_refusal(key, "anchor_backoff")
-            return None
         chain = anchor_chain.load_anchor_chain()
         ep = chain.endpoint_for(role)
         if ep is None:
@@ -2288,18 +1708,6 @@ def _test_reset() -> None:
     with _PENDING_SWAP_LOCK:
         _PENDING_SWAP.clear()
         _SWAP_DONE.clear()
-        _ANCHOR_FAIL_BACKOFF.clear()
-        # R78U M45-25: per-task consult counters are test-scoped state too.
-        try:
-            from . import consult_budget as _cb_reset
-
-            _cb_reset.reset()
-        except Exception:  # noqa: BLE001 — reset helper never blocks a test
-            pass
-        # v3.8.1 P1-2: mark sidecar consumed so tests never re-warm from the
-        # real profile home mid-test; the sidecar itself is not deleted.
-        global _backoff_sidecar_loaded
-        _backoff_sidecar_loaded = True
 
 def _route_independence_armed() -> bool:
     """M53-06 §1: is this profile inside the armed attestation pilot?
