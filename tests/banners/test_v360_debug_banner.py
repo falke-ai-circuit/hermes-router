@@ -183,7 +183,7 @@ def test_10_no_duplicate_banner_on_repeat(banner_cfg):
 # --- §10.1 invariant pins ---------------------------------------------------
 
 
-def test_render_events_never_consume_consult_budget():
+def test_render_events_never_consume_suggestion_budget():
     """§10.1-2: a POST render fire is a ROUTING event, not a suggestion —
     budget counts ONLY frontier advisory suggestions."""
     from hermes_router import suggestions

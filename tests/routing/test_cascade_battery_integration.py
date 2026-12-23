@@ -26,6 +26,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import config_access  # noqa: E402
 from hermes_router import debug_banner  # noqa: E402
 from hermes_router import provenance_footer  # noqa: E402
@@ -204,7 +205,7 @@ def test_double_declare_agent_then_user_via_middleware(monkeypatch, caps_tmp):
                         lambda c, m, p, s: ("LEG8 RENDER", 0))
     monkeypatch.setattr(plugin, "_debug_banner_pass", lambda r, *a, **k: r)
     monkeypatch.setattr(plugin, "_provenance_footer_pass", lambda r: r)
-    monkeypatch.setattr(plugin._dispatcher_pre, "_deliver_render_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_deliver_render_pass",
                         lambda request, content, rendered, model, sid, matches:
                         {"request": request})
     _rr(lane="shadow")

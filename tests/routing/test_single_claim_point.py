@@ -23,6 +23,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import config_access  # noqa: E402
 from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
@@ -133,7 +134,7 @@ def test_higher_claimed_turn_no_uncensored_pre(monkeypatch):
                         lambda content, patterns, case_sensitive: scan_calls.append(1) or ["matchme"])
     # Legacy complexity pass is resolved via _pkg_fn from dispatcher_pre —
     # keep it inert so the test isolates the uncensored-standdown check.
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     # on_llm_request with the declared user phrase — the gate claims it.
     scans_before = len(scan_calls)
@@ -158,7 +159,7 @@ def test_shadow_claimed_turn_uncensored_pre_stands_down(monkeypatch):
     scan_calls = []
     monkeypatch.setattr(plugin.classifier, "scan_pre",
                         lambda content, patterns, case_sensitive: scan_calls.append(1) or ["matchme"])
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     # Leg 8: the declared shadow claim renders via the render chain — stub
     # the ladder so the test never egresses; delivery is captured instead.
@@ -167,7 +168,7 @@ def test_shadow_claimed_turn_uncensored_pre_stands_down(monkeypatch):
     monkeypatch.setattr(plugin, "_debug_banner_pass", lambda r, *a, **k: r)
     monkeypatch.setattr(plugin, "_provenance_footer_pass", lambda r: r)
     delivered = []
-    monkeypatch.setattr(plugin._dispatcher_pre, "_deliver_render_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_deliver_render_pass",
                         lambda request, content, rendered, model, sid, matches:
                         delivered.append(rendered) or {"request": request})
     plugin.on_llm_request(
@@ -369,7 +370,7 @@ def test_midturn_tool_claim_binds_rotated_content_passes(monkeypatch):
                         lambda c, m, p, s: ("LEG8 RENDER", 0))
     monkeypatch.setattr(plugin, "_debug_banner_pass", lambda r, *a, **k: r)
     monkeypatch.setattr(plugin, "_provenance_footer_pass", lambda r: r)
-    monkeypatch.setattr(plugin._dispatcher_pre, "_deliver_render_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_deliver_render_pass",
                         lambda request, content, rendered, model, sid, matches:
                         {"request": request})
     ask = "hard multi-step ask for the tool loop"
@@ -422,7 +423,7 @@ def test_midturn_tool_claim_does_not_block_next_user_turn(monkeypatch):
                         lambda c, m, p, s: ("LEG8 RENDER", 0))
     monkeypatch.setattr(plugin, "_debug_banner_pass", lambda r, *a, **k: r)
     monkeypatch.setattr(plugin, "_provenance_footer_pass", lambda r: r)
-    monkeypatch.setattr(plugin._dispatcher_pre, "_deliver_render_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_deliver_render_pass",
                         lambda request, content, rendered, model, sid, matches:
                         {"request": request})
     ask1 = "first hard ask"

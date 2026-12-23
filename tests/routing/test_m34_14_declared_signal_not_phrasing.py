@@ -26,6 +26,7 @@ import time
 import pytest
 
 import hermes_router as plugin
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import config_access, intent_classifier as ic
 from hermes_router import route_gate, router_core, state
 
@@ -47,7 +48,7 @@ def _reset(monkeypatch):
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     monkeypatch.setattr(router_core, "aux_consult_min_interval",
                         lambda: 300)

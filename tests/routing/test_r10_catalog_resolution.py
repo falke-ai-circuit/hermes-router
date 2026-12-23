@@ -24,6 +24,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import anchor_chain, route_gate, router_core  # noqa: E402
 from hermes_router import state as rt_state  # noqa: E402
 
@@ -68,7 +69,7 @@ def _reset(monkeypatch):
     LOGGED.clear()
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     yield
     router_core._test_reset()

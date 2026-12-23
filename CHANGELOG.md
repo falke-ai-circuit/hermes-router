@@ -34,7 +34,7 @@
   `anchor_backoff_active`, `anchor_backoff_active_count`, the `anchor_backoff_blocked` skip in
   `stage_model_swap`, its callers in `gate/orchestration.py`, the status field in
   `api/router_tools.py` and the counter in `scripts/archive/calibrate_struggle.py`).
-- **Per-task consult budget removed.** `consult_budget.py` deleted whole (673 lines:
+- **Per-task consult budget removed.** `consult_budget.py` deleted whole (713 lines:
   `consult_max_per_task`, `consult_min_turns`, `consult_post_min_turns`, `consult_capped`,
   `check`/`refund`/`note_model_turn`, `CAPPED_TRIGGER`) with every call site: the PRE budget check
   in `router_core.stage_model_swap`, the POST budget check + `_refund_post` in

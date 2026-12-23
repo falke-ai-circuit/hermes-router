@@ -86,20 +86,11 @@ ignore_imports =
     hermes_router.core.canonical -> hermes_router.persona_card
     hermes_router.core.usage_ledger -> hermes_router.anchor_chain
     hermes_router.core.usage_ledger -> hermes_router.provider_prices
-    hermes_router.core.routing_caps -> hermes_router.anchor_chain
-    hermes_router.core.routing_caps -> hermes_router.debug_banner
     hermes_router.core.decisions -> hermes_router.suggestions
     # --- root-package edges (R76-P4-S1) ------------------------------------
-    # These two imports name a symbol that is NOT a submodule of `hermes_router`
+    # One import names a symbol that is NOT a submodule of `hermes_router`
     # at graph level, so grimp records the edge against the package root and the
     # pair cannot be expressed as `module -> module` against the real module.
-    #
-    #   core/routing_caps.py:422   `from .. import router_tools`
-    #       router_tools lives at hermes_router/api/router_tools.py and is only
-    #       reachable through the re-export at hermes_router/__init__.py:49.
-    #       This is the SAME import the pre-S1 entry
-    #       `core.routing_caps.router_tools -> hermes_router.router_tools` meant,
-    #       re-pointed at the edge that actually exists. Rename, not an addition.
     #
     #   core/telemetry.py:69       `from .core import config_access`
     #       Resolves to hermes_router.core.core (no such module), so the import
@@ -109,9 +100,8 @@ ignore_imports =
     #       config read path that is dead today — a behaviour change, therefore
     #       out of S1 and out of scope for a guard slice.
     #
-    # Both holes are bounded to the root package name for these two modules;
+    # The hole is bounded to the root package name for these two modules;
     # every direct core -> hermes_router.<submodule> edge is still caught.
-    hermes_router.core.routing_caps -> hermes_router
     hermes_router.core.telemetry -> hermes_router
 
 [importlinter:contract:core-no-cli]

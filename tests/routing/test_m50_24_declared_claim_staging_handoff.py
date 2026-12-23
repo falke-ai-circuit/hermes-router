@@ -7,15 +7,15 @@ but the execute-once claim's stage_model_swap returned None because the consult
 BUDGET counted per SCOPE and the scope is a TURN identity held across every
 tool-loop continuation of one long turn. The first PRE consult of the turn spent
 the one slot; every later DISTINCT declared ask (different task_id) was refused
-`consult_capped leg=pre count=1 cap=1`, the claim was left executed=False, and
+the removed per-task budget refusal (v6.33.0: no budget exists), the claim was left executed=False, and
 each provider call re-fired it and re-logged a standdown.
 
 Pinned here:
   1. the PRE slot is PER TASK, so two declared asks inside one held scope both
      stage (the collapse must not come back);
   2. a declared claim stages exactly ONCE across the provider calls of a turn;
-  3. a budget refusal is TERMINAL — logged as `declared_claim_budget_refused`
-     and NOT as `declared_claim_standdown_unexecuted` (no retry storm).
+  3. (v6.33.0) the per-task consult budget is gone, so the terminal
+     budget-refusal arm this file once pinned no longer exists.
 """
 import os
 import sys

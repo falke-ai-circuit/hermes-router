@@ -21,6 +21,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import config_access  # noqa: E402
 from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
@@ -170,7 +171,7 @@ def test_gate_claims_payload_form_via_middleware(monkeypatch):
 
     monkeypatch.setattr(plugin.classifier, "scan_pre", _spy_scan)
     dispatch_calls = []
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: dispatch_calls.append(c) or False)
     result = plugin.on_llm_request(
         request=_request("ask your higher self: what is one blind spot?"),

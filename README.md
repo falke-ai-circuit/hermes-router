@@ -92,7 +92,7 @@ All keys are typed, defaulted, and validated in `core/schema.py` (`SCHEMA`);
 | `flinch_reason_gate` | bool / true | censorship-vs-technical verdict gate |
 | `classification.*` | dict | pre_patterns, semantic_gate, two_vote_confirm/groups, aux_classify |
 | `complexity.*` / `frontier.*` | dict | pov_mode, stage1, aux_consult_min_interval_sec, ttl/base/max |
-| `anchor_chain.*` | dict | endpoint/model/key, reasoning_effort, threshold, caps |
+| `anchor_chain.*` | dict | endpoint/model/key, reasoning_effort, threshold (no cap since 6.33.0 - spend is recorded only) |
 | `decision.*` / `decision_head.*` | dict | decision-lane mode/model/miner, backend (heuristic default, optional RouteLLM mf) |
 | `risk.*` / `reflex.*` | dict | risk consult chain, reflex pov_mode |
 | `budgets.*` | dict | per-consult-type max_tokens overlays (consult/verdict/completion_audit/render/probe) |

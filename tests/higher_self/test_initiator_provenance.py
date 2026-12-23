@@ -22,6 +22,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import completion_audit  # noqa: E402
 from hermes_router import config_access  # noqa: E402
 from hermes_router import debug_banner  # noqa: E402
@@ -112,7 +113,7 @@ def test_declared_agent_stamps_agent_tag(monkeypatch, caps_tmp):
 def test_auto_claim_stamps_auto_tag(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     # Auto path: the legacy _dispatch_pass reports a complexity claim.
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: True)
     d = route_gate.claim_pass("design a caching layer with tradeoffs", SID,
                               "minimax-m3")

@@ -16,6 +16,7 @@ import json
 import pytest
 
 import hermes_router as plugin
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import bypass_watch, config_access, route_gate, router_core
 
 SID = "s-r11b"
@@ -39,7 +40,7 @@ def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     # R34-4: this battery tests DETECTION, not provider ownership. Neutralize
     # the profile-isolation allow-list so the mandatory host set is exercised

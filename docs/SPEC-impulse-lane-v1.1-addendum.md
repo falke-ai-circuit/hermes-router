@@ -37,7 +37,12 @@ to `impulse (decision)`:
   the retired label is still flagged), and PROVENANCE_TAG stays byte-exact so
   the forged-banner regression path still matches.
 
-## 2. E3 rider (same commit, observability)
+## 2. E3 rider (same commit, observability) — SUPERSEDED in v6.33.0
+
+> v6.33.0: the `pre_cooldown` gate and `emit_pre_cooldown_suppressed_consult`
+> were removed with the frontier-lane money/time gates. This section is kept
+> as history; the counter and ledger row are no longer emitted.
+
 
 R16 gap: the 600s `pre_cooldown` consult suppression was silent at the ledger
 layer. `router_core.emit_pre_cooldown_suppressed_consult()` now emits a counted

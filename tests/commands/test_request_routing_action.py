@@ -23,6 +23,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import config_access  # noqa: E402
 from hermes_router import debug_banner  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
@@ -123,7 +124,7 @@ def test_declare_then_gate_claims_and_stages_swap(monkeypatch, caps_tmp):
                         lambda sid, rd, role="primary", **kw:
                         staged.append((sid, rd)) or {"route_id": rd.route_id})
     dispatch_calls = []
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: dispatch_calls.append(c) or False)
 
     out = _rr(lane="higher-pre")
@@ -159,7 +160,7 @@ def test_declare_then_gate_same_turn_via_middleware(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     _rr(lane="higher-pre")
     dispatch_calls = []
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: dispatch_calls.append(c) or False)
     result = plugin.on_llm_request(request=_request("do the thing"),
                                    original_request=_request("do the thing"),

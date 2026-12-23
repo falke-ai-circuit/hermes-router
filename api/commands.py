@@ -398,8 +398,8 @@ def _config_fingerprint(section: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 _MENU = [
-    ("status", "Inspect", "live router state (lanes, cap, spend, counters, decision head)"),
-    ("stats", "Inspect", "intercepted/routed/tokens per lane, spend vs cap [today|7d|session <id>]"),
+    ("status", "Inspect", "live router state (lanes, spend, counters, decision head)"),
+    ("stats", "Inspect", "intercepted/routed/tokens per lane, spend [today|7d|session <id>]"),
     ("sessions", "Inspect", "recent sessions with router activity [N, max 25]"),
     ("chain", "Inspect", "both lanes' model chains rendered (masked)"),
     ("log", "Inspect", "route log: tail [N] [--filter kind] | grep <detail>"),
@@ -408,7 +408,7 @@ _MENU = [
     ("lane", "Configure", "uncensored|frontier on|off — flip either routing lane (token-guarded); bare = current state"),
     ("frontier", "Configure", "frontier pre on|off / post on|off|always / state (orientation + higher-self audit)"),
     ("confirm", "Configure", "confirm <token> — execute a pending consequential mutation"),
-    ("ping", "Diagnose", "ONE live anchor smoke call (async, timeout 20s) — bills the cap"),
+    ("ping", "Diagnose", "ONE live anchor smoke call (async, timeout 20s)"),
     ("doctor", "Diagnose", "passive probes: config parse, ledgers, log writability [--ping]"),
     ("reload", "Diagnose", "dirty-flag parity with router_control (configs re-read per call)"),
     ("budget", "Diagnose", "v3.6 budget ledger (not built — stub)"),
@@ -419,7 +419,7 @@ _MENU = [
 def _cmd_help() -> str:
     lines = [_fmt_menu(), "",
              "knobs chat-settable: /router config list — everything else is config-file only",
-             "consequential mutations (cap/threshold/reload/level/lane flips) need",
+             "consequential mutations (threshold/reload/level/lane flips) need",
              "a confirmation token: /router confirm <token> (TTL 120s, single-use)"]
     return "\n".join(lines)
 

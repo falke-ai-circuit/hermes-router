@@ -1048,43 +1048,6 @@ def mark_claim_produced(session_id: str, reason: str = "",
         return False
 
 
-def mark_claim_refused(session_id: str, reason: str = "", **kw: Any) -> bool:
-    """The claim was CONSUMED by a TERMINAL refusal (no consult, no retry).
-
-    A TERMINAL refusal (one that can never succeed on a retry) must not
-    leave the claim `executed=False`, or every provider call of the turn
-    re-fires it. The record is marked executed AND refused; the release
-    contract skips a refused claim so the turn does not reopen.
-    Never raises.
-    """
-    try:
-        lane = source = ""
-        with _CLAIM_LOCK:
-            _gc_claims_locked(time.time())
-            rec = _DECLARED_CLAIMS.get(str(session_id or ""))
-            if rec is not None:
-                rec["refused"] = True
-                lane = str(rec.get("lane") or "")
-                source = str(rec.get("source") or "")
-            trec = _TURN_CLAIMED.get(_turn_claim_key(str(session_id or "")))
-            if trec is not None:
-                trec["executed"] = True
-                trec["refused"] = True
-                lane = lane or str(trec.get("lane") or "")
-                source = source or str(trec.get("source") or "")
-        try:
-            _payload = {"claim_lane": lane, "claim_source": source,
-                        "reason": str(reason or ""), "session_id": session_id}
-            _payload.update(kw)
-            _pkg_fn("_log_route")("PRE", event_detail="claim_refused",
-                                  **_payload)
-        except Exception:  # noqa: BLE001 — observability only
-            pass
-        return True
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def release_turn_claim(session_id: str, reason: str, **kw: Any) -> bool:
     """RELEASE an unproduced claim: drop the turn-window record AND the pending
     declared claim so the turn reopens (a later eligible lane/leg can claim),

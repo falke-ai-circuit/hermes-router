@@ -20,7 +20,6 @@
  "core/config_access.py": 12,
  "core/decisions.py": 9,
  "core/patchpoints.py": 0,
- "core/routing_caps.py": 21,
  "core/schema.py": 0,
  "core/session_store.py": 1,
  "core/state.py": 15,

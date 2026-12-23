@@ -18,6 +18,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import anchor_chain, route_gate  # noqa: E402
 from hermes_router import router_core, state  # noqa: E402
 
@@ -51,7 +52,7 @@ def _reset(monkeypatch):
     LOGGED.clear()
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass",
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass",
                         lambda c, s, m: False)
     yield
     router_core._test_reset()
@@ -201,22 +202,33 @@ def test_unknown_model_no_override(monkeypatch):
         f.get("event_detail") for _, f in LOGGED]
 
 
-def test_cap_still_enforced_on_override_consult(monkeypatch, tmp_path):
+def test_override_consult_never_cap_blocked(monkeypatch, tmp_path):
+    """v6.33.0: the daily spend cap is gone, so spend NEVER blocks the
+    override consult — the anchored call runs on the override model id."""
     _cfg(monkeypatch, models=MODELS_BLOCK)
     anchor_chain._test_reset(str(tmp_path / "spend.json"))
-    anchor_chain.record_spend(1.99)  # cap default $2
+    anchor_chain.record_spend(1.99)  # the retired $2/day cap is long gone
     try:
         d = _claim(monkeypatch, "consult frontier using astra")
         assert d.route
         rec = router_core.peek_pending_swap(SID)
         assert rec is not None
         assert rec["endpoint"].model == "openai/gpt-6-astra-pro-flex"
-        # cap check at the execution seam uses the OVERRIDE model id
         api_kwargs = {"model": "flash", "max_tokens": 9000,
                       "messages": [{"role": "user", "content": "hi"}]}
         from hermes_router import anchor_exec
+        seen = []
+        monkeypatch.setattr(anchor_exec, "_retry_anchored_async",
+                            lambda *a, **k: None)
+        monkeypatch.setattr(anchor_exec, "anchored_call",
+                            lambda ep, kw, timeout=0: (
+                                seen.append(ep.model) or
+                                ("ORIENTATION BRIEF\n- shape: done", 0.01,
+                                 10, 5)))
         out = anchor_exec.maybe_execute_anchored(SID, dict(api_kwargs))
-        assert isinstance(out, tuple) and out[0] == "cap_blocked"
+        assert seen == ["openai/gpt-6-astra-pro-flex"], \
+            "the override consult must run regardless of spend"
+        assert not (isinstance(out, tuple) and out and out[0] == "cap_blocked")
     finally:
         anchor_chain._test_reset()
 

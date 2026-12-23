@@ -257,18 +257,6 @@ def _session_state(session_id: str) -> Dict[str, Any]:
         return {}
 
 
-def record_staged_consult(session_id: str, ts: Optional[float] = None,
-                          task_id: str = "") -> None:
-    """Record when a real staged PRE consult last fired for this session.
-    Never raises. No-op when state is unusable (fail-open => consult fires)."""
-    try:
-        entry = _session_state(session_id)
-        entry["last_staged_ts"] = float(ts if ts is not None else time.time())
-        entry["last_staged_task_id"] = str(task_id or "")
-    except Exception:  # noqa: BLE001
-        pass
-
-
 # Goran 2026-09-10 deep-consult finding (PRE+POST latency stacking): a single
 # turn must never incur BOTH a PRE frontier consult AND a POST completion
 # audit. Per-turn mutual-exclusion flags (in-memory; a gateway restart
@@ -509,18 +497,6 @@ def clear_pre_domain(session_id: Optional[str] = None) -> None:
     except Exception:  # noqa: BLE001
         pass
 
-
-
-def last_staged_consult(session_id: str) -> Tuple[Optional[float], str]:
-    """(timestamp, task_id) of the last staged PRE consult for this session.
-    (None, "") also on missing/unreadable state (fail-open)."""
-    try:
-        entry = _session_state(session_id)
-        ts = entry.get("last_staged_ts")
-        return ((float(ts) if ts is not None else None),
-                str(entry.get("last_staged_task_id") or ""))
-    except Exception:  # noqa: BLE001
-        return None, ""
 
 
 def bump_substantive_turn(session_id: str) -> int:

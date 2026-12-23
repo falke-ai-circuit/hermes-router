@@ -652,17 +652,6 @@ def _handle_complexity_lane(content: str, session_id: str, model: str,
             state.reset_substantive_turn(session_id)
         except Exception:  # noqa: BLE001
             pass
-        # Router tuning A2 (2026-09-09): record the last real staged
-        # orientation consult per session for the PRE cooldown gate.
-        # Cooldown never applies to override_anchor / shadow lanes
-        # (only complexity_orientation consults set the timestamp).
-        if decision.reason == "complexity_orientation":
-            try:
-                from .. import state as _state
-                _state.record_staged_consult(session_id, decision.ts,
-                                             task_id=decision.task_id)
-            except Exception:  # noqa: BLE001
-                pass
         # M50-02 F2: NO counter increment here. The route-log event above is a
         # FIRE (staging) record and stays; the "anchored" COUNTER means "a
         # consult produced a result", and at fire time the outcome is unknown.

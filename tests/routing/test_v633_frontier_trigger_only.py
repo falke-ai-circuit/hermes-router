@@ -118,6 +118,10 @@ def test_b_pre_fires_over_old_cap_and_no_cap_blocked_outcome(monkeypatch,
 # --------------------------------------------------------------------------
 
 def test_c_post_fires_on_first_model_turn_when_work_mass_passes(monkeypatch):
+    """The retired POST floor is gone: on a FRESH session (0 substantive
+    turns) with no PRE pairing, work mass alone reaches the real consult
+    (anchored_call), not a floor refusal."""
+    from hermes_router import anchor_exec
     events = []
     monkeypatch.setattr(ca, "_log", lambda ev, **kw: events.append((ev, kw)))
     monkeypatch.setattr(ca, "_log_pair", lambda stage, ok, **kw: None)
@@ -128,17 +132,26 @@ def test_c_post_fires_on_first_model_turn_when_work_mass_passes(monkeypatch):
     monkeypatch.setattr(ca, "is_closure_response", lambda a, r: False,
                         raising=False)
     monkeypatch.setattr(ca, "stash_verdict", lambda *a, **k: None)
+    monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda: _chain())
     calls = []
-    monkeypatch.setattr(ca, "run_completion_audit_sync",
-                        lambda *a, **k: calls.append(k) or None)
+    monkeypatch.setattr(
+        anchor_exec, "anchored_call",
+        lambda ep, kw, timeout=0: (
+            calls.append(ep.model) or
+            ("VERDICT: holds.\nNOTE: none.", 0.01, 10, 5)))
+    from hermes_router import closure_pass
+    monkeypatch.setattr(closure_pass, "revise", lambda *a, **k: None)
     ca._set_gate_cause("")
-    # FIRST model turn: fresh session, zero substantive turns counted.
     sid = "s-v633-c"
+    state.clear()
+    router_core._test_reset()
     assert state.substantive_turn_count(sid) == 0
     ca.audit_gate(sid, RESP, ask_override=PLAN_ASK,
                   context={"request": {"messages": [
                       {"role": "tool", "content": "ok"}] * 60}})
-    assert calls, "work mass passed but the POST consult was floored out"
+    assert calls, "work mass passed but the POST consult never reached the endpoint"
+    fired = [kw for ev, kw in events if ev == "post_reflection_fired"]
+    assert fired, events
 
 
 # --------------------------------------------------------------------------
@@ -224,3 +237,30 @@ def test_f_config_load_tolerates_removed_knobs(monkeypatch):
         "primary": "openrouter://test/model", "daily_cap_usd": 2.0})
     cfg = anchor_chain.load_anchor_chain()
     assert cfg is not None and cfg.primary is not None
+
+# --------------------------------------------------------------------------
+# (g) the anchor failure backoff is gone — a failed stage never blocks the next
+# --------------------------------------------------------------------------
+
+def test_g_no_anchor_failure_backoff_surface(_pre_env):
+    for name in ("_ANCHOR_FAIL_BACKOFF", "anchor_backoff_cfg",
+                 "anchor_backoff_window", "record_anchor_backoff_failure",
+                 "clear_anchor_backoff", "anchor_backoff_active",
+                 "anchor_backoff_active_count"):
+        assert not hasattr(router_core, name), name
+
+
+# --------------------------------------------------------------------------
+# (h) the session pre-cooldown is gone — a DIFFERENT task fires immediately
+# --------------------------------------------------------------------------
+
+def test_h_pre_cooldown_gone_second_task_fires_immediately(_pre_env):
+    first = router_core.dispatch(PLAN_ASK, session_id=SID, model="m")
+    assert first.reason == "complexity_orientation"
+    assert router_core.stage_model_swap(SID, first) is not None
+    other = ("Plan the rollout order for the billing service split, "
+             "including the trade-offs of each sequencing option.")
+    second = router_core.dispatch(other, session_id=SID, model="m")
+    assert second.reason == "complexity_orientation", \
+        "a different task in the same session must not be pre_cooldown-suppressed"
+    assert router_core.stage_model_swap(SID, second) is not None

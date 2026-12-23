@@ -24,9 +24,9 @@ description: >-
   advisory, dark by default): precedent-qualified midturn advisories on
   transform_terminal_output and post_tool_call. Display knobs
   (render_display, decision_advisory_display, frontier_consult_display) take
-  off|banner|render, default off. Daily cap guard (default $2/day, UP-only) +
+  off|banner|render, default off. Spend tracked (observability only, no cap since 6.33.0) +
   overflow pass-through. router_status (read-only) and router_control
-  (validated action enum, atomic config-writer, caps raise-only, route
+  (validated action enum, atomic config-writer, route
   logging and loop guard untouchable). No-swap: the delivery-decision table
   has no replace arm. Fail-open everywhere: every failure mode degrades to
   normal agent pass-through, never crashes a turn.

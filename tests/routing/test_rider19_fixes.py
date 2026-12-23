@@ -181,9 +181,9 @@ def test_item1_emit_failure_is_fail_loud_not_silent(_reset, monkeypatch, caplog)
 
 
 def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
-    """PIN (rider 19 item 1 contract): the dispatcher_pre legacy staging
-    record for complexity_orientation consults (the PRE cooldown substrate,
-    D6a) is unchanged."""
+    """PIN (rider 19 item 1 contract): the dispatcher_pre legacy
+    anchor_route_fired staging record for complexity_orientation consults is
+    unchanged (v6.33.0: the PRE cooldown substrate it fed is removed)."""
     from hermes_router import dispatcher_pre
     # exact test_r16_consult_cooldown recipe: cooldown substrate reset BEFORE
     # the knobs are patched (turning cooldown ON with stale cooldown state
@@ -214,12 +214,6 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
-    fired = {}
-    real_rsc = state.record_staged_consult
-    monkeypatch.setattr(
-        state, "record_staged_consult",
-        lambda sid, ts, task_id=None: (fired.setdefault("sid", sid),
-                                       real_rsc(sid, ts, task_id=task_id)))
     seen = []
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: seen.append((e, dict(f))))
@@ -232,7 +226,6 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
     fr = [f for _, f in seen if f.get("event_detail") == "anchor_route_fired"]
     assert fr and fr[0]["reason"] == "complexity_orientation", \
         [(f.get("event_detail"), f.get("reason")) for _, f in seen]
-    assert fired.get("sid") == SID + "-stg"
 
 
 # ------------------------------------------------ ITEM 3 — BC2 stand-down ---

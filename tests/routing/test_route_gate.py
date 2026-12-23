@@ -22,6 +22,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 import hermes_router as plugin  # noqa: E402
+from hermes_router.passes import dispatcher_pre as _dispatcher_impl  # patch the impl, not the shim (pytest 9 undo)
 from hermes_router import route_gate  # noqa: E402
 from hermes_router import state  # noqa: E402
 
@@ -268,7 +269,7 @@ def test_gate_fires_before_classification_inside_on_llm_request(monkeypatch):
         dispatch_calls.append(content)
         return False
 
-    monkeypatch.setattr(plugin._dispatcher_pre, "_dispatch_pass", _spy_dispatch)
+    monkeypatch.setattr(_dispatcher_impl, "_dispatch_pass", _spy_dispatch)
     result = plugin.on_llm_request(
         request=_request("ask your higher self"),
         original_request=_request("ask your higher self"),
