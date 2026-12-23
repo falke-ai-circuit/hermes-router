@@ -908,7 +908,7 @@ def on_transform_llm_output_guarded(**kwargs):
     # section, one section per lane, still before the record emit point. Each
     # knob unset -> its pick returns section "", so today's bytes are unchanged.
     _lane_sections = ""
-    for _lane_name in ("decision", "frontier"):
+    for _lane_name in ("decision", "frontier", "audit"):
         try:
             _ld = _lane_display_for(
                 (str(final or "") if isinstance(final, str) and final.strip()
@@ -1458,6 +1458,29 @@ def _attach_work_receipt(body, decision, session_id: str):
 RENDER_SECTION_SEP = "\n\n"
 
 
+def _lane_display_material(lane: str, material: str, session_id: str = "",
+                           blocks=None) -> str:
+    """The bytes the display edge renders for one lane: the EMIT-ENVELOPE/1 block.
+
+    ONE display-side path (`_lane_section_text` calls it, and the unified
+    injector's `emit_parity` row hashes THIS output rather than its own env
+    object, so shown != injected is measurable). Returns "" when the envelope
+    cannot be built (caller falls back to its own compose).
+    """
+    try:
+        from ..features.banners import emit_envelope as _ee
+        _emit_lane = {"uncensored": "pre_render",
+                      "decision": "midturn"}.get(
+                          str(lane or "").strip().lower(),
+                          str(lane or "").strip().lower())
+        _mat_e = blocks if blocks else material
+        _env_e = _ee.build_lane(_emit_lane, _mat_e,
+                                {"session_id": str(session_id or "")})
+        return str(_ee.render_envelope(_env_e) or "")
+    except Exception:  # noqa: BLE001 — the schema never costs a block
+        return ""
+
+
 def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
                        session_id: str = "", blocks=None) -> str:
     """The ONE render block for every lane (owner ruling 2026-12-19).
@@ -1473,15 +1496,10 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
     # injector uses (uncensored -> pre_render, decision -> midturn).
     _rendered_env = False
     try:
-        from ..features.banners import emit_envelope as _ee
-        _emit_lane = {"uncensored": "pre_render",
-                      "decision": "midturn"}.get(str(lane or "").strip().lower(),
-                                                 str(lane or "").strip().lower())
-        _mat_e = blocks if blocks else material
-        _env_e = _ee.build_lane(_emit_lane, _mat_e,
-                                {"session_id": str(session_id or "")})
-        material = _ee.render_envelope(_env_e)
-        _rendered_env = True
+        _shown = _lane_display_material(lane, material, session_id, blocks=blocks)
+        if _shown:
+            material = _shown
+            _rendered_env = True
     except Exception:  # noqa: BLE001 — the schema never costs a block
         _rendered_env = False
     if not _rendered_env:
@@ -1593,6 +1611,14 @@ LANE_DISPLAY_SPECS = {
         "event": "frontier_display",
         "alias": "higher-self",
         "label": "Frontier-lane consult",
+        "state": "advisory",
+    },
+    "audit": {
+        "knob": "audit_anticipate_display",
+        "reader": "audit_anticipate_display",
+        "event": "audit_display",
+        "alias": "audit-anticipate",
+        "label": "Audit-anticipate material",
         "state": "advisory",
     },
 }

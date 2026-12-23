@@ -233,7 +233,7 @@ hermes_router:
   pre_render_enabled: false        # bool | default false | arm B master switch; unset = off (arm A)
   emit_inject_enabled: true        # bool | default true | M139 unified pre-call emit injector; false = no carrier
   emit_inject_max_chars: 8000      # int | default 8000 | M139 cap on the total aggregate carrier text
-  pre_render_injection: system     # str | default system | carrier role: tool | system | user; unset = system
+  pre_render_injection: system     # str | default system | compat key only: carrier is ALWAYS system (tool/user arms deleted); unset = system
   pre_render_ceiling_s: 45.0       # float | default 45.0 | seconds the turn may wait for a PRE render; unset = 45
   pre_render_prompt_chars: 12000   # int | default 12000 | injected-body ceiling, head and tail; unset = 12000
   render_history_chars: 4000       # int | default 4000 | conversation block handed to the PRE render, oldest dropped first; 0 = off

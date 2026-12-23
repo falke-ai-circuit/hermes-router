@@ -46,8 +46,11 @@ VALID_ROUTE_LANES order.
   `pre_render.run_pre_render:1400` and stages a substance-frame render through
   the ordered `chain:` (primary -> fallback, first success wins; bounded tool
   loop `unc_tools.run_loop:406` when `unc_lane_tools > 0`), injects it as a
-  system frame (`pre_render.inject_render:1614`), records lane material
-  (`note_lane_material:607`) and the render (`render_inbox.record_render`).
+  notes the render as lane material (`pre_render.inject_render` is note-only
+  since v6.34.0; the ONE carrier is built by
+  `features/banners/unified_inject.py::inject_turn_emit`), records lane
+  material (`note_lane_material:607`) and the render
+  (`render_inbox.record_render`).
   POST **never swaps**: the delivery decision has no replace arm
   (`core/delivery_decision.py:31`). The render is injected at PRE only; POST
   emits the assimilation block + optional lane display per

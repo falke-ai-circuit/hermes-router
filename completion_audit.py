@@ -1149,6 +1149,26 @@ def _has_pending(session_id: str) -> bool:
         return True
 
 
+def peek_verdict(session_id: str) -> Optional[str]:
+    """Read the pending audit verdict WITHOUT spending it.
+
+    The pre-call anticipate block is rebuilt at every seam of a turn; the
+    verdict is spent (`consume_verdict`) only once a carrier that actually
+    carries the audit block has landed. Never raises.
+    """
+    try:
+        with _PENDING_LOCK:
+            rec = _PENDING.get(session_id)
+            if rec is None:
+                return None
+            ts, verdict = rec
+        if time.time() - ts > _NOTE_TTL:
+            return None
+        return verdict
+    except Exception:  # noqa: BLE001 — a peek never breaks a call
+        return None
+
+
 def consume_verdict(session_id: str) -> Optional[str]:
     """Pop the pending audit verdict for injection into the NEXT turn."""
     with _PENDING_LOCK:

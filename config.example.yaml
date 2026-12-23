@@ -208,7 +208,7 @@ hermes_router:
   # render usage instead of swapping, and the next turn carries the render
   # again so main continues from it.
   #   pre_render_enabled    false = arm A, unchanged
-  #   pre_render_injection  tool | system | user  (tool needs a pairing call)
+  #   pre_render_injection  compat key only (carrier is ALWAYS system; tool/user arms deleted)
   #   pre_render_ceiling_s  past this the render is abandoned, main answers
   #   pre_render_prompt_chars  injected-body ceiling, head and tail
   pre_render_enabled: false

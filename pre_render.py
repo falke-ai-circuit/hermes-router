@@ -162,6 +162,9 @@ RENDER_DISPLAY_MODES = ("off", "banner", "render")
 #: knob is today's bytes). One vocabulary for every lane: off | banner | render.
 KNOB_DECISION_ADVISORY_DISPLAY = "decision_advisory_display"
 KNOB_FRONTIER_CONSULT_DISPLAY = "frontier_consult_display"
+#: v6.34.1 C4: the audit-anticipate lane has its own display knob so the owner
+#: can judge the block that rides the carrier (same off|banner|render grammar).
+KNOB_AUDIT_ANTICIPATE_DISPLAY = "audit_anticipate_display"
 DEFAULT_LANE_DISPLAY = "off"
 #: lane key -> display knob. One table, all lanes; a lane registered later adds
 #: its row here (and its knob to plugin.yaml) and uses the same emit path.
@@ -169,6 +172,7 @@ LANE_LEVEL_KNOBS = {
     "uncensored": KNOB_RENDER_DISPLAY,
     "decision": KNOB_DECISION_ADVISORY_DISPLAY,
     "frontier": KNOB_FRONTIER_CONSULT_DISPLAY,
+    "audit": KNOB_AUDIT_ANTICIPATE_DISPLAY,
 }
 
 #: Attribution names a part of the AGENT, never an external lane. Measured:
@@ -580,6 +584,11 @@ def frontier_consult_display() -> str:
     return _display_mode(KNOB_FRONTIER_CONSULT_DISPLAY)
 
 
+def audit_anticipate_display() -> str:
+    """`audit_anticipate_display` — audit-anticipate lane display (v6.34.1)."""
+    return _display_mode(KNOB_AUDIT_ANTICIPATE_DISPLAY)
+
+
 def lane_level(lane: str) -> str:
     """The showing level of one lane: off | banner | render.
 
@@ -665,6 +674,23 @@ def note_lane_material(session_id: str, lane: str, text: Any, *,
                 _LANE_MATERIAL.pop(next(iter(_LANE_MATERIAL)))
     except Exception:  # noqa: BLE001 — capture never breaks injection
         pass
+
+
+def material_lanes(session_id: str) -> List[str]:
+    """Store lanes that currently hold material for this session (note order).
+
+    The injector builds its store-lane set from the adapter registry PLUS these
+    keys — a lane that registers an adapter and notes material is collected
+    with no edit to unified_inject.py. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return []
+        with _MAT_LOCK:
+            return [str(ln) for (s, ln) in _LANE_MATERIAL.keys() if s == sid]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def read_lane_material(session_id: str, lane: str,

@@ -105,12 +105,22 @@ def test_no_work_in_request_means_no_call(monkeypatch):
 
 
 def test_delivered_reading_is_attributable():
+    from hermes_router import pre_render as pr
+
     rl.clear("s8")
     rl._park("s8", "block body")
     req = {"messages": [{"role": "user", "content": "hi"}]}
     assert rl.inject_pass(req, "s8")
-    body = req["messages"][-1]["content"]
-    assert "reflex" in body.lower() and "block body" in body
+    # v6.34.1 §A: the reading is FOLDED into the carrier as decision-lane
+    # material — inject_pass notes it and never appends the reading itself.
+    # (The standing DECISION_RULE contract may still be injected directly.)
+    joined = "\n".join(str(m.get("content") or "") for m in req["messages"])
+    assert "block body" not in joined, (
+        "the reading rides the ONE unified carrier, not a direct append")
+    assert "reflex_" not in joined.lower()
+    rec = pr.read_lane_material("s8", "decision", turn_bound=False)
+    assert "block body" in (rec.get("text") or "")
+    assert rec.get("kind") == "advisory"
 
 
 def test_mindset_dial_maps_five_levels_onto_signed_range():

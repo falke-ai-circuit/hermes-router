@@ -263,6 +263,17 @@ def register_lane_adapter(lane: str, fn: Callable,
     return fn
 
 
+def registered_lanes() -> Tuple[str, ...]:
+    """Every lane that has an adapter registered, in registration order.
+
+    The injector builds its store-lane set from THIS (+ the store's own keys),
+    never a literal tuple: a new lane that registers an adapter is collected
+    with no edit to unified_inject.py.
+    """
+    with _LOCK:
+        return tuple(_ADAPTERS.keys())
+
+
 def get_lane_adapter(lane: str) -> Callable:
     """The adapter for one lane. Unknown lane raises — never passes."""
     ln = str(lane or "").strip().lower()

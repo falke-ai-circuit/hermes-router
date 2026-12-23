@@ -657,9 +657,16 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
         # role the router may write. dedupe="call": rule ids here are unique per
         # delivery, and the lane owns the once-only guarantee (the block is taken
         # once) — the history-wide latch is for STANDING rules only.
-        ok = _fr.inject_platform_rule(request, next_rule_id(session_id), block,
-                                      session_id=session_id, role="system",
-                                      dedupe="call")
+        # v6.34.1 §A (owner ruling): the per-call reflex READING is lane
+        # material — the unified injector carries it in the ONE carrier under
+        # the decision lane (store lane `decision` -> emit lane `decision`).
+        # No direct inject_platform_rule here; the standing CONTRACT stays at
+        # `_ensure_rule` (frames.DECISION_RULE_ID).
+        from . import pre_render as _pr
+
+        _pr.note_lane_material(session_id, "decision", block,
+                               trigger="decision", kind="advisory")
+        ok = True
         if ok:
             # M15: a delivered reading IS a PRE frame — journal it at the
             # moment it enters the request (never raises, never blocks).
@@ -1433,9 +1440,16 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         if shape == "evidence":
             _log(sid, "reflex_shape_evidence_refused", shape="evidence",
                  using="system", seam="every_call")
-        ok = _fr.inject_platform_rule(request, next_rule_id(sid), block,
-                                      session_id=sid, role="system",
-                                      dedupe="call")
+        # v6.34.1 §A (owner ruling): FOLD the every-call reflex READING into
+        # the unified carrier as lane material (store lane `decision` -> emit
+        # lane `decision`, kind advisory). No direct inject_platform_rule — the
+        # carrier is the ONE delivery channel; the standing contract stays at
+        # `_ensure_rule` (DECISION_RULE_ID).
+        from . import pre_render as _pr
+
+        _pr.note_lane_material(sid, "decision", block,
+                               trigger="decision", kind="advisory")
+        ok = True
         if not ok:
             # No channel fallback exists any more: a reading that cannot be
             # delivered in `system` is DROPPED, loudly. Silence beats evidence.

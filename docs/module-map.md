@@ -54,12 +54,14 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
+| `features/banners/emit_envelope.py` | 12.5 | 328 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks; `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
 | `features/banners/emit_fields.py` | 19.2 | 476 | 11/0 | EMIT-FIELDS/2 field schema, `normalise()`, `validate()` (`:144`), the one builder `compose()` (`:392`) + `strip_envelope()` (`:363`). |
 | `features/banners/frame.py` | 5.8 | 155 | 8/0 | The one emit frame: `FRAME_BAR = "> "` first byte of every line, `header_line`, `lane_block`. |
 | `features/banners/turn_record.py` | 45.7 | 1093 | 38/0 | Banner record/compose; `_render_cells:760` is the only banner-text producer, `compose_line:910`, `lane_banner_line:889`. |
 | `features/banners/lifecycle.py` | 39.4 | 801 | 5/2 | BannerLifecycle park/consume and the delivery chokepoint. |
 | `features/banners/kinds.py` | 2.9 | 78 | 2/2 | Registered BannerKind data rows. |
 | `features/banners/render.py` | 2.7 | 72 | 3/0 | Render-block helpers. |
+| `features/banners/unified_inject.py` | 32.1 | 826 | 30/0 | The ONE pre-call emit injector: `inject_turn_emit` merges every lane's material into one `system` carrier (rule `unified_emit_envelope`) per provider call; per-block dedupe, merge-not-rebuild, cap fair-share trim, `finalize_turn` late_emit rows. |
 | `features/detection/domain_gate.py` | 64.7 | 1301 | 21/0 | Synchronous domain-gate cue layer. |
 | `features/detection/intent_judge.py` | 31.3 | 724 | 30/0 | Intent-level judgement. |
 | `features/detection/semantic_judge.py` | 31.7 | 701 | 18/0 | Stage-2 semantic judge (aux model). |

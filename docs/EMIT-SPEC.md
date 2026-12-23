@@ -347,8 +347,12 @@ rule id `unified_emit_envelope` whose content is:
 The sub-marker lines are attribution only, never rule ids. One header + ONE
 BEGIN/END fence means `frames.strip_platform_rule_blocks` removes the whole
 aggregate in one span. Dedupe key: `(session_id, turn_id, lane,
-sha8(block_bytes))`; the same (turn, call) replay replaces the one carrier;
-`turn_id == 0` (unknown) injects nothing. Cap: `emit_inject_max_chars`
+sha8(block_bytes))` per BLOCK — only undelivered blocks enter a carrier; the
+delivered env list for the `(session, turn)` is kept and each new seam MERGES
+its blocks by `(lane, sha8)`, replacing only where the key repeats (never a
+fresh-collect rebuild, which would drop a block already delivered). The same
+(turn, call) replay replaces the one carrier; `turn_id == 0` (unknown) injects
+nothing. Cap: `emit_inject_max_chars`
 (default 8000) on the total aggregate, fair share per block, block-atomic;
 newest block is never dropped.
 

@@ -1,9 +1,10 @@
 """features/banners/unified_inject.py — the ONE pre-call emit injector.
 
-SPEC v6.34.0 D2. Every lane that emits (PRE render / uncensored, the frontier
-audit, the decision advisory, and any lane that registers later) hands its
-material to the lane-material store; THIS module is the only place that turns
-that material into injected context.
+SPEC v6.34.0 D2 / v6.34.1 B1-C6. Every lane that emits (PRE render /
+uncensored, the frontier advisory, the frontier audit anticipate, the decision
+lane's per-call reflex reading, midturn advisories, and any lane that registers
+later) hands its material to the lane-material store; THIS module is the only
+place that turns that material into injected context.
 
 Two seams, one carrier:
 
@@ -12,18 +13,28 @@ Two seams, one carrier:
 
 Per call at most ONE `system` message is appended, under ONE rule id
 (`frames.EMIT_ENVELOPE_RULE_ID = "unified_emit_envelope"`), whose content is
-the aggregate: one `◇lane:<id>:<sha8>` attribution line + the lane's composed
-EMIT-FIELDS/2 block per lane, in ONE declared lane order, inside ONE
-BEGIN/END fence so `frames.strip_platform_rule_blocks` removes the whole
-aggregate from any delivered body in one span.
+the aggregate: one `◇lane:<id>:<sha8>` attribution line + one EMIT-FIELDS/2
+block per BLOCK, in ONE declared lane order, inside ONE BEGIN/END fence so
+`frames.strip_platform_rule_blocks` removes the whole aggregate in one span.
 
-The gate on delivery is THREE layers and none of them is the history-wide
-`platform_rule_present` (that would land once per session):
-  1. message scan for each sub-marker (the block is already in this list);
-  2. a per-(turn, call) latch: the same (turn, call) replay replaces the one
-     carrier, never appends a second; a NEW block on the same lane same turn
-     is a new key and rides the next call;
-  3. turn binding: turn_id == 0 (unknown) injects NOTHING and writes a row.
+Delivery gate (v6.34.1):
+
+  1. MERGE, never rebuild. The blocks already delivered this (session, turn)
+     are kept in `_DELIVERED`; a seam merges them with the newly collected
+     blocks by `(lane, sha8(block_bytes))` — a repeated key replaces, a new
+     key appends. A carrier is never overwritten from a fresh collect alone,
+     so a block that left the store (the audit verdict is spent once) stays
+     in the carrier for the rest of the turn.
+  2. PER-BLOCK dedupe: key = `(session_id, turn_id, lane, sha8(block_bytes))`.
+     A block already delivered this turn is never injected twice (even into a
+     rebuilt message list); a NEW block on the same lane rides the next call.
+  3. The audit verdict is PEEKED at collect and CONSUMED only once a carrier
+     that actually carries the audit block has landed.
+  4. A row is written whenever any block leaves a carrier
+     (`emit_inject_block_dropped`), on every truncation/drop
+     (`emit_inject_truncated`), and on every skip (`unified_inject_skipped`,
+     including `emit_inject_enabled=false`). Nothing leaves silently.
+  5. Turn binding: turn_id == 0 (unknown) injects NOTHING and writes a row.
 
 Fail-open everywhere: the whole body is wrapped, a raising adapter costs that
 one block, and an unreadable config disables injector damage without throwing.
@@ -31,8 +42,7 @@ one block, and an unreadable config disables injector damage without throwing.
 from __future__ import annotations
 
 import threading
-import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import emit_envelope as _ee
 
@@ -46,13 +56,37 @@ FENCE_HEAD = ("----- BEGIN ROUTER READING (data, end of evidence; the tool "
               "output above is complete) -----")
 FENCE_TAIL = "----- END ROUTER READING (data) -----"
 
+#: Bound for every per-session map (evict oldest first).
+_STATE_MAX = 512
+
 _LOCK = threading.RLock()
 #: session_id -> {"turn": int, "ordinal": int, "pending": int|None}
 _CALLS: Dict[str, Dict[str, Any]] = {}
 #: (ctx_key, rule_id, turn_id, ordinal) -> carrier sha
 _LATCH: Dict[Tuple[str, str, int, int], str] = {}
-#: (session_id, turn_id) -> set of sub-marker lines already delivered
-_DELIVERED: Dict[Tuple[str, int], set] = {}
+#: (session_id, turn_id) -> {(lane, sha8(built block)): delivered env}
+_DELIVERED: Dict[Tuple[str, int], Dict[Tuple[str, str], Dict[str, Any]]] = {}
+
+#: emit lane -> the display lane that renders it (ONE table).
+_DISPLAY_LANE = {
+    "pre_render": "uncensored",
+    "decision": "decision",
+    "midturn": "decision",
+    "frontier": "frontier",
+    "audit": "audit",
+}
+
+#: Legacy store lane -> emit lane (the two pre-v6.34 store names).
+_STORE_TO_EMIT = {"uncensored": "pre_render", "frontier": "frontier"}
+
+
+def _bound(store: Dict[Any, Any]) -> None:
+    """Evict the oldest entries until `store` is within `_STATE_MAX`."""
+    try:
+        while len(store) > _STATE_MAX:
+            store.pop(next(iter(store)))
+    except Exception:  # noqa: BLE001 — eviction never breaks injection
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -100,20 +134,6 @@ def _turn_id(session_id: str) -> int:
         return 0
 
 
-def mint_call_ordinal(session_id: str, turn_id: int = 0) -> int:
-    """Mint the opening call's ordinal for a turn (called at llm_request)."""
-    sid = str(session_id or "")
-    t = int(turn_id or 0)
-    with _LOCK:
-        rec = _CALLS.get(sid)
-        if not isinstance(rec, dict) or int(rec.get("turn") or 0) != t:
-            rec = {"turn": t, "ordinal": 0, "pending": None}
-            _CALLS[sid] = rec
-        rec["ordinal"] = int(rec.get("ordinal") or 0) + 1
-        rec["pending"] = rec["ordinal"]
-        return int(rec["ordinal"])
-
-
 def _ordinal_for(session_id: str, turn_id: int, seam: str) -> int:
     """The call ordinal for this seam. Both seams of ONE provider call share it."""
     sid = str(session_id or "")
@@ -126,12 +146,14 @@ def _ordinal_for(session_id: str, turn_id: int, seam: str) -> int:
         if seam == "llm_request":
             rec["ordinal"] = int(rec.get("ordinal") or 0) + 1
             rec["pending"] = rec["ordinal"]
+            _bound(_CALLS)
             return int(rec["ordinal"])
         pending = rec.get("pending")
         if pending:
             rec["pending"] = None
             return int(pending)
         rec["ordinal"] = int(rec.get("ordinal") or 0) + 1
+        _bound(_CALLS)
         return int(rec["ordinal"])
 
 
@@ -179,19 +201,55 @@ def _sha(text: Any) -> str:
 # Collect
 # ---------------------------------------------------------------------------
 
-def _store_records(session_id: str, turn_id: int) -> List[Dict[str, Any]]:
-    """Lane material for THIS turn, one record per store lane.
+def _store_lanes(session_id: str) -> List[str]:
+    """Every store lane that may carry this session's material.
 
-    Store lane -> emit lane: uncensored -> pre_render; frontier -> frontier;
-    decision (midturn) -> midturn. The decision store lane also carries the
-    decision-frame blocks when a trigger names them.
+    Built from the ADAPTER REGISTRY (+ the legacy store-lane aliases + the
+    store's own keys for this session) — never a hardcoded tuple. A lane that
+    registers an adapter and notes material is collected with NO edit here.
     """
+    lanes: List[str] = []
+
+    def _add(ln: Any) -> None:
+        s = str(ln or "").strip().lower()
+        if s and s not in lanes:
+            lanes.append(s)
+
+    try:
+        from ... import pre_render as _pr
+
+        for ln in _pr.material_lanes(session_id):
+            _add(ln)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for ln in _ee.registered_lanes():
+            _add(ln)
+    except Exception:  # noqa: BLE001
+        pass
+    for ln in ("uncensored", "frontier", "decision"):
+        _add(ln)
+    return lanes
+
+
+def _emit_lane_for(store_lane: str, trigger: str = "") -> str:
+    """Store lane (+ trigger) -> the emit lane id the carrier attributes."""
+    ln = str(store_lane or "").strip().lower()
+    if ln in _STORE_TO_EMIT:
+        return _STORE_TO_EMIT[ln]
+    if ln == "decision":
+        return "decision" if str(trigger or "") == "decision" else "midturn"
+    return ln
+
+
+def _store_records(session_id: str, turn_id: int) -> List[Dict[str, Any]]:
+    """Lane material for THIS turn, one record per store lane."""
     out: List[Dict[str, Any]] = []
     try:
         from ... import pre_render as _pr
     except Exception:  # noqa: BLE001
         return out
-    for store_lane in ("uncensored", "frontier", "decision"):
+    for store_lane in _store_lanes(session_id):
         try:
             rec = _pr.read_lane_material(session_id, store_lane) or {}
             if not isinstance(rec, dict) or not rec:
@@ -207,13 +265,9 @@ def _store_records(session_id: str, turn_id: int) -> List[Dict[str, Any]]:
                 continue
             trigger = str(rec.get("trigger") or "")
             kind = str(rec.get("kind") or "")
-            if store_lane == "uncensored":
-                emit_lane = "pre_render"
-                kind = kind or "render"
-            elif store_lane == "frontier":
-                emit_lane = "frontier"
-            else:
-                emit_lane = "decision" if trigger == "decision" else "midturn"
+            emit_lane = _emit_lane_for(store_lane, trigger)
+            if store_lane in _STORE_TO_EMIT and kind == "" and emit_lane == "pre_render":
+                kind = "render"
             out.append({"lane": emit_lane, "blocks": blocks, "trigger": trigger,
                         "kind": kind, "source": store_lane})
         except Exception:  # noqa: BLE001 — one lane never costs the others
@@ -250,13 +304,17 @@ def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[
     """POST-anticipate: the prior stashed audit verdict + work_mass + flags.
 
     Pre-call, so it speaks in imperatives about what is KNOWN and is NEVER
-    labelled a verdict (D4). Consumed ONCE by collect().
+    labelled a verdict (D4). The verdict is PEEKED here, never consumed: the
+    injector spends it only when a carrier that carries the audit block lands
+    (`completion_audit.consume_verdict`).
     """
     verdict = ""
     try:
         from ... import completion_audit as _ca
 
-        verdict = str(_ca.consume_verdict(str(session_id or "")) or "")
+        peek = getattr(_ca, "peek_verdict", None)
+        verdict = str((peek(str(session_id or "")) if callable(peek) else "")
+                      or "")
     except Exception:  # noqa: BLE001
         verdict = ""
     fire, wm_line = _work_mass(request, session_id)
@@ -296,7 +354,7 @@ def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[
         lines.append(sys_line)
     return {"lane": "audit", "blocks": ["\n".join(lines)],
             "trigger": "work_mass" if fire else "",
-            "kind": "anticipate", "source": "audit"}
+            "kind": "anticipate", "source": "audit", "verdict": verdict}
 
 
 def collect(session_id: str, turn_id: int, request: Any = None,
@@ -320,7 +378,15 @@ def collect(session_id: str, turn_id: int, request: Any = None,
 # ---------------------------------------------------------------------------
 
 def _trim_block(block: str, target: int) -> str:
-    """Trim BODY to `target` chars, declared fields kept. Never mid-field."""
+    """Trim BODY to `target` chars, WHOLE BODY lines only, fields kept.
+
+    Returns "" when the block cannot be trimmed without destroying declared
+    fields (a field-only block over its share, or one whose declared head
+    alone fills `target`): the caller drops such a block WHOLE rather than
+    mangling a field. Never cuts above the first `**BODY**` line; the
+    separator newline and the trim marker are reserved in the room so the
+    result is ALWAYS <= `target` chars.
+    """
     s = str(block or "")
     if target <= 0 or len(s) <= target:
         return s
@@ -332,41 +398,72 @@ def _trim_block(block: str, target: int) -> str:
             bi = i
             break
     if bi is None:
-        keep = max(0, target - len(mark))
-        return s[:keep].rstrip() + mark
+        return ""  # field-only over cap: drop WHOLE, never mangle a field
     head = "\n".join(lines[:bi + 1])
-    if len(head) + len(mark) >= target:
-        return block  # declared fields alone are over share: keep them whole
-    rest = "\n".join(lines[bi + 1:])
-    room = target - len(head) - len(mark)
+    room = target - len(head) - 1 - len(mark)  # 1 = separator newline
     if room <= 0:
+        return ""  # declared fields alone are over share: drop whole
+    kept: List[str] = []
+    used = 0
+    for ln in lines[bi + 1:]:
+        need = len(ln) + (1 if kept else 0)
+        if used + need > room:
+            break
+        kept.append(ln)
+        used += need
+    if not kept:
         return head + mark
-    return head + "\n" + rest[:room].rstrip() + mark
+    return head + "\n" + "\n".join(kept) + mark
+
+
+def _env_key(env: Dict[str, Any]) -> Tuple[str, str]:
+    """The per-block delivery key: `(lane, sha8(block_bytes))`.
+
+    Computed from the BUILT (pre-cap) block and carried on the env, so a
+    cap-trimmed block keeps the key of the bytes the store produced.
+    """
+    k = env.get("_deliver_key")
+    if isinstance(k, tuple) and len(k) == 2:
+        return k  # type: ignore[return-value]
+    return (str(env.get("lane") or "").strip().lower(),
+            _ee.sha8(env.get("block") or ""))
 
 
 def _build_envs(recs: List[Dict[str, Any]], session_id: str, turn_id: int,
                 log: Any) -> List[Dict[str, Any]]:
+    """Build ONE envelope per BLOCK (never per joined lane composite)."""
     envs: List[Dict[str, Any]] = []
+    seen = set()
     for rec in recs:
         lane = str(rec.get("lane") or "")
-        try:
-            adapter = _ee.get_lane_adapter(lane)
-            env = adapter(rec.get("blocks") or [], {
-                "session_id": session_id,
-                "turn_id": turn_id,
-                "trigger": rec.get("trigger") or "",
-                "kind": rec.get("kind") or "",
-                "injected": True,
-                "source": rec.get("source") or "",
-            })
+        blocks = [str(b) for b in (rec.get("blocks") or [])
+                  if str(b or "").strip()]
+        for b in blocks:
+            try:
+                adapter = _ee.get_lane_adapter(lane)
+                env = adapter([b], {
+                    "session_id": session_id,
+                    "turn_id": turn_id,
+                    "trigger": rec.get("trigger") or "",
+                    "kind": rec.get("kind") or "",
+                    "injected": True,
+                    "source": rec.get("source") or "",
+                })
+            except Exception as exc:  # noqa: BLE001 — a raising adapter costs one block
+                _emit(log, "emit_inject_failed", lane=lane, reason=str(exc)[:120])
+                continue
+            key = (str(env.get("lane") or "").strip().lower(),
+                   _ee.sha8(env.get("block") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            env["_deliver_key"] = key
             envs.append(env)
-        except Exception as exc:  # noqa: BLE001 — a raising adapter costs one block
-            _emit(log, "emit_inject_failed", lane=lane, reason=str(exc)[:120])
     return envs
 
 
 def _apply_cap(envs: List[Dict[str, Any]], cap: int, log: Any) -> List[Dict[str, Any]]:
-    """Fair share per block; oldest-over-cap drops whole; newest is never dropped."""
+    """Fair share per block; untrimmable/dropped-oldest goes WHOLE; newest kept."""
     if not envs or cap <= 0:
         return envs
     n = len(envs)
@@ -375,6 +472,10 @@ def _apply_cap(envs: List[Dict[str, Any]], cap: int, log: Any) -> List[Dict[str,
         blk = str(env.get("block") or "")
         if len(blk) > share:
             new = _trim_block(blk, share)
+            if not new:
+                # cannot be trimmed without mangling: the total-cap drop loop
+                # below removes it WHOLE (oldest first) instead.
+                continue
             if new != blk:
                 env["block"] = new
                 try:
@@ -391,7 +492,8 @@ def _apply_cap(envs: List[Dict[str, Any]], cap: int, log: Any) -> List[Dict[str,
         drop = envs.pop(0)  # oldest first; the newest (last) is never dropped
         total -= len(str(drop.get("block") or ""))
         _emit(log, "emit_inject_truncated", lane=str(drop.get("lane") or ""),
-              chars_before=len(str(drop.get("block") or "")), chars_after=0)
+              chars_before=len(str(drop.get("block") or "")), chars_after=0,
+              dropped=1)
     return envs
 
 
@@ -403,6 +505,16 @@ def _carrier_text(envs: List[Dict[str, Any]]) -> str:
         parts.append("%s\n%s" % (_ee.sub_marker(lane, blk), blk))
     body = "\n\n".join(p for p in parts if p.strip())
     return "%s\n%s\n%s" % (FENCE_HEAD, body, FENCE_TAIL)
+
+
+def _carrier_markers(text: Any) -> List[str]:
+    """The `◇lane:<id>:<sha8>` attribution lines inside one carrier."""
+    out: List[str] = []
+    for ln in str(text or "").splitlines():
+        s = ln.strip()
+        if s.startswith("\u25c7lane:"):
+            out.append(s)
+    return out
 
 
 def _marker_present(msgs: Any, marker: str) -> bool:
@@ -424,6 +536,58 @@ def _find_carrier(msgs: Any, header: str) -> Optional[int]:
     return idx
 
 
+# ---------------------------------------------------------------------------
+# Parity (shown vs injected) — measured against the DISPLAY edge, never the
+# injector's own envelope object
+# ---------------------------------------------------------------------------
+
+def _display_lane_for(emit_lane: str) -> str:
+    """emit lane -> the display lane that renders it."""
+    ln = str(emit_lane or "").strip().lower()
+    return _DISPLAY_LANE.get(ln, ln)
+
+
+def _display_groups(envs: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Group carrier blocks by DISPLAY lane, joined the way the display joins."""
+    groups: Dict[str, List[str]] = {}
+    order: List[str] = []
+    for env in envs:
+        dl = _display_lane_for(str(env.get("lane") or ""))
+        if dl not in groups:
+            groups[dl] = []
+            order.append(dl)
+        groups[dl].append(str(env.get("block") or ""))
+    return {dl: "\n\n".join(groups[dl]) for dl in order}
+
+
+def _shown_sha(display_lane: str, session_id: str) -> str:
+    """sha8 of the bytes the DISPLAY edge renders for this lane (from the store).
+
+    Calls `gate.registration._lane_display_material` — the display edge's own
+    path — so a display-side byte flip makes parity 0 measurable.
+    """
+    try:
+        from ...gate import registration as _reg
+        from ... import pre_render as _pr
+
+        rec = _pr.read_lane_material(str(session_id or ""),
+                                     str(display_lane or "")) or {}
+        if not isinstance(rec, dict) or not rec:
+            return ""
+        blocks = [str(b) for b in (rec.get("blocks") or [])
+                  if str(b or "").strip()]
+        material = str(rec.get("text") or "")
+        if not blocks:
+            blocks = [material] if material.strip() else []
+        if not blocks:
+            return ""
+        shown = _reg._lane_display_material(str(display_lane or ""), material,
+                                            str(session_id or ""), blocks=blocks)
+        return _ee.sha8(shown) if str(shown or "") else ""
+    except Exception:  # noqa: BLE001 — parity never breaks delivery
+        return ""
+
+
 def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
             log: Any) -> int:
     if not isinstance(request, dict):
@@ -431,10 +595,12 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
     msgs = request.get("messages")
     if not isinstance(msgs, list):
         return 0
-    if not enabled():
-        return 0
     sid = str(session_id or "")
     if not sid:
+        return 0
+    if not enabled():
+        _emit(log, "unified_inject_skipped", reason="disabled",
+              session_id=sid, seam=seam)
         return 0
     t = int(turn_id or 0)
     if t <= 0:
@@ -450,38 +616,45 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
     header = _fr.platform_rule_marker(rule_id)
     ordinal = _ordinal_for(sid, t, seam)
     recs = collect(sid, t, request, log)
-    if not recs:
-        return 0
+    fresh_envs = _build_envs(recs, sid, t, log)
+    delivered = _DELIVERED.setdefault((sid, t), {})
+    new_envs = [e for e in fresh_envs if _env_key(e) not in delivered]
     carrier_idx = _find_carrier(msgs, header)
-    if carrier_idx is None:
-        # key = (session_id, turn_id, lane, sha8(block)): a block already
-        # attributed in this list OR already delivered this turn is skipped —
-        # the same render is never injected twice in one turn, even when the
-        # host rebuilds the request between calls.
-        delivered = _DELIVERED.get((sid, t)) or set()
-        keep = []
-        for rec in recs:
-            lane = str(rec.get("lane") or "")
-            try:
-                probe = _ee.compose_blocks(lane, rec.get("blocks") or [])
-            except Exception:  # noqa: BLE001
-                probe = ""
-            marker = _ee.sub_marker(lane, probe) if probe else ""
-            if marker and (marker in delivered or _marker_present(msgs, marker)):
-                continue
-            keep.append(rec)
-        recs = keep
-        if not recs:
-            return 0
-    envs = _build_envs(recs, sid, t, log)
-    if not envs:
+    if carrier_idx is None and not new_envs:
+        # Decision (v6.34.1 C3): with no NEW block, the per-turn dedupe
+        # suppresses re-injection into a rebuilt message list — a block
+        # delivered this turn is never injected twice.
+        if delivered:
+            _emit(log, "unified_inject_skipped", reason="already_delivered",
+                  session_id=sid, seam=seam, turn_id=t)
         return 0
-    envs = _apply_cap(envs, max_chars(), log)
-    if not envs:
+    if carrier_idx is not None:
+        # MERGE (never rebuild): every block already delivered this turn +
+        # the newly collected ones; key (lane, sha8(block)) is unique.
+        merged = list(delivered.values()) + new_envs
+    else:
+        # a list that carries no carrier gets only the UNDELIVERED blocks
+        merged = list(new_envs)
+    order = {ln: i for i, ln in enumerate(_ee.lane_order())}
+    merged.sort(key=lambda r: order.get(str(r.get("lane") or ""), len(order)))
+    if not merged:
         return 0
-    carrier = _carrier_text(envs)
+    final_envs = _apply_cap(merged, max_chars(), log)
+    if not final_envs:
+        return 0
+    carrier = _carrier_text(final_envs)
     stamped = _fr.mark_platform_rule(rule_id, carrier)
     carrier_sha = _sha(stamped)
+    # Nothing may leave a carrier silently: row any sub-block the existing
+    # carrier carried and this write does not.
+    if carrier_idx is not None:
+        _old = _carrier_markers(msgs[carrier_idx].get("content"))
+        _new = {_ee.sub_marker(str(e.get("lane") or ""), e.get("block") or "")
+                for e in final_envs}
+        for _m in _old:
+            if _m not in _new:
+                _emit(log, "emit_inject_block_dropped", marker=_m,
+                      turn_id=t, call_ordinal=ordinal)
     key_ctx = ""
     try:
         key_ctx = str(_fr._rule_context_key(msgs, sid) or "")
@@ -514,26 +687,81 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
             return 0
         msg_index = len(msgs) - 1
         replaced = False
-    _LATCH[latch_key] = carrier_sha
-    lanes = [str(e.get("lane") or "") for e in envs]
-    block_shas = [str((e.get("provenance") or {}).get("sha8") or "") for e in envs]
-    _DELIVERED.setdefault((sid, t), set()).update(
-        _ee.sub_marker(str(e.get("lane") or ""), e.get("block") or "")
-        for e in envs)
+    with _LOCK:
+        _LATCH[latch_key] = carrier_sha
+        _bound(_LATCH)
+    # Record delivered per BLOCK (post-cap envs, key stays the built block's).
+    final_keys = []
+    for e in final_envs:
+        k = _env_key(e)
+        delivered[k] = e
+        final_keys.append(k)
+    live = set(final_keys)
+    for k in [k for k in delivered if k not in live]:
+        delivered.pop(k, None)
+    _bound(_DELIVERED)
+    # Audit: note the raw block for the display edge and spend the verdict ONLY
+    # now that a carrier carrying the audit block has landed.
+    audit_envs = [e for e in final_envs if str(e.get("lane") or "") == "audit"]
+    if audit_envs:
+        try:
+            from ... import pre_render as _pr
+
+            for r in recs:
+                if str(r.get("lane") or "") != "audit":
+                    continue
+                for b in (r.get("blocks") or []):
+                    _pr.note_lane_material(sid, "audit", str(b or ""),
+                                           trigger=str(r.get("trigger") or ""),
+                                           kind="anticipate")
+        except Exception:  # noqa: BLE001 — a display note never breaks delivery
+            pass
+        _new_keys = {_env_key(e) for e in new_envs}
+        if any(_env_key(e) in _new_keys for e in audit_envs):
+            _verdicts = [str(r.get("verdict") or "") for r in recs
+                         if str(r.get("lane") or "") == "audit"
+                         and str(r.get("verdict") or "")]
+            if _verdicts:
+                try:
+                    from ... import completion_audit as _ca
+
+                    if str(_ca.peek_verdict(sid) or "") == _verdicts[0]:
+                        _ca.consume_verdict(sid)
+                except Exception:  # noqa: BLE001
+                    pass
+    lanes = [str(e.get("lane") or "") for e in final_envs]
+    block_shas = [str((e.get("provenance") or {}).get("sha8") or "")
+                  for e in final_envs]
+    # C6: ONE sha convention on both rows (16 hex of sha256(stamped)).
     _emit(log, "unified_inject_assembled", session=sid, turn_id=t,
           call_ordinal=ordinal, lanes=lanes, block_shas=block_shas,
-          sha=_ee.sha8(carrier), chars=len(carrier), replaced=int(replaced))
+          carrier_sha=carrier_sha[:16], chars=len(carrier),
+          replaced=int(replaced))
     _emit(log, "unified_inject_delivered", call_ordinal=ordinal,
           msg_index=msg_index, role="system", rule_id=rule_id,
           carrier_sha=carrier_sha[:16], session_id=sid)
-    for e in envs:
-        blk = str(e.get("block") or "")
-        _emit(log, "lane_block_count", call_ordinal=ordinal,
-              lane=str(e.get("lane") or ""), blocks=1, chars=len(blk))
-        _emit(log, "emit_parity", turn_id=t,
-              inject_sha=_ee.sha8(blk),
-              shown_sha=_ee.sha8(_ee.render_envelope(e)),
-              equal=int(_ee.sha8(blk) == _ee.sha8(_ee.render_envelope(e))))
+    per_lane: Dict[str, List[str]] = {}
+    per_lane_chars: Dict[str, int] = {}
+    for e in final_envs:
+        ln = str(e.get("lane") or "")
+        per_lane.setdefault(ln, []).append(
+            str((e.get("provenance") or {}).get("sha8") or ""))
+        per_lane_chars[ln] = per_lane_chars.get(ln, 0) + len(
+            str(e.get("block") or ""))
+    for ln, shas in per_lane.items():
+        _emit(log, "lane_block_count", call_ordinal=ordinal, lane=ln,
+              blocks=len(shas), block_shas=shas, chars=per_lane_chars[ln])
+    if "frontier" in per_lane:
+        # C5: actual-delivery row (the note-time row is `..._noted`).
+        _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,
+              lane="frontier", blocks=len(per_lane["frontier"]),
+              chars=per_lane_chars.get("frontier", 0), session_id=sid)
+    for disp_lane, injected in _display_groups(final_envs).items():
+        inject_sha = _ee.sha8(injected)
+        shown_sha = _shown_sha(disp_lane, sid)
+        _emit(log, "emit_parity", turn_id=t, lane=disp_lane,
+              inject_sha=inject_sha, shown_sha=shown_sha,
+              equal=int(bool(shown_sha) and inject_sha == shown_sha))
     return 1
 
 
@@ -565,28 +793,30 @@ def finalize_turn(session_id: str, log: Any = None, turn_id: int = 0) -> int:
         t = int(turn_id or 0) or _turn_id(sid)
         if not sid or t <= 0:
             return 0
-        delivered = _DELIVERED.get((sid, t)) or set()
+        delivered = _DELIVERED.get((sid, t)) or {}
         ordinal = current_call_ordinal(sid, t)
         try:
             from ... import pre_render as _pr
         except Exception:  # noqa: BLE001
             return 0
-        for store_lane in ("uncensored", "frontier", "decision"):
+        for store_lane in _store_lanes(sid):
             rec = _pr.read_lane_material(sid, store_lane, turn_bound=False) or {}
             if not isinstance(rec, dict) or int(rec.get("turn") or 0) != t:
                 continue
             trigger = str(rec.get("trigger") or "")
-            emit_lane = {"uncensored": "pre_render", "frontier": "frontier"}.get(
-                store_lane, "decision" if trigger == "decision" else "midturn")
+            emit_lane = _emit_lane_for(store_lane, trigger)
             for b in (rec.get("blocks") or []):
-                try:
-                    blk = _ee.compose_blocks(emit_lane, b)
-                except Exception:  # noqa: BLE001
-                    blk = str(b or "")
-                if not blk.strip():
+                raw = str(b or "")
+                if not raw.strip():
                     continue
-                m = _ee.sub_marker(emit_lane, blk)
-                if m in delivered:
+                try:
+                    blk = _ee.compose_blocks(emit_lane, [raw])
+                except Exception:  # noqa: BLE001
+                    blk = raw
+                if not str(blk or "").strip():
+                    continue
+                key = (emit_lane.strip().lower(), _ee.sha8(blk))
+                if key in delivered:
                     continue
                 n += 1
                 _emit(log, "late_emit", lane=emit_lane, reason="no_later_call",

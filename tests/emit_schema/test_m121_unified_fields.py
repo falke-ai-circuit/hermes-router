@@ -126,11 +126,32 @@ def test_d3_validate_accepts_every_added_field():
     assert ef.validate("uncensored", shared) == []
 
 
-def test_d4_frontier_inject_and_note_are_the_same_bytes():
-    src = open(os.path.join(PLUGIN_DIR, "gate", "orchestration.py"),
-               encoding="utf-8").read()
-    assert "HS_ADVISORY_RULE_ID, _adv_emit" in src
-    assert '"frontier", _adv_emit' in src
+def test_d4_frontier_emit_carrier_carries_the_noted_bytes(monkeypatch):
+    """v6.34.1 B4: the frontier advisory is lane material now — no direct
+    `inject_platform_rule` at the note site. The ONE unified carrier carries
+    the SAME bytes the lane-material store recorded (one compose builder)."""
+    from hermes_router import pre_render as _pr
+    from hermes_router.features.banners import unified_inject as _ui
+
+    sid = "m121-d4"
+    _ui.reset_state()
+    _pr.clear_state()
+    monkeypatch.setattr(_ui, "_section",
+                        lambda: {"emit_inject_enabled": True,
+                                 "emit_inject_max_chars": 8000})
+    monkeypatch.setattr(_pr, "_turn_id", lambda s: 7)
+    block = ef.compose("frontier", FRONTIER_MATERIAL)
+    _pr.note_lane_material(sid, "frontier", block, trigger="risk")
+    req = {"messages": [{"role": "user", "content": "hi"}]}
+    assert _ui.inject_turn_emit(req, sid, turn_id=7,
+                                seam="llm_request") == 1
+    carriers = [m for m in req["messages"]
+                if "unified_emit_envelope" in str(m.get("content") or "")]
+    assert len(carriers) == 1
+    body = str(carriers[0].get("content") or "")
+    assert block in body
+    rec = _pr.read_lane_material(sid, "frontier")
+    assert rec.get("blocks") == [block]
 
 
 def test_a1_prompts_carry_the_field_grammar():

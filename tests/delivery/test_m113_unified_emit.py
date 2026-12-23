@@ -360,11 +360,7 @@ def test_c3_orchestration_injects_the_same_string_it_notes():
     assert src.count('"\\n\\n".join(_envs_a)') == 1
     assert _mt_text_used(src)
     assert _mt_text_used(src, "_mt_text_a")
-    # frontier: the noted block is still the ONE compose builder's block
-    assert 'compose("frontier"' in src
-    assert '"frontier", _adv_emit' in src
     # and NO lane injects itself any more
-    assert "HS_ADVISORY_RULE_ID, _adv_emit" not in src
     assert "MIDTURN_ADVISORY_RULE_ID" not in src
 
 

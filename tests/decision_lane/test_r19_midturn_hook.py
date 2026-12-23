@@ -157,17 +157,17 @@ def test_flush_via_on_llm_execution_middleware(_env, monkeypatch):
                                   session_id=SID)
     assert out == "RESULT"
     msgs = seen["msgs"]
-    # M40-08: the advisory envelope is a PLATFORM carrier — it lands on the
-    # `system` channel through frames.inject_platform_rule, never as an
-    # assistant-role append (that reads as the model's own speech). Pin
-    # re-pointed, not deleted: the delivery still must happen, once.
+    # v6.34.1 §A: the midturn advisory is lane material — it rides the ONE
+    # unified carrier on the `system` channel, never an assistant-role append.
     assert msgs[-1]["role"] == "system"
-    assert dmt.ADVISORY_HEADER in msgs[-1]["content"]
-    assert "[PLATFORM RULE: midturn_advisory_envelope" in msgs[-1]["content"]
+    joined = "\n".join(str(m.get("content") or "") for m in msgs)
+    assert "unified_emit_envelope" in joined
+    assert "\u25c7lane:midturn:" in joined
+    assert dmt.ADVISORY_HEADER in joined
     assert not [m for m in msgs
                 if m.get("role") == "assistant"
                 and dmt.ADVISORY_HEADER in str(m.get("content") or "")]
-    # original request untouched (advisory appended to a COPY)
+    # original request untouched (carrier appended to a COPY)
     assert len(request["messages"]) == 1
     # SEAM 1 ledger row carries seam=terminal
     row = _rows(_env)[-1]

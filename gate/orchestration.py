@@ -472,27 +472,6 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     _decl_injected = bool(_hub()._dispatcher_pre.declaration_inject_pass(request))
     except Exception:  # noqa: BLE001 — injection must never break the seam
         pass
-
-    # Reflex lane (weighted options): deliver a reading parked by the midturn seam onto the
-    # REQUEST surface — the agent sees it while composing the next step, and it is never
-    # persisted as a stored message (a stored note gets restated, not acted on). Folded into
-    # the same {"request": ...} contract as the identity rule so every early return below
-    # still propagates it.
-    try:
-        from .. import reflex_lane as _rl
-
-        # Every-call mode (Goran 2026-10-26): the reading is produced from the LIVE request,
-        # on every model call, so the main model never has to re-interpret its own transcript
-        # to know what the choice is. Parked readings (midturn seam) are consumed first if
-        # present — they carry an earlier, cheaper vantage.
-        _rsid = _hub()._session_id_from_context(**context)
-        _reflex_delivered = _rl.inject_pass(request, session_id=_rsid)
-        if not _reflex_delivered:
-            _reflex_delivered = _rl.run_on_request(request, session_id=_rsid)
-        if _reflex_delivered:
-            _hs_rule_injected = True
-    except Exception:  # noqa: BLE001 — delivery must never break the seam
-        pass
     try:
         def _deliver(payload):
             """DELIVER the declaration contract on a COPY of the payload.
@@ -722,6 +701,23 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             _acturn.note_turn_open(
                 _hub()._session_id_from_context(**context), content)
         except Exception:  # noqa: BLE001 — ledger never breaks the PRE seam
+            pass
+
+        # Reflex lane (weighted options): v6.34.1 §A — the READING is folded
+        # into the unified carrier as decision-lane material, so this runs
+        # AFTER `advance_turn_identity`: lane material is turn-bound and a
+        # note written before the advance carried the previous turn's id and
+        # was never collected for this call.
+        try:
+            from .. import reflex_lane as _rl
+
+            _rsid = _hub()._session_id_from_context(**context)
+            _reflex_delivered = _rl.inject_pass(request, session_id=_rsid)
+            if not _reflex_delivered:
+                _reflex_delivered = _rl.run_on_request(request, session_id=_rsid)
+            if _reflex_delivered:
+                _hs_rule_injected = True
+        except Exception:  # noqa: BLE001 — delivery must never break the seam
             pass
 
         # ------------------------------------------------------------------
@@ -5072,8 +5068,11 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # consult ran, never that the text reached the model. One row per
             # inject: chars is the block actually handed over.
             try:
+                # v6.34.1 C5: NOTE time only — the actual-delivery row
+                # `frontier_advisory_injected` is written by the unified
+                # injector when the block lands in a carrier.
                 _hub()._log_route(
-                    "PRE", event_detail="frontier_advisory_injected",
+                    "PRE", event_detail="frontier_advisory_noted",
                     chars=len(_adv_emit or ""),
                     session_id=str(session_id or ""))
             except Exception:  # noqa: BLE001 — observability never blocks delivery

@@ -143,18 +143,24 @@ def test_a_generic_move_leading_never_claims_take_this():
 
 
 def test_the_reading_carries_an_integration_contract_like_the_frontier_lane(monkeypatch):
-    """The model must be told how to treat a reflex, not left to infer it from shape."""
+    """The model must be told how to treat a reflex, not left to infer it from shape.
+    v6.34.1 §A: the READING folds into the unified carrier as decision-lane
+    material; the CONTRACT stays a standing rule (DECISION_RULE_ID)."""
     from hermes_router import frames as fr
+    from hermes_router import pre_render as pr
 
     monkeypatch.setattr(rl, "_transport", lambda *a, **k: _dist(0.8, 0.12, 0.05, 0.03))
     rl.clear()
     req = _req()
-    assert rl.run_on_request(req, session_id="c1", cfg=_cfg(shape="evidence")) is True
+    rl.run_on_request(req, session_id="c1", cfg=_cfg(shape="evidence"))
+    rec = pr.read_lane_material("c1", "decision", turn_bound=False)
+    assert rec.get("kind") == "advisory" and rec.get("trigger") == "decision"
     joined = "\n".join(str(m.get("content") or "") for m in req["messages"])
-    assert fr.DECISION_RULE_MARKER in joined
+    # v6.34.1 §A: the CONTRACT stays a standing platform rule; the READING is
+    # lane material and must NOT be appended to the request by this seam.
     assert fr.platform_rule_marker(fr.DECISION_RULE_ID) in joined
-    # the three things the model has to know: it is its own, it is not an order,
-    # and a deviation must be deliberate rather than silent
+    assert not [m for m in req["messages"]
+                if "[PLATFORM RULE: reflex_" in str(m.get("content") or "")]
     assert "yours the way a reflex is yours" in joined
     assert "does not require agreement" in joined
     assert "not a silent drift" in joined

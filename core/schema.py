@@ -109,6 +109,8 @@ _V1_KEYS: Tuple[Key, ...] = (
     # DARK BY DEFAULT — `false` is byte-identical to HEAD feb76dd, and every
     # invalid or unreadable value resolves to that same default.
     _k("pre_render_enabled", bool, False),
+    # Compat key only: carrier channel is ALWAYS system (tool/user arms deleted);
+    # the value is still normalised + recorded by pre_render.injection_shape.
     _k("pre_render_injection", str, "system"),
     _k("pre_render_ceiling_s", float, 45.0),
     _k("pre_render_prompt_chars", int, 12000),

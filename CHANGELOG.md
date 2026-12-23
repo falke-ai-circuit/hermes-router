@@ -1,5 +1,50 @@
 # Changelog
 
+## 6.34.1 — review round 1 fixes (carrier survives the second seam; fold)
+
+- **B1 — merge, not rebuild.** The unified injector keeps the delivered env
+  list per `(session, turn)` and a later seam MERGES new blocks by
+  `(lane, sha8(block_bytes))`, replacing only on key repeat. A fresh collect at
+  seam 2 can no longer erase the audit-anticipate block whose verdict seam 1
+  consumed; the verdict is consumed only when a carrier carrying the audit
+  block actually lands. A row is written whenever any block leaves the carrier.
+- **§A owner ruling — reflex READING folds.** `reflex_lane` no longer injects
+  a loose `[PLATFORM RULE: reflex.<n>]`; the reading is noted as
+  `note_lane_material(sid, "decision", ...)` and rides the ONE carrier
+  (`◇lane:decision:<sha8>`). The standing `DECISION_RULE_ID` CONTRACT stays a
+  direct standing rule. The reflex seam now runs AFTER `advance_turn_identity`
+  so the note is turn-bound to the call's live turn.
+- **B3 — adapter-only lanes.** `_store_records`/`finalize_turn` derive the
+  lane set from `emit_envelope.registered_lanes()` + the store's lane keys; a
+  new lane touches ONE file (its adapter).
+- **B4/D4 — stale pins rewritten.** `test_m121_unified_fields.py` D4 is now a
+  behavioural carrier-sha pin; r19/r72 pins assert the carrier (`◇lane:...`)
+  instead of the deleted direct `midturn_advisory_envelope`; the m113
+  source-text pin is deleted.
+- **C1 — emit_parity real.** `shown_sha` is derived from the display-edge
+  bytes (not the same object the injector hashed), with a one-byte negative
+  control pin.
+- **C2 — trim whole-line.** `_trim_block` trims only whole BODY lines, never
+  above `**BODY**`, reserves the separator, drops an over-cap field-only block
+  whole; no mid-field cut and no target+1 overflow.
+- **C3 — per-block dedupe.** Delivered key is `(session, turn, lane,
+  sha8(block_bytes))` per block; only undelivered blocks are injected; skipped
+  rebuilds write `unified_inject_skipped` (`already_delivered`); `_LATCH` and
+  `_DELIVERED` are bounded per session.
+- **C4 — audit display edge.** New `audit_anticipate_display` knob
+  (`off|banner|render`) + `LANE_DISPLAY_SPECS["audit"]` so the anticipate
+  block can be shown and judged.
+- **C5/C6 — telemetry.** `frontier_advisory_noted` is the note-time row; the
+  actual-delivery row `frontier_advisory_injected` comes from the injector;
+  both `unified_inject_assembled` and `unified_inject_delivered` log the same
+  16-hex `carrier_sha`; `lane_block_count` logs the true block count per lane;
+  `emit_inject_enabled=false` writes `unified_inject_skipped` (`disabled`).
+- **Docs**: `pre_render_injection` documented as a compat key (carrier is
+  always `system`); `docs/mechanisms.md` merge rule + response-dependent
+  trigger claim corrected; `docs/lanes.md` render is note-only;
+  `docs/module-map.md` rows for `unified_inject.py` + `emit_envelope.py`;
+  `docs/EMIT-SPEC.md` §10 states the merge rule and per-block key.
+
 ## 6.34.0 — unified pre-call emit injector + POST-anticipate + EMIT-ENVELOPE/1
 
 - **One pre-call injector** (`features/banners/unified_inject.py`,

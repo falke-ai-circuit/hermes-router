@@ -76,7 +76,15 @@ into context:
 - **Fail-open.** Whole body wrapped; a raising adapter costs that one block
   (`emit_inject_failed` row); the request is left byte-identical on failure.
 - **Channel.** `system` only. The old `pre_render_injection` tool/user arms
-  are deleted; the knob is read by nobody.
+  are deleted; the key remains as a compat knob that `pre_render.injection_shape`
+  still normalises and `note_envelope` records (`shape`) for telemetry, but it
+  no longer selects a carrier role — every lane emits on `system`.
+- **Merge, never rebuild.** The delivered env list is kept per
+  `(session, turn)`; a later seam MERGES its newly collected blocks into that
+  list by `(lane, sha8(block_bytes))`, replacing only where the key repeats
+  (v6.34.1: a fresh collect at seam 2 used to erase the audit block whose
+  verdict seam 1 had consumed). The audit verdict is consumed ONLY when a
+  carrier that actually carries the audit block lands.
 
 POST is split in two (no last-call signal exists):
 
@@ -89,11 +97,11 @@ POST is split in two (no last-call signal exists):
   edge; the verdict is stashed via `stash_verdict` and consumed as the next
   call's `audit` block instead of the deleted `dispatcher_pre`
   `_audit_delivery_pass` path.
-- Response-dependent triggers (`closure`, `risk_report`, `negative_low_effort`)
-  stay post-generation: their emit is injected on the next call of the SAME
-  turn if one exists (tool loop), else in the next turn's envelope; when no
-  later call exists `finalize_turn` writes one `late_emit` row per block and
-  the block is excluded from any same-turn claim.
+- **Response-dependent triggers (`closure`, `risk_report`,
+  `negative_low_effort`).** No lane writes them as material today: they are
+  post-generation facts and nothing turns them into a block, so no delivery
+  claim is made for them. `finalize_turn` can only report blocks that a store
+  lane actually holds.
 
 Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 `lane_block_count`, `late_emit`, `emit_inject_truncated`, `emit_inject_failed`,
