@@ -22,6 +22,7 @@ if _P not in sys.path:
 import hermes_router as plugin  # noqa: E402
 from hermes_router import (anchor_exec, decision_midturn,  # noqa: E402
                            debug_banner as DB, router_core)
+from hermes_router.core import state  # noqa: E402
 
 SID = "s-r34-12-cap"
 BIG = "ORIENTATION head " + ("detail " * 700) + "TAILSENTINEL"
@@ -43,10 +44,19 @@ def _sink(monkeypatch):
                         raising=True)
     monkeypatch.setattr(decision_midturn, "flush_and_scan",
                         lambda sid, req: [], raising=True)
+    # v6.34.2: the advisory budget is a LIVE config knob (8000 on some
+    # profiles), so the pin fixes it here — the test asserts the SEAM cap,
+    # not whatever the running profile happens to configure.
+    monkeypatch.setattr(anchor_exec, "advisory_char_budget", lambda: 1800,
+                        raising=True)
     return rows
 
 
 def _drive(monkeypatch, answer, text="R34-12 dispatch: implement item 8 and commit."):
+    # v6.34.2: the anchor advisory is lane material now — the unified carrier is
+    # turn-bound (`turn_id == 0` injects nothing), so the test has to establish
+    # the turn the way the llm_request seam does on live traffic.
+    state.advance_turn_identity(SID, text)
     env = {"kind": "orientation", "answer": answer, "producer": "p",
            "route_id": "r-12", "limitations": "", "model": "m", "cost": 0.0}
     monkeypatch.setattr(anchor_exec, "maybe_execute_anchored",

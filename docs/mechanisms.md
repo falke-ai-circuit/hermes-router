@@ -88,11 +88,15 @@ into context:
 
 POST is split in two (no last-call signal exists):
 
-- **POST-anticipate** (pre-call, injected): the `audit` block, `kind
-  "anticipate"`, trigger `work_mass` only. Material = the prior stashed audit
-  verdict (consumed once by `collect()`) + work_mass facts + armed
-  closure/risk flags. It speaks in imperatives about what is KNOWN and is
-  never labelled a verdict.
+- **POST-anticipate** (the `audit` lane's material, carried on the pre-call
+  carrier): the `audit` block, `kind "anticipate"`, trigger `work_mass` only.
+  Material = the prior stashed audit verdict (consumed once by `collect()`) +
+  work_mass facts + armed closure/risk flags. It speaks in imperatives about
+  what is KNOWN and is never labelled a verdict. **POST itself is not moved:**
+  `completion_audit.audit_gate` still runs at the delivery edge
+  (`gate/orchestration.py::on_transform_llm_output`), so no verdict on the
+  answer being composed exists pre-call — the live ledger shows 0 post-bounce
+  `audit` lane rows. Nothing here claims a pre-call audit verdict.
 - **POST-verify** (unchanged): `completion_audit.audit_gate` at the delivery
   edge; the verdict is stashed via `stash_verdict` and consumed as the next
   call's `audit` block instead of the deleted `dispatcher_pre`

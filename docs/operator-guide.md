@@ -103,8 +103,9 @@ Fail-open is silent by design — the turn always delivers. Signs to check:
 | `render_display` | `off` | uncensored lane emit level: `off | banner | render` |
 | `decision_advisory_display` | `off` | decision lane emit level: `off | banner | render` |
 | `frontier_consult_display` | `off` | frontier lane emit level: `off | banner | render` |
+| `audit_anticipate_display` | `off` | audit-anticipate lane emit level: `off | banner | render` |
 | `pre_render_enabled` | false | arm PRE render + POST assimilation (fail-closed: unset/unreadable = off) |
-| `pre_render_injection` | `system` | channel for the injected render: tool / system / user |
+| `pre_render_injection` | `system` | channel for the injected render — system only (the tool/user arms are gone; the value is accepted for compat and ignored) |
 | `pre_render_ceiling_s` | 45.0 | wall ceiling (seconds) for one PRE render; clamped to 165 |
 | `pre_render_prompt_chars` | 12000 | injected render body ceiling in chars (head+tail) |
 | `render_history_chars` | 4000 | conversation-history block ceiling for the render prompt; 0 = off |

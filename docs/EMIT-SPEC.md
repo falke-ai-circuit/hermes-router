@@ -22,6 +22,7 @@ line (`features/banners/turn_record.py::_render_cells`).
 | uncensored | `render_display` | `off \| banner \| render` | `off` |
 | decision | `decision_advisory_display` | `off \| banner \| render` | `off` |
 | frontier | `frontier_consult_display` | `off \| banner \| render` | `off` |
+| audit | `audit_anticipate_display` | `off \| banner \| render` | `off` |
 
 - **off** — nothing at all for that lane: no banner line, no block.
 - **banner** — the lane's banner line only, in the turn's ONE banner block

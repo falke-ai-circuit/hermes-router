@@ -1681,6 +1681,26 @@ def _lane_display_pick(body, decision, session_id: str,
             return picked
         _blocks = [str(b) for b in (rec.get("blocks") or [])
                    if str(b or "").strip()]
+        # v6.34.2 §B: the display shows the DELIVERED (post-cap) bytes when the
+        # injector recorded them for this turn; the store blocks are the
+        # fallback (injector off / no carrier / no record).
+        _shown_blocks: list = []
+        try:
+            _fn_sb = getattr(_prer_l, "shown_blocks", None)
+            if callable(_fn_sb):
+                _shown_blocks = [str(b) for b in (
+                    _fn_sb(str(session_id or ""), lane) or [])
+                    if str(b or "").strip()]
+        except Exception:  # noqa: BLE001 — a display view never blocks a block
+            _shown_blocks = []
+        if _shown_blocks:
+            _blocks = _shown_blocks
+            material = "\n\n".join(_blocks)
+            picked["material_chars"] = len(material)
+            picked["render_chars"] = len(material)
+            _sha = hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()
+            picked["material_sha"] = _sha
+            picked["render_sha"] = _sha
         if not _blocks:
             _blocks = [material]
         picked["section"] = _lane_section_text(

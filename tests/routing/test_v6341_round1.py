@@ -245,12 +245,23 @@ def test_c3_per_block_dedupe_rebuilt_list_never_reinjects_b1():
     body2 = _carriers(req2)[0]["content"]
     assert "0.9" in body2
     assert "alpha" not in body2, "b1 must not be re-injected (per-block dedupe)"
-    # and on the ORIGINAL list the carrier is MERGED: both blocks, once each
+    # and on the ORIGINAL list the carrier is MERGED in place — from the blocks
+    # the carrier ALREADY holds, never from the turn-wide delivered map
+    # (v6.34.2 §A). b2 was delivered to the rebuilt list, so it is NOT
+    # re-delivered here; b1 stays exactly once.
     n3 = ui.inject_turn_emit(req, SID, turn_id=7, seam="llm_execution")
     assert n3 == 1
     body3 = _carriers(req)[0]["content"]
-    assert body3.count("alpha") == 1 and "0.9" in body3
+    assert body3.count("alpha") == 1
+    assert "0.9" not in body3, "b2 is already delivered this turn (§A: no second copy)"
     assert len(_carriers(req)) == 1
+    # a genuinely NEW block still merges into the original carrier beside b1
+    b3 = "\u258c**DECISION.OPTIONS** gamma"
+    pr.note_lane_material(SID, "decision", b3, trigger="midturn")
+    assert ui.inject_turn_emit(req, SID, turn_id=7, seam="llm_execution") == 1
+    body4 = _carriers(req)[0]["content"]
+    assert body4.count("alpha") == 1 and "gamma" in body4
+    assert "0.9" not in body4
 
 
 def test_c3_no_new_block_rebuilt_list_suppressed_and_rowed():

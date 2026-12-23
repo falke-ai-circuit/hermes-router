@@ -44,26 +44,36 @@ def _cfg(**kw):
 
 
 def test_evidence_shape_is_refused_and_the_reading_lands_in_system(monkeypatch):
-    """M40-07: `evidence` is refused at the code level, not rewritten silently.
+    """M40-07 + v6.34.1 §A: `evidence` is refused at the code level, not
+    rewritten silently.
 
     The old shape appended the reading into the last tool result — the channel a
-    parent agent treats as its child's ground truth. The tool result must stay
-    byte-identical and the reading must arrive exactly once, as `system`."""
+    parent agent treats as its child's ground truth. The tool result stays
+    byte-identical, the standing contract arrives as `system`, and the reading
+    itself is decision-lane material now: it rides the ONE unified carrier, never
+    a direct append beside the contract.
+    """
+    from hermes_router import frames
+    from hermes_router import pre_render as pr
+
     monkeypatch.setattr(rl, "_transport", lambda *a, **k: _dist(0.8, 0.12, 0.05, 0.03))
     rl.clear()
     req = _req()
     before = len(req["messages"])
     assert rl.run_on_request(req, session_id="s1", cfg=_cfg(shape="evidence")) is True
-    # two new messages: the standing contract + the reading, both `system`
+    # ONE new message: the standing contract, on `system`. The reading is lane
+    # material — the carrier carries it, not this surface.
     new = req["messages"][before:]
-    assert len(new) == 2
+    assert len(new) == 1
     assert all(m["role"] == "system" for m in new)
+    assert frames.platform_rule_marker(frames.DECISION_RULE_ID) in str(new[0]["content"])
+    assert rl._FENCE_HEAD not in str(new[0]["content"]), (
+        "the reading is lane material; only the standing contract is direct")
     tool_msg = [m for m in req["messages"] if m.get("role") == "tool"][-1]
     assert tool_msg["content"] == BODY, "the evidence channel is never written"
-    # the fenced block is the READING; the standing rule quotes the same marker
-    reading = [m for m in new if rl._FENCE_HEAD in m["content"]]
-    assert len(reading) == 1
-    assert dx.HEAD_FRAME in reading[0]["content"]
+    rec = pr.read_lane_material("s1", "decision", turn_bound=False)
+    assert dx.HEAD_FRAME in (rec.get("text") or ""), (
+        "the reading is the decision-lane material the carrier injects")
 
 
 def test_user_shape_is_refused_and_delivers_in_system(monkeypatch):
@@ -231,7 +241,7 @@ def test_the_refused_shape_is_recorded_so_the_config_migration_can_be_counted(mo
     delivered = {}
 
     def _spy(sid, event, **fields):
-        if event == "reflex_weights_delivered":
+        if event == "reflex_reading_noted":
             delivered.update(fields)
 
     monkeypatch.setattr(rl, "_log", _spy)

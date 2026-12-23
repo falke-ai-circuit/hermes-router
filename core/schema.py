@@ -122,6 +122,15 @@ _V1_KEYS: Tuple[Key, ...] = (
     # Same vocabulary as render_display (off|banner|render), default off.
     _k("decision_advisory_display", str, "off"),
     _k("frontier_consult_display", str, "off"),
+    # v6.34.1 C4: the audit-anticipate lane's display level (the block) —
+    # declared here or the owner's config surface cannot turn it on.
+    _k("audit_anticipate_display", str, "off"),
+    # M139 unified pre-call emit injector: read by
+    # features/banners/unified_inject.py (KNOB_ENABLED / KNOB_MAX_CHARS) and
+    # documented in examples/config.example.yaml, but never declared — same
+    # read-but-undeclared defect as the display knobs above.
+    _k("emit_inject_enabled", bool, True),
+    _k("emit_inject_max_chars", int, 8000),
     _k("flinch_reason_gate", bool, True),
     _k("post_banner_cap_per_run", int, 3),
     _k("banner_capture_fallback_wait", int, 45),

@@ -1,5 +1,35 @@
 # Changelog
 
+## 6.34.2 — review round 2 fixes (seam-2 re-delivery, shown==injected bytes)
+
+- **§A — seam 2 merges on the replaced carrier, not the turn-wide map.** The
+  merge basis is now the blocks the carrier BEING REPLACED actually carries
+  (its `◇lane:<id>:<sha8>` markers resolved back to delivered envs) plus the
+  new envs; `_DELIVERED` is never pruned to the live carrier's keys, so a
+  block delivered earlier in the turn stays delivered. Replaying the live
+  sequence (`api_1798046184_4cdd625d` turn 1: ordinal 3 `34bed559` msg 7,
+  ordinal 4 `5a22e9d3` + `34bed559` msg 8) on a rebuilt list no longer
+  re-delivers the earlier block; same for the turn-2 frontier block
+  (msg 9 → msg 13).
+- **§B — shown == injected byte-for-byte.** The merged carrier renders in the
+  DECLARED lane order (`EMIT_LANE_ORDER`) with blocks in store order inside a
+  lane, so carrier bytes and the display section agree; the display edge now
+  reads the injector's post-cap blocks (`pre_render.shown_blocks`), so a
+  cap-trimmed block is shown trimmed instead of compared at full length.
+- **C1/C2 — pins rewritten to the folded behaviour.**
+  `test_r64_reflex_weighted_options` asserts the reading is decision-lane
+  material (`read_lane_material`) with only `DECISION_RULE_ID` direct;
+  `test_r34_item12_anchor_seam_cap` establishes the turn the advisory needs
+  and pins the budget the seam test is about.
+- **D1 — read-but-undeclared knobs declared.** `audit_anticipate_display`
+  (core/schema.py, plugin.yaml, examples/config.example.yaml, docs), plus the
+  two M139 injector knobs the example already documented
+  (`emit_inject_enabled`, `emit_inject_max_chars`).
+- **D2/D4/D5 — docs + row names honest.** `docs/operator-guide.md` states
+  `pre_render_injection` is system-only; `reflex_weights_delivered` is renamed
+  `reflex_reading_noted` (it means NOTED as lane material, not delivered);
+  `docs/mechanisms.md` no longer claims a pre-call POST audit verdict.
+
 ## 6.34.1 — review round 1 fixes (carrier survives the second seam; fold)
 
 - **B1 — merge, not rebuild.** The unified injector keeps the delivered env

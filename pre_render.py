@@ -676,6 +676,57 @@ def note_lane_material(session_id: str, lane: str, text: Any, *,
         pass
 
 
+def note_shown_blocks(session_id: str, lane: str, blocks: Any) -> None:
+    """Record the post-cap blocks the carrier actually carried (display view).
+
+    `note_lane_material` holds what a lane NOTED (pre-cap). The delivery edge
+    must show the bytes the MODEL was handed, so the unified injector writes
+    them here after `_apply_cap`; the display picker and `emit_parity` read
+    this view first and fall back to the store blocks (v6.34.2 §B). Same turn
+    only — a record for another turn is left alone. Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        bl = [str(b) for b in (blocks or []) if str(b or "").strip()]
+        if not sid or not ln or not bl:
+            return
+        turn = int(_turn_id(sid) or 0)
+        if turn <= 0:
+            return
+        with _MAT_LOCK:
+            rec = _LANE_MATERIAL.get((sid, ln))
+            if (not isinstance(rec, dict)
+                    or int(rec.get("turn") or 0) != turn):
+                return
+            rec["shown_blocks"] = list(bl)
+            rec["shown_turn"] = turn
+    except Exception:  # noqa: BLE001 — a display view never breaks delivery
+        pass
+
+
+def shown_blocks(session_id: str, lane: str) -> List[str]:
+    """The delivered (post-cap) blocks for this session/lane/turn, or []."""
+    try:
+        sid = str(session_id or "")
+        ln = str(lane or "").strip().lower()
+        if not sid or not ln:
+            return []
+        cur_turn = int(_turn_id(sid) or 0)
+        with _MAT_LOCK:
+            rec = _LANE_MATERIAL.get((sid, ln))
+            if not isinstance(rec, dict):
+                return []
+            bl = [str(b) for b in (rec.get("shown_blocks") or [])
+                  if str(b or "").strip()]
+            st = int(rec.get("shown_turn") or 0)
+        if not bl or st <= 0 or cur_turn <= 0 or st != cur_turn:
+            return []
+        return bl
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def material_lanes(session_id: str) -> List[str]:
     """Store lanes that currently hold material for this session (note order).
 

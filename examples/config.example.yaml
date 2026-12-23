@@ -222,6 +222,7 @@ hermes_router:
   debug_banner: false              # bool|int | default false | spend/decision banners on delivered output (true, or 0-3 verbosity); unset = off
   decision_advisory_display: "off" # str | default off | decision-lane emit level: off | banner | render; unset = off
   frontier_consult_display: "off"  # str | default off | frontier-lane emit level: off | banner | render; unset = off
+  audit_anticipate_display: "off"  # str | default off | audit-anticipate lane emit level: off | banner | render; unset = off
   on_demand_routing: false         # bool | default false | kill switch: route only on demand; unset = automatic routing allowed
   on_demand_aux_classify: false    # bool | default false | kill switch: aux classify only on demand; unset = automatic
   flinch_reason_gate: true         # bool | default true | censorship-vs-technical verdict gate; unset = on

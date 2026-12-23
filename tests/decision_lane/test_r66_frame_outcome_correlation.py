@@ -151,8 +151,13 @@ def test_frame_index_measures_the_transcript_not_our_own_injection(monkeypatch):
     req = _req()
     before = len(req["messages"])
     rl.run_on_request(req, session_id="g9", cfg=ON)
-    # R72: two appends now - the standing integration contract, then the frame itself.
-    assert len(req["messages"]) == before + 2, "contract + frame were injected"
+    # v6.34.1 §A: ONE append — the standing integration contract. The reading
+    # itself is decision-lane material (it rides the unified carrier).
+    assert len(req["messages"]) == before + 1, "the standing contract only"
+    assert rl._FENCE_HEAD not in str(req["messages"][-1].get("content") or "")
+    from hermes_router import pre_render as pr
+    assert rl._FENCE_HEAD in (pr.read_lane_material("g9", "decision",
+                                                    turn_bound=False).get("text") or "")
     # the host rebuilds from the transcript: same base, plus what happened next
     nxt = {"messages": _req()["messages"] + [_call("patch", '{"path": "/opt/data/app/src/render.py"}')]}
     out = rl.settle("g9", nxt)
@@ -166,7 +171,7 @@ def test_delivery_log_carries_the_block_machine_readably(monkeypatch):
     seen = {}
 
     def _spy(sid, event, **fields):
-        if event == "reflex_weights_delivered":
+        if event == "reflex_reading_noted":
             seen.update(fields)
 
     monkeypatch.setattr(rl, "_log", _spy)

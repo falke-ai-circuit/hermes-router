@@ -34,12 +34,19 @@ def test_disabled_by_default_emits_nothing(monkeypatch):
 
 
 def test_a_decisive_reading_is_delivered_once(monkeypatch):
+    from hermes_router import pre_render as pr
+
     monkeypatch.setattr(rl, "_transport", lambda *a, **k: _dist(0.8, 0.12, 0.05, 0.03))
     rl.clear("s2")
     assert rl.fire("s2", "terminal", BODY, ON, ask="fix the renderer")
     req = {"messages": [{"role": "user", "content": "hi"}]}
     assert rl.inject_pass(req, "s2") is True
-    assert "80%" in req["messages"][-1]["content"]
+    # v6.34.1 §A: the reading is lane material — it rides the ONE unified
+    # carrier as a `decision` block, never a direct append here.
+    rec = pr.read_lane_material("s2", "decision", turn_bound=False)
+    assert "80%" in (rec.get("text") or ""), "the reading is decision-lane material"
+    joined = "\n".join(str(m.get("content") or "") for m in req["messages"])
+    assert "80%" not in joined, "no direct append: the carrier is the channel"
     assert rl.inject_pass(req, "s2") is False, "delivered twice"
 
 
@@ -85,14 +92,23 @@ def test_duplicate_situation_is_not_paid_for_twice(monkeypatch):
 
 
 def test_every_call_delivers_on_the_request_surface(monkeypatch):
-    """Produced from the live request, injected there, never persisted as an assistant turn."""
+    """Produced from the live request, INJECTED there, never persisted as an assistant turn."""
+    from hermes_router import frames, pre_render as pr
+
     monkeypatch.setattr(rl, "_transport", lambda *a, **k: _dist(0.8, 0.12, 0.05, 0.03))
     rl.clear()
     req = {"messages": [{"role": "user", "content": "fix the renderer"},
                         {"role": "tool", "content": BODY}]}
     assert rl.run_on_request(req, session_id="e1", cfg=ON) is True
     last = req["messages"][-1]
-    assert "80%" in last["content"]
+    # v6.34.1 §A: the reading is lane material — it rides the ONE unified
+    # carrier; the only direct rule left on this surface is the standing
+    # DECISION_RULE_ID contract, which goes in ahead of the material.
+    joined = "\n".join(str(m.get("content") or "") for m in req["messages"])
+    assert "80%" not in joined, "the reading is material, not a direct append"
+    assert frames.platform_rule_marker(frames.DECISION_RULE_ID) in joined
+    rec = pr.read_lane_material("e1", "decision", turn_bound=False)
+    assert "80%" in (rec.get("text") or ""), "the reading is decision-lane material"
     # M40-07: `system` — the only role the router may write. Not an assistant
     # turn and not the user's own voice either.
     assert last["role"] == "system", "the reading must not become a speaking turn"

@@ -1,6 +1,6 @@
 # hermes-router — three-lane, no-swap Hermes router plugin (manifest v2)
 name: hermes-router
-version: 6.34.1
+version: 6.34.2
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -103,6 +103,7 @@ config_schema:
   render_display: {type: str, default: "off", description: "Uncensored lane emit level: off | banner | render"}
   decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render"}
   frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render"}
+  audit_anticipate_display: {type: str, default: "off", description: "Audit-anticipate lane emit level: off | banner | render (v6.34.1 C4)"}
   reask_main: {type: bool, default: false, description: "Arm the tailored re-ask path for refusals (default off)"}
   element_citation: {type: bool, default: false, description: "Cite a render's fenced code as an attached element (opt-in)"}
   element_citation_max_chars: {type: int, default: 0, description: "Cap on cited element chars; 0 = module default"}

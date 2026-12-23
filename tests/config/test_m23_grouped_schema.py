@@ -162,9 +162,17 @@ def test_nothing_removed_from_v1(monkeypatch):
     _M64_ADDED_V1 = {
         "render_history_chars",
     }
-    assert len(schema._V1_KEYS) == 132, (
+    # v6.34.2 D1 — THREE keys the code already read but never declared: the
+    # audit-anticipate display knob and the M139 unified-inject pair.
+    _V6342_ADDED_V1 = {
+        "audit_anticipate_display",
+        "emit_inject_enabled",
+        "emit_inject_max_chars",
+    }
+    assert len(schema._V1_KEYS) == 135, (
         "the pre-M23 inventory is 123, +4 M56 keys = 127, "
-        "+4 M58 arm B keys = 131, +1 M64 key = 132")
+        "+4 M58 arm B keys = 131, +1 M64 key = 132, "
+        "+3 v6.34.2 D1 declared knobs = 135")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing

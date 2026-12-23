@@ -517,6 +517,29 @@ def _carrier_markers(text: Any) -> List[str]:
     return out
 
 
+def _env_marker(env: Dict[str, Any]) -> str:
+    """The sub-marker line this env puts in the carrier (post-cap bytes)."""
+    return _ee.sub_marker(str(env.get("lane") or ""), env.get("block") or "")
+
+
+def _carrier_envs(text: Any,
+                  delivered: Dict[Tuple[str, str], Dict[str, Any]]
+                  ) -> List[Dict[str, Any]]:
+    """The delivered envs a carrier ACTUALLY holds, in carrier order.
+
+    The merge basis for a carrier being replaced is the marker list inside
+    THAT carrier — never the turn-wide `_DELIVERED` map, whose blocks may have
+    been delivered to a different message list (v6.34.2 §A).
+    """
+    by_marker = {_env_marker(e): e for e in delivered.values()}
+    out: List[Dict[str, Any]] = []
+    for m in _carrier_markers(text):
+        env = by_marker.get(m)
+        if env is not None:
+            out.append(env)
+    return out
+
+
 def _marker_present(msgs: Any, marker: str) -> bool:
     for m in (msgs or []):
         if not isinstance(m, dict):
@@ -547,6 +570,15 @@ def _display_lane_for(emit_lane: str) -> str:
     return _DISPLAY_LANE.get(ln, ln)
 
 
+def _display_blocks(envs: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """Carrier blocks grouped by DISPLAY lane, in carrier order (lists)."""
+    groups: Dict[str, List[str]] = {}
+    for env in envs:
+        dl = _display_lane_for(str(env.get("lane") or ""))
+        groups.setdefault(dl, []).append(str(env.get("block") or ""))
+    return groups
+
+
 def _display_groups(envs: List[Dict[str, Any]]) -> Dict[str, str]:
     """Group carrier blocks by DISPLAY lane, joined the way the display joins."""
     groups: Dict[str, List[str]] = {}
@@ -574,8 +606,14 @@ def _shown_sha(display_lane: str, session_id: str) -> str:
                                      str(display_lane or "")) or {}
         if not isinstance(rec, dict) or not rec:
             return ""
-        blocks = [str(b) for b in (rec.get("blocks") or [])
+        # v6.34.2 §B: the display shows the DELIVERED (post-cap) blocks the
+        # carrier actually carried when the injector recorded them this turn.
+        blocks = [str(b) for b in (_pr.shown_blocks(str(session_id or ""),
+                                                   str(display_lane or "")) or [])
                   if str(b or "").strip()]
+        if not blocks:
+            blocks = [str(b) for b in (rec.get("blocks") or [])
+                      if str(b or "").strip()]
         material = str(rec.get("text") or "")
         if not blocks:
             blocks = [material] if material.strip() else []
@@ -629,14 +667,28 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
                   session_id=sid, seam=seam, turn_id=t)
         return 0
     if carrier_idx is not None:
-        # MERGE (never rebuild): every block already delivered this turn +
-        # the newly collected ones; key (lane, sha8(block)) is unique.
-        merged = list(delivered.values()) + new_envs
+        # MERGE (never rebuild) on what the carrier BEING REPLACED actually
+        # holds: its own `◇lane:` markers resolved back to the delivered envs,
+        # plus the newly collected blocks (v6.34.2 §A). Never the whole turn
+        # map — a block delivered to an EARLIER message list is not in this
+        # carrier, so it must not be re-delivered by merging it back in.
+        carried = _carrier_envs(msgs[carrier_idx].get("content"), delivered)
+        merged = carried + [e for e in new_envs
+                            if _env_marker(e) not in
+                            {_env_marker(c) for c in carried}]
     else:
         # a list that carries no carrier gets only the UNDELIVERED blocks
         merged = list(new_envs)
+    # Declared lane order, and inside a lane the STORE order (the order the
+    # display edge renders from) — so a merged carrier and the display
+    # section agree byte for byte (v6.34.2 §B).
     order = {ln: i for i, ln in enumerate(_ee.lane_order())}
-    merged.sort(key=lambda r: order.get(str(r.get("lane") or ""), len(order)))
+    store_pos = {_env_key(e): i for i, e in enumerate(fresh_envs)}
+    carried_pos = {_env_marker(e): i for i, e in enumerate(merged)}
+    merged.sort(key=lambda r: (
+        order.get(str(r.get("lane") or ""), len(order)),
+        0 if _env_key(r) in store_pos else 1,
+        store_pos.get(_env_key(r), carried_pos.get(_env_marker(r), 0))))
     if not merged:
         return 0
     final_envs = _apply_cap(merged, max_chars(), log)
@@ -691,14 +743,11 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
         _LATCH[latch_key] = carrier_sha
         _bound(_LATCH)
     # Record delivered per BLOCK (post-cap envs, key stays the built block's).
-    final_keys = []
+    # The map is the TURN's record of what left a carrier (v6.34.2 §A): it is
+    # never pruned to the live carrier's keys — a block delivered earlier in
+    # the turn stays delivered, so a later seam cannot re-collect it as new.
     for e in final_envs:
-        k = _env_key(e)
-        delivered[k] = e
-        final_keys.append(k)
-    live = set(final_keys)
-    for k in [k for k in delivered if k not in live]:
-        delivered.pop(k, None)
+        delivered[_env_key(e)] = e
     _bound(_DELIVERED)
     # Audit: note the raw block for the display edge and spend the verdict ONLY
     # now that a carrier carrying the audit block has landed.
@@ -729,6 +778,17 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
                         _ca.consume_verdict(sid)
                 except Exception:  # noqa: BLE001
                     pass
+    # §B (v6.34.2): the display edge shows what the MODEL was handed — the
+    # post-cap delivered bytes, in carrier order. Written to the lane-material
+    # store's `shown_blocks` view so the display picker and `emit_parity` read
+    # the same bytes (a cap-trimmed block can no longer be shown untrimmed).
+    try:
+        from ... import pre_render as _pr
+
+        for _dl, _blocks in _display_blocks(final_envs).items():
+            _pr.note_shown_blocks(sid, _dl, _blocks)
+    except Exception:  # noqa: BLE001 — a display note never breaks delivery
+        pass
     lanes = [str(e.get("lane") or "") for e in final_envs]
     block_shas = [str((e.get("provenance") or {}).get("sha8") or "")
                   for e in final_envs]

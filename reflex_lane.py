@@ -677,7 +677,10 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
             except Exception:  # noqa: BLE001 — capture never breaks delivery
                 logger.debug("reflex_lane PRE capture error", exc_info=True)
             _receipt(session_id, {}, None, "midturn")
-            _log(session_id, "reflex_weights_delivered", chars=len(block))
+            # v6.34.2 D4: the row means NOTED as lane material — the carrier
+            # that actually lands is written by the unified injector
+            # (`unified_inject_delivered` + `lane_block_count`).
+            _log(session_id, "reflex_reading_noted", chars=len(block))
         return bool(ok)
     except Exception:  # noqa: BLE001
         logger.debug("reflex_lane.inject_pass error", exc_info=True)
@@ -1475,7 +1478,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
                     _LAST_BLOCK.pop(next(iter(_LAST_BLOCK)))
             _remember(sid, parsed, block, n_before)
             _DELIVERED_AT[sid] = time.time()
-            _log(sid, "reflex_weights_delivered", chars=len(block),
+            _log(sid, "reflex_reading_noted", chars=len(block),
                  weights=_weights_str(parsed), margin=_margin(parsed),
                  # card_chars makes "did the reading know its role" auditable per agent:
                  # without it the only evidence was a code read, and a silent 0 stays invisible
