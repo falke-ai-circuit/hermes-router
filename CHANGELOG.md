@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.34.3 — pin the v6.34.2 D1 named delta
+
+- The v1-inventory pin now asserts `_V6342_ADDED_V1` (audit_anticipate_display, emit_inject_enabled, emit_inject_max_chars) is a subset of `_V1_KEYS` instead of leaving the three named keys unasserted behind the 135 count (review round 3 F2, non-blocking).
+
 ## 6.34.2 — review round 2 fixes (seam-2 re-delivery, shown==injected bytes)
 
 - **§A — seam 2 merges on the replaced carrier, not the turn-wide map.** The

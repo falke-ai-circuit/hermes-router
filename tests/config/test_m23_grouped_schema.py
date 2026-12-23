@@ -187,6 +187,9 @@ def test_nothing_removed_from_v1(monkeypatch):
     assert _M64_ADDED_V1 <= _v1_paths, (
         "M64 keys missing from the v1 inventory: %s"
         % sorted(_M64_ADDED_V1 - _v1_paths))
+    assert _V6342_ADDED_V1 <= _v1_paths, (
+        "v6.34.2 D1 keys missing from the v1 inventory: %s"
+        % sorted(_V6342_ADDED_V1 - _v1_paths))
 
 
 # --- 2. old names resolve via alias ---------------------------------------
