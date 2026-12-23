@@ -100,7 +100,7 @@ ignore_imports =
     #       config read path that is dead today — a behaviour change, therefore
     #       out of S1 and out of scope for a guard slice.
     #
-    # The hole is bounded to the root package name for these two modules;
+    # The hole is bounded to the root package name for this module;
     # every direct core -> hermes_router.<submodule> edge is still caught.
     hermes_router.core.telemetry -> hermes_router
 

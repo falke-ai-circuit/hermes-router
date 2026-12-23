@@ -154,8 +154,10 @@ def test_declared_claim_stages_exactly_once_across_provider_calls():
 
 def test_next_turn_declared_ask_is_not_capped_by_the_previous_turn():
     """The live failure shape: turn N staged and spent its slot, turn N+1's
-    declared ask must get its OWN slot instead of `consult_capped count=1
-    cap=1` -> staging_no_record."""
+    declared ask must get its OWN slot. Historically (pre-v6.33.0) that failed
+    with the per-task consult budget's `consult_capped count=1 cap=1` refusal
+    -> staging_no_record; the budget is gone, the slot isolation stays."""
+
     # seed the turn identity with the ask that owns turn N (the host advances
     # only when the last-user hash CHANGES from a known prior ask)
     state.advance_turn_identity(SID, state.hash_text("first ask"),

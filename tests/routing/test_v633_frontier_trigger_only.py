@@ -1,7 +1,7 @@
 """v6.33.0 — the frontier lane's emit is governed ONLY by its triggers.
 
 Owner directive: no daily spend cap, no minimum time between emits; PRE on
-complexity + impact area, POST on work volume. These six pins are the
+complexity + impact area, POST on work volume. These ten pins are the
 guard against the removed gates coming back, and against the kept triggers
 being broken by the removal:
 
@@ -258,16 +258,58 @@ def test_g_no_anchor_failure_backoff_surface(_pre_env):
 # (h) the session pre-cooldown is gone — a DIFFERENT task fires immediately
 # --------------------------------------------------------------------------
 
-def test_h_pre_cooldown_gone_second_task_fires_immediately(_pre_env):
-    first = router_core.dispatch(PLAN_ASK, session_id=SID, model="m")
-    assert first.reason == "complexity_orientation"
-    assert router_core.stage_model_swap(SID, first) is not None
+def test_h_pre_cooldown_gone_second_task_fires_immediately(monkeypatch):
+    """v6.33.0: the session pre-cooldown is gone — a second task fires NOW.
+
+    Task A's PRE runs through the REAL dispatcher_pre pass: that is the seam
+    where the parent (5fae1c8) writes the cooldown substrate
+    (state.record_staged_consult / last_staged_consult), so this pin FAILS at
+    the parent (task B is pre_cooldown-suppressed there) while router_core
+    .dispatch alone never reached that write.
+    """
+    from unittest import mock
+
+    from hermes_router import config_access, decision, dispatcher_pre, route_gate
+
+    sid = SID + "-h"
+    router_core._test_reset()
+    state.clear()
+    state.reset_turn_identity(sid)
+    route_gate.clear_declared(sid)
+    route_gate.clear_turn_claims(sid)
+    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(router_core, "_complexity_cfg",
+                        lambda: {"pre_mode": "route", "mid_mode": "route"})
+    monkeypatch.setattr(router_core, "_primary_model", lambda: "m")
+    chain = mock.Mock()
+    chain.endpoint_for.return_value = mock.Mock(model="frontier-x")
+    monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain",
+                        lambda: chain)
+    monkeypatch.setattr(config_access, "router_section", lambda: {})
+    monkeypatch.setattr(router_core, "_decision_cfg",
+                        lambda: {"enabled": True, "level": 3})
+    monkeypatch.setattr(decision, "_cfg",
+                        lambda: {"enabled": True, "level": 3})
+    monkeypatch.setattr(router_core, "pending_model_swap", lambda s: None)
+    if hasattr(router_core, "pre_cooldown_seconds"):
+        # Parent tree only: the suite conftest pins the knob to 0, which would
+        # short-circuit the very gate this pin exists to catch. Re-arm it so
+        # the removed 600s window is actually exercised.
+        monkeypatch.setattr(router_core, "pre_cooldown_seconds", lambda: 600)
+
+    # Task A — the real PRE seam (stages task A and, at the parent, records
+    # the last staged consult that armed the session cooldown).
+    assert dispatcher_pre._dispatch_pass(PLAN_ASK, sid, "m") is True
+
+    # Task B — a DIFFERENT ask in the SAME session fires immediately.
     other = ("Plan the rollout order for the billing service split, "
              "including the trade-offs of each sequencing option.")
-    second = router_core.dispatch(other, session_id=SID, model="m")
+    second = router_core.dispatch(other, session_id=sid, model="m")
     assert second.reason == "complexity_orientation", \
         "a different task in the same session must not be pre_cooldown-suppressed"
-    assert router_core.stage_model_swap(SID, second) is not None
+    assert router_core.stage_model_swap(sid, second) is not None
+    assert not hasattr(state, "last_staged_consult"), \
+        "the pre-cooldown substrate must not exist"
 
 
 # --------------------------------------------------------------------------

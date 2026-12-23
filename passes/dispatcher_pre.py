@@ -644,10 +644,12 @@ def _handle_complexity_lane(content: str, session_id: str, model: str,
             state.mark_pre_fired(session_id, _pre_turn)
         except Exception:  # noqa: BLE001
             pass
-        # Goran 2026-09-10: a frontier consult marks a task boundary —
-        # reset the POST every-N audit counter so the cadence counts
-        # turns BETWEEN consults, not absolute turns (interruption-
-        # heavy sessions kept resetting windows at turn=1).
+        # v6.33.0: the POST every-N turn cadence is deleted. The counter is
+        # now ONLY the turn-IDENTITY token mark_pre_fired() stores for
+        # pre_fired_this_turn(); zeroing it here retires the consult's turn
+        # so the next substantive turn mints a fresh identity (and the POST
+        # gate's bump on the same turn isn't compared against the PRE's
+        # ordinal).
         try:
             state.reset_substantive_turn(session_id)
         except Exception:  # noqa: BLE001

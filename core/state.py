@@ -512,10 +512,13 @@ def bump_substantive_turn(session_id: str) -> int:
 
 
 def reset_substantive_turn(session_id: str) -> None:
-    """Reset the substantive-turn counter (Goran 2026-09-10: 'signal between
-    frontier consults' — a PRE consult marks a task boundary, so the every-N
-    audit cadence restarts from the consult, not from stale absolute turns).
-    Never raises."""
+    """Zero the substantive-turn counter for this session.
+
+    v6.33.0: the every-N POST audit cadence it was introduced for
+    (Goran 2026-09-10) is deleted. The counter now exists only as the turn
+    IDENTITY token: dispatcher_pre bumps + stores it via mark_pre_fired()
+    (pre_fired_this_turn compares it) and then resets it, and the POST gate
+    bumps it for the same comparison. Never raises."""
     try:
         sid = session_id or ""
         with _TURN_COUNTER_LOCK:
