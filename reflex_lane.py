@@ -667,8 +667,11 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
         # `_ensure_rule` (frames.DECISION_RULE_ID).
         from . import pre_render as _pr
 
+        # MX2 (v6.34.9 D8): the parked leg notes `trigger="parked"` so its
+        # lane_block_schema row is distinguishable from the every-call leg
+        # (`run_on_request`, trigger `decision`); both stay lane=decision.
         _pr.note_lane_material(session_id, "decision", block,
-                               trigger="decision", kind="advisory")
+                               trigger="parked", kind="advisory")
         ok = True
         if ok:
             # M15: a delivered reading IS a PRE frame — journal it at the

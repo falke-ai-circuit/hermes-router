@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.34.9 — MX2: seam rows tokenized (`trigger`, `sha8`, `len`) + parked READING leg token
+
+- `lane_block_schema` rows now carry `trigger`, the block `sha8` (same convention as
+  `emit_envelope.sha8`) and `len` (delivered bytes) — a seam row is self-identifying
+  without joining the capture store (`features/banners/unified_inject.py:830-840`).
+- `reflex_lane.inject_pass` notes the parked reflex READING with `trigger="parked"`;
+  the every-call leg (`run_on_request`) keeps `trigger="decision"`. `_emit_lane_for("decision", ...)`
+  maps both to the decision emit lane, so the carriers are unchanged and only the row token
+  differs (the N-c gap: `lane=decision seam=llm_execution` could not distinguish the legs).
+- Pins: `tests/emit_schema/test_v6349_mx2_seam_rows.py` (5) — decision midturn MID
+  (`lane=midturn seam=llm_execution trigger=midturn`), parked READING
+  (`lane=decision seam=llm_request trigger=parked`), every-call READING
+  (`trigger=decision`), frontier MID (`lane=frontier seam=llm_execution trigger=orientation`),
+  and a POST-stashed completion verdict riding the next call's `lane=audit seam=llm_request`
+  anticipate row (no POST-seam row exists in the vocabulary).
+
 ## 6.34.8 — MX1: block-text capture store for lane_block_schema rows
 
 - New `block_capture.py`: separate sqlite store (`hermes_home/hermes_router_block_capture.db`,

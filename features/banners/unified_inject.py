@@ -238,7 +238,11 @@ def _emit_lane_for(store_lane: str, trigger: str = "") -> str:
     if ln in _STORE_TO_EMIT:
         return _STORE_TO_EMIT[ln]
     if ln == "decision":
-        return "decision" if str(trigger or "") == "decision" else "midturn"
+        # MX2 (v6.34.9 D8): trigger `parked` = the parked reflex READING leg,
+        # tokenized on the row so it is distinguishable from the every-call
+        # leg (trigger `decision`) — both share the decision emit lane.
+        return ("decision" if str(trigger or "") in ("decision", "parked")
+                else "midturn")
     return ln
 
 
@@ -823,8 +827,15 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
             _ok_s = bool(_flds_s) and all(k in _allowed_s for k in _flds_s)
         except Exception:  # noqa: BLE001 — a row never costs delivery
             _flds_s, _ok_s = [], False
+        # MX2 (v6.34.9 D8): the row carries trigger (the parked reflex READING
+        # leg is `trigger=parked`; the every-call leg is `trigger=decision`),
+        # the block sha8 and the delivered length, so a seam row is
+        # self-identifying without a join into the capture store.
         _emit(log, "lane_block_schema", lane=_ln_s,
               fields=len(_flds_s), ok=int(_ok_s),
+              trigger=str(_e_s.get("trigger") or ""),
+              sha8=str((_e_s.get("provenance") or {}).get("sha8") or ""),
+              len=len(str(_e_s.get("block") or "")),
               session=sid, turn_id=t, call_ordinal=ordinal, seam=seam)
         # MX1 (v6.34.8 D3): separate capture store holds the delivered block
         # bytes keyed by (session, turn, lane, sha8) — never inlined in a row.
