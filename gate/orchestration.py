@@ -2143,8 +2143,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                 "measurement only \u2014 body ships unchanged"),
                         ) if x)
                         if _pe_block:
+                            # MX-E (v6.34.10 D8): the uncensored POST seam —
+                            # emit the row for `_pe_block` verbatim, lane
+                            # `uncensored`, at the stash point.
                             _ca_pe.stash_verdict(str(session_id or ""),
-                                                 _pe_block)
+                                                 _pe_block,
+                                                 lane="uncensored",
+                                                 block=_pe_block)
                 except Exception:  # noqa: BLE001 — the emit never costs a delivery
                     pass
                 # ----------------------------------------------------------

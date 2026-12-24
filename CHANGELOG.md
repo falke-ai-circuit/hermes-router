@@ -1,5 +1,27 @@
 # Changelog
 
+## 6.34.10 — MX-E: seam rows at the two POST stash points (`seam="post"`)
+
+- ONE shared emitter `unified_inject.emit_block_row(log, session_id, lane, block, *,
+  seam, trigger="", turn_id=0, call_ordinal=0)` writes the `lane_block_schema` row
+  (`fields`/`ok` from `parse_fields` + `declared_labels(compose_lane(lane))`,
+  `sha8 = emit_envelope.sha8(block)`, `len = len(block)`) and the MX1 `block_capture`
+  row; the delivery loop now calls it too (same values).
+- Uncensored POST seam: `gate/orchestration.py` passes `_pe_block` verbatim with
+  `lane="uncensored"`, `seam="post"`, `trigger="post"`, `call_ordinal=0` at the
+  `stash_verdict` choke point; `turn_id = core.state.current_turn_id(session_id)`.
+- Audit POST seam: `completion_audit.stash_verdict(session_id, verdict, *, lane="audit",
+  seam="post", trigger="post", block="")` composes the verdict into the audit block via
+  the shared `unified_inject.audit_verdict_block(verdict, phase)` (TAKE/LIMITS/BODY;
+  `_audit_record` uses the same composer for the next-call anticipate block) and emits
+  the POST row. All three stash callers (`audit_gate`, `run_completion_audit_sync`
+  timed-out worker, `_consult_meta`) get the row through the one choke point.
+- `pre_render.TRIGGERS` gains `"post"` (the closed trigger vocabulary).
+- Frontier PRE orientation: no new emission (design O1) — evidence row stays
+  `seam="llm_execution"`; the trigger token path is unchanged.
+- Pins: `tests/emit_schema/test_v63410_mxe_post_seams.py` (6); MX2 M5 capture
+  assertion scoped to the delivery turn (the POST row now also writes a capture row).
+
 ## 6.34.9 — MX2: seam rows tokenized (`trigger`, `sha8`, `len`) + parked READING leg token
 
 - `lane_block_schema` rows now carry `trigger`, the block `sha8` (same convention as

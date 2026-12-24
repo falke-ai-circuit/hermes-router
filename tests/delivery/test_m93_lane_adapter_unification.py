@@ -51,7 +51,7 @@ def _knob(monkeypatch, cfg):
 def test_a1_trigger_vocabulary_is_closed():
     assert pre_render.TRIGGERS == (
         "flagged", "continuation", "declared", "risk", "complexity",
-        "orientation", "midturn")
+        "orientation", "midturn", "post")
 
 
 def test_a2_material_record_carries_lane_trigger_kind(monkeypatch):

@@ -1132,9 +1132,44 @@ def eligible(session_id: str, ask: str, response_text: str, model: str = "",
 
 # ------------------------------------------------------------ stash/pick ----
 
-def stash_verdict(session_id: str, verdict: str) -> None:
+def _mxe_row_log(phase: str, event_detail: str = "", **kw: Any) -> None:
+    """Log adapter: `emit_block_row` log shape (phase, event_detail, **fields)
+    -> the completion gate's `_log` (which routes every row as phase POST)."""
+    _log(str(event_detail or "lane_block_schema"), **kw)
+
+
+def stash_verdict(session_id: str, verdict: str, *, lane: str = "audit",
+                  seam: str = "post", trigger: str = "post",
+                  block: str = "") -> None:
+    """Stash the pending POST verdict AND emit its `lane_block_schema` row.
+
+    MX-E (v6.34.10 D8): the single choke point every POST verdict already
+    passes through. `block` is the exact block the caller composed (the
+    uncensored POST passes its `_pe_block` verbatim, `lane="uncensored"`);
+    when empty the audit block is composed from `verdict` with the shared
+    `unified_inject.audit_verdict_block(verdict, "post")`. The row is emitted
+    at the POST edge with `seam="post"`, `trigger="post"`, `call_ordinal=0`
+    (no request is in hand here — the block rides the next call's anticipate
+    carrier). Never raises.
+    """
     with _PENDING_LOCK:
         _PENDING[session_id] = (time.time(), verdict)
+    try:
+        from .features.banners import unified_inject as _ui
+
+        _blk = str(block or "") or _ui.audit_verdict_block(verdict, "post")
+        _turn = 0
+        try:
+            from .core.state import current_turn_id as _ctid
+
+            _turn = int(_ctid(str(session_id or "")) or 0)
+        except Exception:  # noqa: BLE001
+            _turn = 0
+        _ui.emit_block_row(_mxe_row_log, str(session_id or ""), lane, _blk,
+                           seam=seam, trigger=trigger, turn_id=_turn,
+                           call_ordinal=0)
+    except Exception:  # noqa: BLE001 — a seam row never costs a stash
+        pass
 
 
 def _has_pending(session_id: str) -> bool:

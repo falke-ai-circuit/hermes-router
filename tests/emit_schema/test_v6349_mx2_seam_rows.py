@@ -264,10 +264,11 @@ def test_m5_completion_verdict_rides_next_call_audit_row(monkeypatch):
     print("M5_ROW", json.dumps(row, sort_keys=True))
     assert row["seam"] == "llm_request"
     assert row["fields"] >= 1
-    # no row is ever emitted with a POST seam value: the vocabulary is the two
-    # delivery seams only (spec §13 MX2 N-b)
+    # delivery rows carry a delivery-edge seam only (llm_request/llm_execution);
+    # MX-E (v6.34.10 D8) adds `seam=post` for POST-edge emissions, never here
     assert all(r["seam"] in ("llm_request", "llm_execution")
                for r in _schema_rows(rows))
-    cap = [c for c in bc.rows(sid) if c["lane"] == "audit"]
+    cap = [c for c in bc.rows(sid)
+           if c["lane"] == "audit" and c["turn"] == 9]
     assert cap and cap[0]["sha8"] == row["sha8"]
     ca.consume_verdict(sid)

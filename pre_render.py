@@ -612,7 +612,7 @@ def lane_level(lane: str) -> str:
 #: Closed trigger vocabulary for a lane-material record. Every material row
 #: carries one of these (or "" when the call site has no trigger to name).
 TRIGGERS = ("flagged", "continuation", "declared", "risk", "complexity",
-            "orientation", "midturn")
+            "orientation", "midturn", "post")
 _MAT_MAX = 512
 #: M113 C1 — a turn may inject several blocks on the same lane (live: five
 #: midturn advisories in one turn). They ACCUMULATE up to these caps; the

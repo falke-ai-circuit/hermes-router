@@ -197,6 +197,44 @@ def _sha(text: Any) -> str:
         str(text or "").encode("utf-8", "replace")).hexdigest()
 
 
+def emit_block_row(log: Any, session_id: str, lane: str, block: str, *,
+                   seam: str, trigger: str = "", turn_id: int = 0,
+                   call_ordinal: int = 0) -> None:
+    """ONE `lane_block_schema` row + ONE MX1 capture row for a block in hand.
+
+    MX-E (v6.34.10 D8): shared by the delivery loop and the POST stash points
+    so every seam row has ONE shape. `fields`/`ok` follow the delivery rule
+    (parsed field labels, every label declared for the lane's compose group);
+    `sha8` is `emit_envelope.sha8(block)` (the FULL block) and `len` is
+    `len(block)`. The block text is never inlined in the row — it goes to the
+    separate capture store. Never raises.
+    """
+    try:
+        ln = str(lane or "").strip().lower()
+        blk = str(block or "")
+        sid = str(session_id or "")
+        try:
+            flds = [k for k, _v in _ee._ef.parse_fields(blk)]
+            allowed = _ee._ef.declared_labels(_ee.compose_lane(ln))
+            ok = bool(flds) and all(k in allowed for k in flds)
+        except Exception:  # noqa: BLE001 — a row never costs delivery
+            flds, ok = [], False
+        _emit(log, "lane_block_schema", lane=ln, fields=len(flds),
+              ok=int(ok), trigger=str(trigger or ""), sha8=_ee.sha8(blk),
+              len=len(blk), session=sid, turn_id=int(turn_id or 0),
+              call_ordinal=int(call_ordinal or 0), seam=str(seam or ""))
+        try:
+            from ... import block_capture as _bc
+
+            _bc.capture(sid, int(turn_id or 0), ln, blk,
+                        seam=str(seam or ""),
+                        call_ordinal=int(call_ordinal or 0))
+        except Exception:  # noqa: BLE001 — a capture never costs delivery
+            pass
+    except Exception:  # noqa: BLE001 — a row never costs delivery
+        pass
+
+
 # ---------------------------------------------------------------------------
 # Collect
 # ---------------------------------------------------------------------------
@@ -304,6 +342,42 @@ def _work_mass(request: Any, session_id: str) -> Tuple[bool, str]:
         return False, ""
 
 
+def audit_verdict_block(verdict: str, phase: str = "pre") -> str:
+    """ONE composer for the audit lane's verdict block (POST emit / pre-anticipate).
+
+    MX-E (v6.34.10 D8): `phase="post"` is the block emitted at the POST edge
+    where the verdict is stashed (no request is in hand there — `_audit_record`
+    appends its `work_mass`/`armed` lines only on the next-call `phase="pre"`
+    block). Both phases emit TAKE/LIMITS/BODY in the same field grammar so the
+    POST block and the next-call delivery block cannot drift. Never raises.
+    """
+    try:
+        v = str(verdict or "").strip()
+        if str(phase or "pre") == "post":
+            take = ("audit completion: this turn's completion audit left a "
+                    "finding — emitted at the POST edge for the next turn")
+            limits = ("post-call: no carrier on this call — the next call "
+                      "delivers the verdict as audit anticipate")
+        elif v:
+            take = ("audit anticipate: the prior turn's completion audit left "
+                    "a finding — surface it for the user's decision or fix it "
+                    "before the answer ships")
+            limits = "pre-call: no verdict on THIS answer exists yet"
+        else:
+            take = ("audit anticipate: this turn already carries work mass — "
+                    "check the answer against the original ask before "
+                    "delivering it")
+            limits = "pre-call: no verdict on THIS answer exists yet"
+        lines = ["\u258c**TAKE** " + take,
+                 "\u258c**LIMITS** " + limits,
+                 "\u258c**BODY**"]
+        if v:
+            lines.append(v)
+        return "\n".join(lines)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[str, Any]]:
     """POST-anticipate: the prior stashed audit verdict + work_mass + flags.
 
@@ -339,19 +413,7 @@ def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[
         sys_line = ("armed: " + ",".join(armed)) if armed else ""
     except Exception:  # noqa: BLE001
         sys_line = ""
-    lines = []
-    if verdict:
-        lines.append("\u258c**TAKE** audit anticipate: the prior turn's completion "
-                     "audit left a finding — surface it for the user's decision "
-                     "or fix it before the answer ships")
-    else:
-        lines.append("\u258c**TAKE** audit anticipate: this turn already carries "
-                     "work mass — check the answer against the original ask "
-                     "before delivering it")
-    lines.append("\u258c**LIMITS** pre-call: no verdict on THIS answer exists yet")
-    lines.append("\u258c**BODY**")
-    if verdict:
-        lines.append(verdict.strip())
+    lines = audit_verdict_block(verdict, "pre").split("\n")
     if wm_line:
         lines.append("work_mass: %s" % wm_line.strip())
     if sys_line:
@@ -815,37 +877,15 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
     for ln, shas in per_lane.items():
         _emit(log, "lane_block_count", call_ordinal=ordinal, lane=ln,
               blocks=len(shas), block_shas=shas, chars=per_lane_chars[ln])
-    # v6.34.5 G3c: ONE schema row per block that landed in the carrier — the
-    # only per-agent evidence that the block the model was handed speaks
-    # EMIT-FIELDS/2 (ok iff >=1 parsed field line and every label declared).
+    # v6.34.5 G3c / MX-E (v6.34.10 D8): ONE schema row + ONE MX1 capture row per
+    # block that landed in the carrier — the shared `emit_block_row` the POST
+    # stash points call too, so every seam row has one shape (fields/ok from
+    # the block's compose lane, sha8 = emit_envelope.sha8(block), trigger/len).
     for _e_s in final_envs:
-        _ln_s = str(_e_s.get("lane") or "")
-        try:
-            _flds_s = [k for k, _v in
-                       _ee._ef.parse_fields(_e_s.get("block") or "")]
-            _allowed_s = _ee._ef.declared_labels(_ee.compose_lane(_ln_s))
-            _ok_s = bool(_flds_s) and all(k in _allowed_s for k in _flds_s)
-        except Exception:  # noqa: BLE001 — a row never costs delivery
-            _flds_s, _ok_s = [], False
-        # MX2 (v6.34.9 D8): the row carries trigger (the parked reflex READING
-        # leg is `trigger=parked`; the every-call leg is `trigger=decision`),
-        # the block sha8 and the delivered length, so a seam row is
-        # self-identifying without a join into the capture store.
-        _emit(log, "lane_block_schema", lane=_ln_s,
-              fields=len(_flds_s), ok=int(_ok_s),
-              trigger=str(_e_s.get("trigger") or ""),
-              sha8=str((_e_s.get("provenance") or {}).get("sha8") or ""),
-              len=len(str(_e_s.get("block") or "")),
-              session=sid, turn_id=t, call_ordinal=ordinal, seam=seam)
-        # MX1 (v6.34.8 D3): separate capture store holds the delivered block
-        # bytes keyed by (session, turn, lane, sha8) — never inlined in a row.
-        try:
-            from ... import block_capture as _bc
-
-            _bc.capture(sid, t, _ln_s, _e_s.get("block") or "",
-                        seam=seam, call_ordinal=ordinal)
-        except Exception:  # noqa: BLE001 — a capture never costs delivery
-            pass
+        emit_block_row(log, sid, _e_s.get("lane") or "",
+                       _e_s.get("block") or "", seam=seam,
+                       trigger=str(_e_s.get("trigger") or ""),
+                       turn_id=t, call_ordinal=ordinal)
     if "frontier" in per_lane:
         # C5: actual-delivery row (the note-time row is `..._noted`).
         _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,
