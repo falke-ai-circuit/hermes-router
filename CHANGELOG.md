@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.34.8 — MX1: block-text capture store for lane_block_schema rows
+
+- New `block_capture.py`: separate sqlite store (`hermes_home/hermes_router_block_capture.db`,
+  env override `HERMES_ROUTER_BLOCK_CAPTURE`) keyed `(session, turn, lane, sha8)` carrying
+  `sha8` of the FULL block, `len` (full length), `cap` (4096), `capped`, `seam`,
+  `call_ordinal`, `ts` and `text` (first `cap` chars). Fail-quiet; never raises.
+- `unified_inject._inject` writes one capture row per delivered block at the same site as
+  the `lane_block_schema` row; the log rows still carry no block text.
+- Pins: `tests/delivery/test_v6347_mx1_block_capture.py`.
+
 ## 6.34.7 — GOAL stays, TASK moves (decision lane)
 
 - **G5 — DECISION.GOAL / DECISION.TASK in the decision reflex reading.**

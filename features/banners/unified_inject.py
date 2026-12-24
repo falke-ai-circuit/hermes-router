@@ -826,6 +826,15 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
         _emit(log, "lane_block_schema", lane=_ln_s,
               fields=len(_flds_s), ok=int(_ok_s),
               session=sid, turn_id=t, call_ordinal=ordinal, seam=seam)
+        # MX1 (v6.34.8 D3): separate capture store holds the delivered block
+        # bytes keyed by (session, turn, lane, sha8) — never inlined in a row.
+        try:
+            from ... import block_capture as _bc
+
+            _bc.capture(sid, t, _ln_s, _e_s.get("block") or "",
+                        seam=seam, call_ordinal=ordinal)
+        except Exception:  # noqa: BLE001 — a capture never costs delivery
+            pass
     if "frontier" in per_lane:
         # C5: actual-delivery row (the note-time row is `..._noted`).
         _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,
