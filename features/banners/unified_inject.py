@@ -811,6 +811,20 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
     for ln, shas in per_lane.items():
         _emit(log, "lane_block_count", call_ordinal=ordinal, lane=ln,
               blocks=len(shas), block_shas=shas, chars=per_lane_chars[ln])
+    # v6.34.5 G3c: ONE schema row per block that landed in the carrier — the
+    # only per-agent evidence that the block the model was handed speaks
+    # EMIT-FIELDS/2 (ok iff >=1 parsed field line and every label declared).
+    for _e_s in final_envs:
+        _ln_s = str(_e_s.get("lane") or "")
+        try:
+            _flds_s = [k for k, _v in
+                       _ee._ef.parse_fields(_e_s.get("block") or "")]
+            _allowed_s = _ee._ef.declared_labels(_ee.compose_lane(_ln_s))
+            _ok_s = bool(_flds_s) and all(k in _allowed_s for k in _flds_s)
+        except Exception:  # noqa: BLE001 — a row never costs delivery
+            _flds_s, _ok_s = [], False
+        _emit(log, "lane_block_schema", lane=_ln_s,
+              fields=len(_flds_s), ok=int(_ok_s))
     if "frontier" in per_lane:
         # C5: actual-delivery row (the note-time row is `..._noted`).
         _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,

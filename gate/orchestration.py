@@ -5054,13 +5054,26 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # sees; only the envelope (platform rule marker vs RENDER/1 header)
             # and the timing differ.
             _adv_emit = advisory
+            _ef_hs = None
             try:
-                from .features.banners import emit_fields as _ef_hs
-                _norm_f = _ef_hs.compose("frontier", advisory)
-                if _norm_f:
-                    _adv_emit = _norm_f
+                from ..features.banners import emit_fields as _ef_hs
             except Exception:  # noqa: BLE001 — the schema never costs a block
-                _adv_emit = advisory
+                # v6.34.5 G3a: a silent except hid a wrong-depth import
+                # (`.features` inside the `gate` package) and the advisory
+                # went out RAW. One row so it can never hide again.
+                try:
+                    _hub()._log_route(
+                        "PRE", event_detail="emit_fields_import_failed",
+                        lane="frontier", session_id=str(session_id or ""))
+                except Exception:  # noqa: BLE001 — observability never blocks delivery
+                    pass
+            if _ef_hs is not None:
+                try:
+                    _norm_f = _ef_hs.compose("frontier", advisory)
+                    if _norm_f:
+                        _adv_emit = _norm_f
+                except Exception:  # noqa: BLE001 — the schema never costs a block
+                    _adv_emit = advisory
             # v6.34.0 D3: the frontier advisory is lane material now — the ONE
             # unified injector writes it into the single carrier below.
             # M104d: the frontier PRE advisory inject now has its own row.

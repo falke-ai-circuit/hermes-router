@@ -163,15 +163,18 @@ def declared_labels(lane: Any) -> frozenset:
     """Every label this lane may emit: the shared spine + its lane group.
 
     Aliases (EXPLOIT -> LEVERAGE) are accepted verbatim and count as declared.
+    BODY is the schema's universal trailer label (every lane's compose emits
+    it) and is declared on every lane (v6.34.5 G3b: the frontier prose
+    fallback wraps its text as one BODY field).
     Unknown lane -> the shared spine only (never an exception, never 'all').
     """
     try:
         ln = str(lane or "").strip().lower()
         lane_group = LANE_FIELDS.get(ln, ())
         return frozenset(set(SHARED_FIELDS) | set(lane_group)
-                         | set(FIELD_ALIASES))
+                         | set(FIELD_ALIASES) | {"BODY"})
     except Exception:  # noqa: BLE001
-        return frozenset(SHARED_FIELDS)
+        return frozenset(SHARED_FIELDS) | {"BODY"}
 
 
 def validate(lane: Any, text: Any) -> List[str]:
@@ -519,7 +522,15 @@ def compose(lane: Any, material: Any) -> str:
             text = normalise("frontier", text)
         fields = parse_fields(text)
         if not fields:
-            return text
+            # v6.34.5 G3b: a frontier answer that matched none of the declared
+            # shapes was shipped as unlabelled prose (0 fields, no row). Wrap
+            # the frame-stripped text as ONE declared field so the block is
+            # schema-shaped whatever the frontier model wrote.
+            if ln == "frontier" and text.strip():
+                text = field_line("BODY", text)
+                fields = parse_fields(text)
+            if not fields:
+                return text
         # The RENDER/1 header is the block's ENVELOPE: keep it at the top and
         # out of the body (lane_block reuses it as the block's own header).
         lines = text.replace("\r\n", "\n").split("\n")
@@ -573,7 +584,10 @@ def compose(lane: Any, material: Any) -> str:
         out = list(head_lines)
         out.extend(x for x in (field_line(k, v) for k, v in kept) if x)
         if body_lines:
-            out.append("%s**BODY**" % GLYPH)
+            # v6.34.5 G3b: a frontier BODY field already carries the text — no
+            # second bare marker in front of its continuation lines.
+            if not (ln == "frontier" and "BODY" in seen):
+                out.append("%s**BODY**" % GLYPH)
             out.extend(body_lines)
         return "\n".join(out) if out else text
     except Exception:  # noqa: BLE001 — a schema never costs a block

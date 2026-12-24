@@ -66,7 +66,7 @@ def _config() -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from .core import config_access
+        from ..core import config_access
 
         sec = config_access.router_section()
         return sec if isinstance(sec, dict) else {}

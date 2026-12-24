@@ -1,5 +1,27 @@
 # Changelog
 
+## 6.34.5 — frontier lane speaks EMIT-FIELDS/2 (schema gate G3a/G3b/G3c)
+
+- **G3a — wrong-depth import fixed + fail-loud.** `gate/orchestration.py` imported
+  `from .features.banners import emit_fields` inside package `hermes_router.gate`
+  (`gate.features` does not exist) — swallowed by the fail-open except, so the frontier
+  advisory was noted RAW (HS_ORIENTATION frame + PRE body + answer, 0 fields). Now
+  `from ..features...`; the except still never costs a block but writes one
+  `emit_fields_import_failed lane=frontier` row. Same-class wrong-depth imports fixed in
+  `core/telemetry.py` (`from .core import config_access`) and `core/aux_endpoint.py`
+  (`from .core import provider_derivation`) — both were dead fallbacks (`core.core`).
+- **G3b — no prose-silent frontier block.** After `strip_envelope`/`normalise`, if a
+  frontier answer matched none of the declared shapes (0 field lines) `compose` wraps the
+  frame-stripped text as ONE declared field: `▌**BODY** <text>` (existing BODY label,
+  `field_line`/`GLYPH`, no new label or knob). `BODY` is now a declared label on every
+  lane (schema's universal trailer) so the wrapped block validates / builds an envelope;
+  frontier compose does not re-add a second BODY marker before continuation lines, so
+  `compose` stays idempotent. Other lanes' compose is unchanged.
+- **G3c — per-block compliance row.** The unified injector writes one
+  `lane_block_schema lane=<lane> fields=<N> ok=<1|0>` row per block that lands in the
+  carrier (ok=1 iff the block carries >=1 parsed field line and every label is declared
+  for that lane's compose vocabulary) — measurable per agent without a dump capture.
+
 ## 6.34.4 — decision reflex reading speaks EMIT-FIELDS/2; carrier owns ONE fence
 
 - **G1 — `decision_extract.render` emits EMIT-FIELDS/2.** The reading now builds

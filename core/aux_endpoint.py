@@ -163,7 +163,7 @@ def missing_input_report() -> str:
             return ""
         parts = []
         try:
-            from .core import provider_derivation as _pd
+            from ..core import provider_derivation as _pd
 
             rt = _pd._core_runtime()
             if rt:
