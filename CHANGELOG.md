@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.34.6 — compliance row proves timing (schema gate G4a/G4b)
+
+- **G4a — call identity on `lane_block_schema`.** The row now carries `session=`,
+  `turn_id=` and `call_ordinal=` (the same values `unified_inject_assembled` /
+  `lane_block_count` write for the carrier) so gate criterion 4 can tie the row to the
+  call that carried it.
+- **G4b — `seam=` on `lane_block_schema`.** The row carries the `seam` the injector
+  received (`llm_request` / `llm_execution`), so the pre/mid/post timing is visible in
+  the row; `_emit`'s phase and the other rows are unchanged. `lane=`, `fields=` and
+  `ok=` are unchanged.
+
 ## 6.34.5 — frontier lane speaks EMIT-FIELDS/2 (schema gate G3a/G3b/G3c)
 
 - **G3a — wrong-depth import fixed + fail-loud.** `gate/orchestration.py` imported

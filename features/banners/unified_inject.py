@@ -824,7 +824,8 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
         except Exception:  # noqa: BLE001 — a row never costs delivery
             _flds_s, _ok_s = [], False
         _emit(log, "lane_block_schema", lane=_ln_s,
-              fields=len(_flds_s), ok=int(_ok_s))
+              fields=len(_flds_s), ok=int(_ok_s),
+              session=sid, turn_id=t, call_ordinal=ordinal, seam=seam)
     if "frontier" in per_lane:
         # C5: actual-delivery row (the note-time row is `..._noted`).
         _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,

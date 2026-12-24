@@ -58,8 +58,8 @@ def _drive_frontier_execution(monkeypatch, answer, sid=SID):
     """Drive the REAL on_llm_execution PRE frontier note path."""
     rows = []
     monkeypatch.setattr(plugin, "_log_route",
-                        lambda seam, event_detail="", **kw: rows.append(
-                            (seam, event_detail, dict(kw))), raising=True)
+                        lambda phase, event_detail="", **kw: rows.append(
+                            (phase, event_detail, dict(kw))), raising=True)
     monkeypatch.setattr(DB, "_banner_section", lambda: {"debug_banner": 1},
                         raising=True)
     monkeypatch.setattr(DB, "park_anchor_banner", lambda *a, **k: None,
@@ -200,8 +200,8 @@ def test_g3c_lane_block_schema_row_per_block(monkeypatch):
                           trigger="midturn")
     req = {"messages": [{"role": "user", "content": ASK}]}
     n = ui.inject_turn_emit(req, SID + "-g3c", turn_id=7, seam="llm_request",
-                            log=lambda seam, event_detail="", **kw: rows.append(
-                                (seam, event_detail, dict(kw))))
+                            log=lambda phase, event_detail="", **kw: rows.append(
+                                (phase, event_detail, dict(kw))))
     assert n == 1
     schema_rows = [r for r in rows if r[1] == "lane_block_schema"]
     assert len(schema_rows) == 2, schema_rows
@@ -212,3 +212,31 @@ def test_g3c_lane_block_schema_row_per_block(monkeypatch):
     # (decision + trigger=midturn is attributed as the `midturn` emit lane)
     assert by_lane["midturn"]["fields"] == 0
     assert by_lane["midturn"]["ok"] == 0
+    # v6.34.6 gate criterion 4: the row proves WHICH call carried the block
+    # and WHICH seam — turn_id, call_ordinal, seam (+ session).
+    for row in schema_rows:
+        assert row[2]["turn_id"] == 7
+        assert isinstance(row[2]["call_ordinal"], int)
+        assert row[2]["call_ordinal"] >= 1
+        assert row[2]["seam"] == "llm_request"
+        assert row[2]["session"] == SID + "-g3c"
+
+
+def test_g4a_lane_block_schema_carries_seam_on_llm_execution(monkeypatch):
+    """The same row on the llm_execution seam names that seam (not PRE's)."""
+    rows = []
+    monkeypatch.setattr(pr, "_turn_id", lambda sid: 9)
+    pr.note_lane_material(SID + "-g4a-exec", "frontier",
+                          "Practitioner: check the path.", trigger="orientation")
+    req = {"messages": [{"role": "user", "content": ASK}]}
+    n = ui.inject_turn_emit(req, SID + "-g4a-exec", turn_id=9,
+                            seam="llm_execution", log=lambda phase,
+                            event_detail="", **kw: rows.append(
+                                (phase, event_detail, dict(kw))))
+    assert n == 1
+    schema_rows = [r for r in rows if r[1] == "lane_block_schema"]
+    assert len(schema_rows) == 1, schema_rows
+    row = schema_rows[0][2]
+    assert row["seam"] == "llm_execution"
+    assert row["turn_id"] == 9
+    assert row["call_ordinal"] >= 1
