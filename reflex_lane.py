@@ -641,9 +641,9 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
         block = take(session_id)
         if not block:
             return False
-        # M40-07: fenced, then delivered in `system` — the reading is data and
-        # its last line must not be a directive, whichever seam parks it.
-        block = fence(block)
+        # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the
+        # unified injector's carrier owns the ONE BEGIN/END fence (a fence here
+        # nested a second pair inside the carrier).
         from . import frames as _fr
 
         msgs = request.get("messages")
@@ -1418,10 +1418,9 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
                       basis=_dx.basis_line("", window), **_soft_kw)
         if not block:
             return bool(_held(sid, "empty_block", "every_call"))
-        # M40-07: the fence stays — the reading is still data, and its last line
-        # must not be a directive. It now wraps a `system` message instead of a
-        # tool result, so nothing enters a speaking channel fenced.
-        block = fence(block)
+        # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the
+        # unified injector's carrier owns the ONE BEGIN/END fence (a fence here
+        # nested a second pair inside the carrier).
         from . import frames as _fr
 
         # Integration contract (R72). The reading is a reflex, not an advisory, and the

@@ -503,13 +503,14 @@ def basis_line(tool: str, text: str, limit: int = 92) -> str:
         return ""
 
 
-def render(parsed: Dict[str, Any], limit: int = 560, basis: str = "",
+def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
            soft: bool = False) -> str:
-    """The block. A distribution, because that is the shape that measured as calibrated.
+    """The block, in EMIT-FIELDS/2: shared spine first, decision group next, BODY last.
 
-    Four parts, in the order the main model needs them: what this is, what it was read
-    from, the weighted moves, the dials, and how to act on it. Same shape as the frontier
-    and uncensored frames - identity, provenance, payload, contract.
+    Same content as before - the options, their percentages, the dials and the contract -
+    but every part is a declared field line (`▌**LABEL** value`) so the block passes through
+    `emit_fields.compose`/`validate` like the other lanes. The contract sentence(s) stay
+    the last lines of the block, verbatim: a reading is data, never a directive.
     """
     try:
         opts = parsed.get("options") or []
@@ -519,10 +520,9 @@ def render(parsed: Dict[str, Any], limit: int = 560, basis: str = "",
         # which is also when the model most needed the dials.
         if len(opts) < (1 if soft else 2):
             return ""
+        from .features.banners import emit_fields as _ef
+
         reg = "  register: board"
-        lines = [HEAD_FRAME, reg]
-        if basis:
-            lines.append(str(basis)[:120])
         # R72: the block says how decided the reading is, because the two regimes want
         # different behaviour. A decisive read is a move to take; a near-tie is a warning
         # to verify before committing. A flat menu of three percentages asks the model to
@@ -531,7 +531,9 @@ def render(parsed: Dict[str, Any], limit: int = 560, basis: str = "",
         # margin = lead of the top move over the runner-up. Prefer the value the parser
         # recorded so the block and the gate agree on one number.
         margin = parsed.get("margin")
-        margin = float(margin) if isinstance(margin, (int, float)) else p_top - float(opts[1]["p"])
+        if not isinstance(margin, (int, float)):
+            margin = p_top - (float(opts[1]["p"]) if len(opts) > 1 else 0.0)
+        margin = float(margin)
         # "take this" is a claim about an OBJECT. A generic class move ("run the check") can
         # lead the distribution without naming anything, and marking that as decisive told the
         # model to commit to a move that says nothing about what to commit to.
@@ -539,21 +541,30 @@ def render(parsed: Dict[str, Any], limit: int = 560, basis: str = "",
         # a directory is a place, not an object: "take this" over one tells the model to commit
         # to a location, which is not a decision it can act on
         has_target = bool(_t) and "." in os.path.basename(_t)
-        if margin >= DECISIVE_MARGIN and has_target and not soft:
-            lines.append("  %2d%%  %s   <- take this" % (round(p_top * 100),
-                                                         str(opts[0]["label"])[:58]))
-            for o in opts[1:3]:
-                lines.append("  %2d%%  %s" % (round(float(o["p"]) * 100), str(o["label"])[:60]))
-        else:
-            for o in opts[:3]:
-                lines.append("  %2d%%  %s" % (round(float(o["p"]) * 100), str(o["label"])[:60]))
-            if soft:
-                lines.append("  <- no clear lead: the dials above still apply; the board is "
-                             "context to weigh, not the move to take")
-            else:
-                lines.append("  <- class-level only: no single object leads, so pick from the "
-                             "evidence" if not has_target else
-                             "  <- too close to call: check before you commit")
+        decisive = margin >= DECISIVE_MARGIN and has_target and not soft
+        top_label = str(opts[0].get("label") or "")[:60]
+
+        shown = opts[:3]
+        labels = " ".join("%d) %s" % (i + 1, str(o.get("label") or "")[:60])
+                          for i, o in enumerate(shown))
+        weights = " ".join("%d) %d%%" % (i + 1, round(float(o["p"]) * 100))
+                           for i, o in enumerate(shown))
+        conf = parsed.get("confidence")
+        try:
+            conf = float(conf)
+        except (TypeError, ValueError):
+            conf = p_top
+        fields = [
+            ("TAKE", top_label if decisive else "no clear lead"),
+            ("DECISION.OPTIONS", labels),
+            ("DECISION.WEIGHTS", weights),
+            ("DECISION.CHOICE", top_label if decisive else "none \u2014 no clear lead"),
+            ("DECISION.CONFIDENCE", "margin=%.2f; confidence=%.2f" % (margin, conf)),
+        ]
+        fork = str(parsed.get("fork") or parsed.get("fork_class") or "").strip()
+        if fork:
+            fields.append(("DECISION.FORK", fork[:80]))
+        fields.append(("DECISION.FRAME", "reading"))
         mind = parsed.get("mindset") or {}
         bits = []
         for d in ("scope", "rigour"):
@@ -561,20 +572,36 @@ def render(parsed: Dict[str, Any], limit: int = 560, basis: str = "",
             if not isinstance(v, float):
                 continue
             if abs(v) < 0.15:
-                bits.append("%s steady" % d)
+                bits.append("%s=steady" % d)
                 continue
-            bits.append("%s %s (%+0.2f)" % (d, _DIAL_WORD.get((d, 1 if v > 0 else -1), "shift"), v))
+            bits.append("%s=%s (%+0.2f)" % (d, _DIAL_WORD.get((d, 1 if v > 0 else -1), "shift"), v))
         if bits:
-            lines.append("  dials: " + " | ".join(bits))
-        lines.append(SOFT_CONTRACT if soft else USE_CONTRACT)
+            fields.insert(1, ("DIALS", "; ".join(bits)))
+
+        if decisive:
+            caution = ""
+        elif soft:
+            caution = ("  <- no clear lead: the dials above still apply; the board is "
+                       "context to weigh, not the move to take")
+        elif not has_target:
+            caution = "  <- class-level only: no single object leads, so pick from the evidence"
+        else:
+            caution = "  <- too close to call: check before you commit"
+
+        lines = [HEAD_FRAME]
+        lines.extend(x for x in (_ef.field_line(k, v) for k, v in fields) if x)
+        lines.append("%s**BODY**" % _ef.GLYPH)
+        body = [reg]
+        if basis:
+            body.append(str(basis)[:120])
+        if caution:
+            body.append(caution)
+        body.append(SOFT_CONTRACT if soft else USE_CONTRACT)
+        lines.extend(body)
         # Over budget: shed optional parts in order of least behavioural value. The
         # contract is the part that changes behaviour, so it goes last; provenance and the
-        # register line are audit furniture. Indices are looked up by identity, not by
-        # position - an earlier version assumed a fixed layout and returned an EMPTY block
-        # once another line was inserted, which silently muted the lane.
-        # M40-07: the DIALS are not shed. They are the payload on a soft reading ("no move
-        # to take here - the dials describe ..."), so dropping them to fit a budget removes
-        # the only thing that reading carries. Only audit furniture is optional now.
+        # register line are audit furniture. The DIALS field is not shed: on a soft reading
+        # it is the payload ("no move to take here - the dials describe ...").
         optional = [reg] + ([str(basis)[:120]] if basis else [])
         keep = list(lines)
         if len("\n".join(keep)) <= limit:

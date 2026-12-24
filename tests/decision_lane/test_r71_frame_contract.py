@@ -59,11 +59,13 @@ def test_provenance_is_absent_when_there_is_no_evidence_rather_than_fabricated()
 
 
 def test_dials_arrive_as_words_and_a_small_dial_reads_as_steady():
+    from hermes_router.features.banners import emit_fields as ef
     block = dx.render(PARSED, basis="  from: run pytest -> 1 failed")
-    assert "scope narrow" in block, block
-    assert "rigour steady" in block, block
+    dials = ef.fields_dict(block).get("DIALS") or ""
+    assert "scope=narrow" in dials, block
+    assert "rigour=steady" in dials, block
     # the raw value still travels, so the reading stays auditable
-    assert "-0.86" in block
+    assert "-0.86" in dials
 
 
 def test_the_contract_survives_truncation_and_provenance_is_what_drops():

@@ -127,7 +127,10 @@ def test_a_decisive_read_says_take_this_and_a_near_tie_says_check():
                             {"p": 0.12, "label": "read render.py first",
                              "target": "/app/src/render.py", "kind": "read"}],
                 "margin": 0.68, "mindset": {}}
-    assert "<- take this" in dx.render(decisive)
+    from hermes_router.features.banners import emit_fields as ef
+    decisive_body = dx.render(decisive)
+    assert ef.fields_dict(decisive_body).get("TAKE") == "change render.py"
+    assert "<- take this" not in decisive_body
     near = {"options": [{"p": 0.52, "label": "change render.py",
                          "target": "/app/src/render.py", "kind": "edit"},
                         {"p": 0.48, "label": "read render.py first",
@@ -136,12 +139,14 @@ def test_a_decisive_read_says_take_this_and_a_near_tie_says_check():
     body = dx.render(near)
     assert "too close to call" in body
     assert "<- take this" not in body
+    assert ef.fields_dict(body).get("TAKE") == "no clear lead"
 
 
 def test_a_generic_move_leading_never_claims_take_this():
     """A class move that names no object can top the distribution - "run the check" often
     does. Marking that decisive tells the model to commit to a move that says nothing about
     what to commit to, which is the confidently-wrong failure the lane exists to avoid."""
+    from hermes_router.features.banners import emit_fields as ef
     generic = {"options": [{"p": 0.63, "label": "run the check or tests now", "target": "",
                             "kind": "run"},
                            {"p": 0.16, "label": "read render.py first",
@@ -150,6 +155,7 @@ def test_a_generic_move_leading_never_claims_take_this():
     body = dx.render(generic)
     assert "<- take this" not in body
     assert "class-level only" in body
+    assert ef.fields_dict(body).get("TAKE") == "no clear lead"
 
 
 def test_the_reading_carries_an_integration_contract_like_the_frontier_lane(monkeypatch):

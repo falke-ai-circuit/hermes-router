@@ -56,8 +56,12 @@ def test_flat_reading_is_delivered_soft_and_never_steers(monkeypatch):
     never as silence (silence withheld the dials on the least oriented turns)."""
     monkeypatch.setattr(rl, "_transport", lambda *a, **k: _dist(0.32, 0.30, 0.24, 0.14))
     rl.clear("s3")
+    from hermes_router.features.banners import emit_fields as ef
     block = rl.fire("s3", "terminal", BODY, ON)
     assert block, "a flat reading must still be delivered"
+    f = ef.fields_dict(block)
+    assert f.get("TAKE") == "no clear lead"
+    assert f.get("DECISION.CHOICE") == "none \u2014 no clear lead"
     assert "<- take this" not in block
     assert "no clear lead" in block
     assert rl.take("s3") == block

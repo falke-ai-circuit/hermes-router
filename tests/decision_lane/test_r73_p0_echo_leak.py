@@ -18,8 +18,10 @@ from hermes_router import reflex_lane as rl
 
 READING = (
     "[DECISION READING | DECISION-LANE | PROVENANCE-LOGGED]\n"
-    "  58%  run the check or tests now and read the result\n"
-    "  20%  search the tree for the other sites this affects\n"
+    "\u258c**TAKE** run the check or tests now and read the result\n"
+    "\u258c**DECISION.OPTIONS** 1) run the check or tests now and read the result "
+    "2) search the tree for the other sites this affects\n"
+    "\u258c**DECISION.WEIGHTS** 1) 58% 2) 20%\n"
 )
 
 

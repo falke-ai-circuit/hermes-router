@@ -21,24 +21,34 @@ def _parsed(*ps, mind=None):
 
 
 def test_soft_reading_never_claims_take_this():
+    from hermes_router.features.banners import emit_fields as ef
     body = dx.render(_parsed(0.41, 0.36, 0.23), soft=True)
+    f = ef.fields_dict(body)
+    assert f.get("TAKE") == "no clear lead"
+    assert f.get("DECISION.CHOICE") == "none \u2014 no clear lead"
     assert "<- take this" not in body
     assert "no clear lead" in body
     # the dials are the reason the soft block exists at all
-    assert "dials:" in body
+    assert (f.get("DIALS") or "").startswith("scope=")
 
 
 def test_soft_reading_survives_a_single_candidate():
+    from hermes_router.features.banners import emit_fields as ef
     parsed = {"options": [{"p": 0.9, "label": "read render.py first", "kind": "read",
                            "target": "/app/src/render.py", "move": "inspect"}],
               "margin": 0.0, "mindset": {"scope": -0.2, "rigour": 0.3}}
     body = dx.render(parsed, soft=True)
     assert body and "no clear lead" in body
+    assert ef.fields_dict(body).get("TAKE") == "no clear lead"
 
 
 def test_decisive_reading_still_claims_when_only_one_leads():
+    from hermes_router.features.banners import emit_fields as ef
     body = dx.render(_parsed(0.80, 0.12, 0.08))
-    assert "<- take this" in body
+    f = ef.fields_dict(body)
+    assert f.get("TAKE") == "change render.py"
+    assert f.get("DECISION.CHOICE") == "change render.py"
+    assert "<- take this" not in body
 
 
 def test_agent_card_is_the_shared_lane_card_without_the_render_mandate(tmp_path, monkeypatch):

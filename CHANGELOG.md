@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.34.4 — decision reflex reading speaks EMIT-FIELDS/2; carrier owns ONE fence
+
+- **G1 — `decision_extract.render` emits EMIT-FIELDS/2.** The reading now builds
+  `▌**TAKE**` / `▌**DIALS**` (shared spine) + `DECISION.OPTIONS` / `DECISION.WEIGHTS` /
+  `DECISION.CHOICE` / `DECISION.CONFIDENCE` / `DECISION.FORK` / `DECISION.FRAME` via
+  `emit_fields.field_line`, with `▌**BODY**` and the contract sentence(s) verbatim last.
+  Same options, percentages, dials and contract words; `emit_fields.validate("decision", ...)`
+  passes, so the block enters `compose` like every other lane. Default render limit 760 so
+  the schema block plus provenance/register fits; existing pins updated to the field grammar
+  and a new pin asserts `parse_fields` finds DECISION.OPTIONS/WEIGHTS + a shared spine field
+  (prose negative control fails).
+- **G2 — ONE fence.** `reflex_lane` no longer fences the reading before storing it as lane
+  material (inject_pass + every_call); the unified injector's carrier owns the single
+  BEGIN/END fence. Measured carrier for a decision reading: 2 BEGIN/2 END → 1 BEGIN/1 END,
+  and `frames.strip_platform_rule_blocks(carrier)` now returns `""` (was a 37-byte stray END).
+
 ## 6.34.3 — pin the v6.34.2 D1 named delta
 
 - The v1-inventory pin now asserts `_V6342_ADDED_V1` (audit_anticipate_display, emit_inject_enabled, emit_inject_max_chars) is a subset of `_V1_KEYS` instead of leaving the three named keys unasserted behind the 135 count (review round 3 F2, non-blocking).
