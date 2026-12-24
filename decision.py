@@ -2733,6 +2733,21 @@ _GOAL_SUPERSEDE = ("ignore the rest", "scratch that", "never mind", "instead",
                    "change of plan", "new objective", "replace the objective",
                    "forget the")
 
+# Closed goal-closed vocabulary (owner ruling 2026-12-24): the AGENT may close
+# the goal too. Detected on the newest ASSISTANT row; only then may a differing
+# ask rebase the baseline. Never widen beyond this closed set.
+_GOAL_CLOSED = ("goal closed", "goal complete", "objective complete",
+                "objective met", "task complete")
+
+
+def _goal_closed(text: Any) -> bool:
+    """True when an assistant row says the goal is closed (closed vocabulary)."""
+    try:
+        low = " ".join(str(text or "").split()).lower()
+    except Exception:  # noqa: BLE001 — the guard must never break a consult
+        return False
+    return any(marker in low for marker in _GOAL_CLOSED)
+
 # A MACHINE turn is not the human asking, so it states no OBJECTIVE. Cron wakes,
 # dispatch briefs and startup self-descriptions were being recorded as session
 # goals — measured 2026-11-14: 115 of 859 rows fleet-wide (orch 34, coder 35,
@@ -2837,12 +2852,22 @@ def _goal_write(session_id: str, objective: str, rolling_text: str,
 
 def _goal_guard(out: Dict[str, Any], session_id: str, db_path: str,
                 newest_row: str, derived_task: str = "",
-                objective_full: str = "") -> None:
+                objective_full: str = "",
+                goal_closed: bool = False) -> None:
     """Apply the stored goal to the derived anchor; label the turn.
 
-    Sets `goal_guard` ∈ {persisted, drift, superseded, unverified} and
-    `goal_guard_tokens` ([] unless drift). "persisted"/"superseded" are
-    claims about the STORE: they are used only when the corresponding
+    Owner ruling 2026-12-24: the GOAL is the thematic/original ask and STAYS; the
+    TASK is the derived current task and moves. A differing newest ask therefore
+    does NOT move the baseline — it advances `rolling_task` only
+    (`goal_guard="drift"`, `goal_guard_action="task_advanced"`). The baseline
+    moves only on (a) the user supersede vocabulary (`_GOAL_SUPERSEDE`, label
+    "superseded") or (b) a goal the AGENT closed — detected on the newest
+    assistant row (`_GOAL_CLOSED`), label "closed", action "rebased".
+
+    Sets `goal_guard` ∈ {persisted, drift, superseded, closed,
+    skipped_non_human, unverified} and
+    `goal_guard_tokens` ([] unless drift). "persisted"/"superseded"/"closed"
+    are claims about the STORE: they are used only when the corresponding
     `_goal_write` returned True (M42-05 — a discarded return labelled the
     turn "persisted" on a store that refused the row); "unverified" is the
     fail-closed label when it did not. First call for a session writes the
@@ -2855,6 +2880,9 @@ def _goal_guard(out: Dict[str, Any], session_id: str, db_path: str,
     decision. The guard also captures the CURRENT derivation of the objective
     before replacing the field with the stored baseline, because the drift
     check (SPEC §3) compares that derivation's fingerprint to the recorded one.
+
+    `goal_closed` is True when `session_anchor` found a closed-goal phrase on
+    the newest ASSISTANT row (the same messages store it already reads).
 
     `db_path` here means the LEDGER store; the same argument is the MESSAGES
     store in `session_anchor` (F4 — no non-test caller passes it today).
@@ -2974,14 +3002,34 @@ def _goal_guard(out: Dict[str, Any], session_id: str, db_path: str,
             q = _goal_quantifiers(qtext)
             lost = _goal_named([t for t in stored["quantifiers"]
                                 if t not in set(q)])
-            baseline = current_ask[:SESSION_OBJECTIVE_CHARS]
-            out["final_objective"] = baseline
+            if goal_closed:
+                # The AGENT closed the goal: the baseline may move with the new
+                # ask exactly as the drift branch did before 2026-12-24.
+                logger.info("goal_guard_closed session_id=%s", session_id)
+                baseline = current_ask[:SESSION_OBJECTIVE_CHARS]
+                out["final_objective"] = baseline
+                out["rolling_task"] = current_ask[:SESSION_TASK_CHARS]
+                wrote = _goal_write(session_id, baseline, out["rolling_task"], q,
+                                    db_path,
+                                    baseline_ts=stored["baseline_ts"] or None)
+                out["goal_guard"] = "closed"
+                out["goal_guard_action"] = ("rebased" if wrote is True
+                                            else "unverified")
+                out["goal_guard_tokens"] = lost
+                return
+            # Owner ruling 2026-12-24: GOAL stays, TASK moves. A differing ask is
+            # the derived CURRENT task, not a new goal — the baseline is NOT
+            # touched. Only the stored rolling text advances.
+            out["final_objective"] = stored["objective"]
             out["rolling_task"] = current_ask[:SESSION_TASK_CHARS]
-            wrote = _goal_write(session_id, baseline, out["rolling_task"], q,
-                                db_path,
-                                baseline_ts=stored["baseline_ts"] or None)
+            wrote = True
+            if out["rolling_task"] != stored["rolling_text"]:
+                wrote = _goal_write(session_id, stored["objective"],
+                                    out["rolling_task"], stored["quantifiers"],
+                                    db_path,
+                                    baseline_ts=stored["baseline_ts"] or None)
             out["goal_guard"] = "drift"
-            out["goal_guard_action"] = ("rebased" if wrote is True
+            out["goal_guard_action"] = ("task_advanced" if wrote is True
                                         else "unverified")
             out["goal_guard_tokens"] = lost
             return
@@ -3097,6 +3145,17 @@ def session_anchor(session_id: str, db_path: str = "") -> Dict[str, str]:
         # M42-07: Q() reads the UNCAPPED text — the served objective keeps the cap.
         _objective_full = _pick(False)
         out["final_objective"] = _objective_full[:SESSION_OBJECTIVE_CHARS]
+        # Owner ruling 2026-12-24: the AGENT may close the goal — read the newest
+        # ASSISTANT row (same messages store) for the closed vocabulary.
+        _goal_closed_now = False
+        try:
+            _arow = conn.execute(
+                "SELECT content FROM messages WHERE session_id = ?"
+                " AND role = 'assistant' ORDER BY id DESC LIMIT 1",
+                (sid,)).fetchone()
+            _goal_closed_now = _goal_closed((_arow or [""])[0])
+        except Exception:  # noqa: BLE001 — detection is additive
+            _goal_closed_now = False
         # R78 M42-01: `_goal_guard` is the ONE writer of out["rolling_task"] — it
         # receives the derivation instead of session_anchor assigning the key, so
         # no second writer can overwrite the guard's decision (F2).
@@ -3106,7 +3165,8 @@ def session_anchor(session_id: str, db_path: str = "") -> Dict[str, str]:
         _goal_guard(out, sid, db_path or "", _newest_user_row,
                     derived_task=(_newest_user_row
                                   or out["final_objective"]),
-                    objective_full=_objective_full)
+                    objective_full=_objective_full,
+                    goal_closed=_goal_closed_now)
 
         rows = conn.execute(
             "SELECT role, content, tool_name, tool_calls FROM messages"

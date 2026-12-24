@@ -1,13 +1,13 @@
-"""M117 — decision lane: option-quality detector + GOAL/MILESTONE emit fields.
+"""M117 — decision lane: option-quality detector + GOAL/TASK emit fields.
 
 Pins:
   Q1  the calibration GOOD sets pass option_quality (reason == "").
   Q2  each calibration BAD set fails with its named reason.
-  Q3  DECISION.GOAL / DECISION.MILESTONE are declared decision lane fields
+  Q3  DECISION.GOAL / DECISION.TASK are declared decision lane fields
       and render in BOTH decision block builders (execution + collapsed).
   Q4  both fields are omitted entirely when the envelope field is empty;
-      MILESTONE falls back to envelope["task"]; value is whitespace-collapsed
-      and capped at 120 chars with '…'.
+      TASK falls back to envelope["task"]; value is whitespace-collapsed
+      and capped (GOAL 100 / TASK 80) with '…'.
   A1  admission wiring: a fragment option set is suppressed before the
       consult with reason=option_quality:<sub_reason>; a good set still runs.
 """
@@ -96,7 +96,7 @@ def test_q2_bad_sets_fail_with_named_reason(labels, objective, expected):
 
 
 # ---------------------------------------------------------------------------
-# Q3/Q4 — DECISION.GOAL and DECISION.MILESTONE emit fields
+# Q3/Q4 — DECISION.GOAL and DECISION.TASK emit fields
 # ---------------------------------------------------------------------------
 
 def _env(**over):
@@ -107,7 +107,7 @@ def _env(**over):
                       "weights_list": [0.6, 0.4], "band": "weak"},
         "fork_class": "delivery_vs_revert",
         "final_objective": "get the decision lane to state the goal it served",
-        "rolling_task": "add GOAL and MILESTONE to the block",
+        "rolling_task": "add GOAL and TASK to the block",
     }
     env.update(over)
     return env
@@ -116,15 +116,13 @@ def _env(**over):
 def test_q3_fields_declared_before_options():
     lane_fields = ef.LANE_FIELDS["decision"]
     assert "DECISION.GOAL" in lane_fields
-    assert "DECISION.MILESTONE" in lane_fields
+    assert "DECISION.TASK" in lane_fields
     assert lane_fields.index("DECISION.GOAL") < lane_fields.index(
-        "DECISION.OPTIONS")
-    assert lane_fields.index("DECISION.MILESTONE") < lane_fields.index(
-        "DECISION.OPTIONS")
+        "DECISION.TASK") < lane_fields.index("DECISION.OPTIONS")
     assert "DECISION.GOAL" in ef.declared_labels("decision")
 
 
-def test_q3_both_renderers_emit_goal_and_milestone():
+def test_q3_both_renderers_emit_goal_and_task():
     env = _env()
     verdict = {"choice": "opt-1", "confidence": 0.82}
     for render in (dmt._render_execution_fork_note,
@@ -133,9 +131,9 @@ def test_q3_both_renderers_emit_goal_and_milestone():
         assert ef.validate("decision", out) == []
         d = ef.fields_dict(out)
         assert d["DECISION.GOAL"] == env["final_objective"]
-        assert d["DECISION.MILESTONE"] == env["rolling_task"]
+        assert d["DECISION.TASK"] == env["rolling_task"]
         assert out.index("**DECISION.GOAL**") < out.index(
-            "**DECISION.OPTIONS**")
+            "**DECISION.TASK**") < out.index("**DECISION.OPTIONS**")
 
 
 def test_q4_empty_fields_are_omitted():
@@ -145,14 +143,14 @@ def test_q4_empty_fields_are_omitted():
                    dmt._render_collapsed_route):
         d = ef.fields_dict(render(verdict, env))
         assert "DECISION.GOAL" not in d
-        assert "DECISION.MILESTONE" not in d
+        assert "DECISION.TASK" not in d
 
 
-def test_q4_milestone_falls_back_to_task():
+def test_q4_task_falls_back_to_task():
     env = _env(rolling_task="", task="finish the calibration fixture")
     out = dmt._render_execution_fork_note(
         {"choice": "opt-1", "confidence": 0.82}, env)
-    assert ef.fields_dict(out)["DECISION.MILESTONE"] == (
+    assert ef.fields_dict(out)["DECISION.TASK"] == (
         "finish the calibration fixture")
 
 
@@ -164,8 +162,8 @@ def test_q4_value_is_collapsed_and_capped_with_ellipsis():
     d = ef.fields_dict(out)
     goal = d["DECISION.GOAL"]
     assert "\n" not in goal and "  " not in goal
-    assert len(goal) <= 120 and goal.endswith("…")
-    assert d["DECISION.MILESTONE"] == "spaced task"
+    assert len(goal) <= 100 and goal.endswith("…")
+    assert d["DECISION.TASK"] == "spaced task"
 
 
 # ---------------------------------------------------------------------------

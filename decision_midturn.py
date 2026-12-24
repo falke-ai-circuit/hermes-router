@@ -2060,23 +2060,28 @@ def _decision_weights_text(verdict: Dict[str, Any],
 
 
 def _decision_goal_value(envelope: Dict[str, Any], key: str) -> str:
-    """M117 — one-line GOAL/MILESTONE value: whitespace collapsed, capped at
-    120 chars with '…', '' when the envelope did not fill the field."""
+    """M117 — one-line GOAL value: whitespace collapsed, capped at GOAL_CHARS
+    (100) with '…', '' when the envelope did not fill the field. The collapse+cap
+    lives in ONE place: decision_extract.trim_value (shared with the reflex render)."""
     try:
-        val = " ".join(str((envelope or {}).get(key) or "").split())
+        raw = (envelope or {}).get(key) or ""
     except Exception:  # noqa: BLE001
         return ""
-    if not val:
+    from . import decision_extract as _dx
+
+    return _dx.trim_value(raw, _dx.GOAL_CHARS)
+
+
+def _decision_task_value(envelope: Dict[str, Any]) -> str:
+    """M117 — TASK is rolling_task, falling back to task when empty (TASK_CHARS)."""
+    try:
+        env = envelope or {}
+        raw = env.get("rolling_task") or env.get("task") or ""
+    except Exception:  # noqa: BLE001
         return ""
-    if len(val) > 120:
-        val = val[:119].rstrip() + "…"
-    return val
+    from . import decision_extract as _dx
 
-
-def _decision_milestone_value(envelope: Dict[str, Any]) -> str:
-    """M117 — MILESTONE is rolling_task, falling back to task when empty."""
-    val = _decision_goal_value(envelope, "rolling_task")
-    return val or _decision_goal_value(envelope, "task")
+    return _dx.trim_value(raw, _dx.TASK_CHARS)
 
 
 def _decision_spine_fields(verdict: Dict[str, Any],
@@ -2155,8 +2160,8 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
             + [
                 _ef.field_line("DECISION.GOAL",
                                _decision_goal_value(envelope, "final_objective")),
-                _ef.field_line("DECISION.MILESTONE",
-                               _decision_milestone_value(envelope)),
+                _ef.field_line("DECISION.TASK",
+                               _decision_task_value(envelope)),
                 _ef.field_line("DECISION.OPTIONS",
                                _decision_options_text(envelope)),
                 _ef.field_line("DECISION.WEIGHTS",
@@ -2217,8 +2222,8 @@ def _render_collapsed_route(verdict: Dict[str, Any],
                   + _decision_spine_fields(verdict, envelope, label)
                   + [_ef.field_line("DECISION.GOAL",
                                     _decision_goal_value(envelope, "final_objective")),
-                     _ef.field_line("DECISION.MILESTONE",
-                                    _decision_milestone_value(envelope)),
+                     _ef.field_line("DECISION.TASK",
+                                    _decision_task_value(envelope)),
                      _ef.field_line("DECISION.OPTIONS",
                                     _decision_options_text(envelope)),
                      _ef.field_line("DECISION.WEIGHTS",

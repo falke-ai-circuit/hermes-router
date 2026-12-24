@@ -45,20 +45,20 @@ def test_first_ask_becomes_the_goal(tmp_path):
     assert stored["objective_sha"] == d._goal_sha(ASK_A)
 
 
-def test_changed_ask_adapts_the_goal(tmp_path):
-    """The lane gets what is being asked NOW, not turn one."""
+def test_changed_ask_advances_the_task_not_the_goal(tmp_path):
+    """The lane keeps the ORIGINAL goal; the new ask is the current TASK."""
     db = str(tmp_path / "l.db")
     d._goal_guard({"final_objective": ASK_A}, SID, db, ASK_A, ASK_A, ASK_A)
 
     out = {"final_objective": ASK_B}
     d._goal_guard(out, SID, db, ASK_B, ASK_B, ASK_B)
 
-    assert out["final_objective"] == ASK_B
+    assert out["final_objective"] == ASK_A
     assert out["rolling_task"] == ASK_B[:d.SESSION_TASK_CHARS]
     assert out["goal_guard"] == "drift"
-    assert out["goal_guard_action"] == "rebased"
-    # the baseline moved with the ask
-    assert d._goal_read(SID, db)["objective_sha"] == d._goal_sha(ASK_B)
+    assert out["goal_guard_action"] == "task_advanced"
+    # the baseline did NOT move with the ask
+    assert d._goal_read(SID, db)["objective_sha"] == d._goal_sha(ASK_A)
 
 
 def test_ack_keeps_the_goal_and_is_not_drift(tmp_path):

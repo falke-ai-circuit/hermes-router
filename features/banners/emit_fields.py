@@ -38,7 +38,9 @@ SHARED_FIELDS: Tuple[str, ...] = (
     "READ", "TAKE", "SHADOW", "LIMITS", "DIALS")
 
 #: Canonical name for a lane-local alias. Render keeps the lane's word.
-FIELD_ALIASES: Dict[str, str] = {"EXPLOIT": "LEVERAGE"}
+#: MILESTONE -> TASK: the decision lane renamed DECISION.MILESTONE to
+#: DECISION.TASK (v6.34.7); a block written with the old name still validates.
+FIELD_ALIASES: Dict[str, str] = {"EXPLOIT": "LEVERAGE", "MILESTONE": "TASK"}
 
 #: Declared lane groups (dotted labels). Anything not here is not a field.
 LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
@@ -61,7 +63,7 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
         "FRONTIER.GATES",
         "FRONTIER.WINNING",
     ),
-    "decision": ("DECISION.GOAL", "DECISION.MILESTONE",
+    "decision": ("DECISION.GOAL", "DECISION.TASK",
                  "DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
                  "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
     "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
@@ -171,8 +173,17 @@ def declared_labels(lane: Any) -> frozenset:
     try:
         ln = str(lane or "").strip().lower()
         lane_group = LANE_FIELDS.get(ln, ())
+        # Aliases are declared bare for bare-label lanes (EXPLOIT -> LEVERAGE) and
+        # under the lane's dotted prefix for qualified lanes (DECISION.MILESTONE
+        # -> DECISION.TASK), so a block written with the old name still validates.
+        prefixes = {lab.rsplit(".", 1)[0] for lab in lane_group if "." in lab}
+        aliases = set(FIELD_ALIASES)
+        for pref in prefixes:
+            for a, canon in FIELD_ALIASES.items():
+                if "%s.%s" % (pref, canon) in lane_group:
+                    aliases.add("%s.%s" % (pref, a))
         return frozenset(set(SHARED_FIELDS) | set(lane_group)
-                         | set(FIELD_ALIASES) | {"BODY"})
+                         | aliases | {"BODY"})
     except Exception:  # noqa: BLE001
         return frozenset(SHARED_FIELDS) | {"BODY"}
 

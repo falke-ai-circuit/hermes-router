@@ -1,23 +1,13 @@
-"""The turn's own ask wins: a changed objective REBASES, it is not overwritten.
+"""Owner ruling 2026-12-24: the GOAL stays, the TASK moves.
 
-WHAT THIS PINS (2026-11-14, Goran's live report)
-    Agents worked the current topic but closed the turn on the PREVIOUS thematic.
-    `_goal_guard` installed the STORED objective over the current derivation
-    (`out["final_objective"] = stored["objective"]`) and then only LABELLED the
-    mismatch "drift". `final_objective` reaches the decision lane through the
-    consult context (decision.py:2950), so the agent's goal framing pointed at an
-    older ask while its messages carried the new one.
+A differing newest ask is the derived CURRENT task — not a new goal — so the
+stored baseline is NOT rebased; only `rolling_task` advances
+(`goal_guard="drift"`, `goal_guard_action="task_advanced"`). The baseline moves
+only on a user supersede (`_GOAL_SUPERSEDE`) or a goal the AGENT closed.
 
-    Correct behaviour, pinned here:
-      * a genuinely different objective REBASES — the current ask is served and
-        the ledger baseline moves to it (the audit of lost tokens is retained);
-      * an ACKNOWLEDGEMENT ("ok") still retains the session's goal — it states no
-        new task, and it must not be read as drift just because its text differs;
-      * an empty derivation never wipes the goal.
-
-    The ack case is the reason the ordering matters: the drift check used to run
-    first, so every "ok" was labelled drift and its two-character body installed
-    as the objective.
+Pins kept from the earlier behaviour:
+  * an ACKNOWLEDGEMENT ("ok") still retains the session's goal and is not drift;
+  * an empty derivation never wipes the goal.
 """
 from __future__ import annotations
 
@@ -38,29 +28,31 @@ def _first_turn(db: str, objective: str = GOAL_A) -> dict:
     return out
 
 
-def test_changed_objective_rebases_and_serves_the_current_ask(tmp_path):
+def test_changed_ask_keeps_the_goal_and_advances_the_task(tmp_path):
     db = str(tmp_path / "ledger.db")
     _first_turn(db)
 
     second = {"final_objective": GOAL_B}
     d._goal_guard(second, SID, db, GOAL_B, GOAL_B, GOAL_B)
 
-    # the CURRENT ask is what the lane is told the goal is
-    assert second["final_objective"] == GOAL_B
+    # the ORIGINAL goal is what the lane is told the goal is
+    assert second["final_objective"] == GOAL_A
+    # the CURRENT ask is the task
     assert second["rolling_task"] == GOAL_B[:d.SESSION_TASK_CHARS]
-    # and the audit still reports that the objective moved
+    # and the audit still reports the mismatch
     assert second["goal_guard"] == "drift"
-    assert second["goal_guard_action"] == "rebased"
+    assert second["goal_guard_action"] == "task_advanced"
 
 
-def test_rebase_moves_the_stored_baseline(tmp_path):
+def test_changed_ask_does_not_move_the_stored_baseline(tmp_path):
     db = str(tmp_path / "ledger.db")
     _first_turn(db)
     d._goal_guard({"final_objective": GOAL_B}, SID, db, GOAL_B, GOAL_B, GOAL_B)
 
     stored = d._goal_read(SID, db)
     assert stored is not None
-    assert stored["objective_sha"] == d._goal_sha(GOAL_B)
+    assert stored["objective_sha"] == d._goal_sha(GOAL_A)
+    assert stored["rolling_text"] == GOAL_B[:d.SESSION_TASK_CHARS]
 
 
 def test_ack_retains_the_goal_instead_of_becoming_it(tmp_path):

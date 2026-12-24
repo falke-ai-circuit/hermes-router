@@ -503,14 +503,42 @@ def basis_line(tool: str, text: str, limit: int = 92) -> str:
         return ""
 
 
+#: Field caps for the two anchor fields in the reflex reading (owner ruling 2026-12-24).
+GOAL_CHARS = 100
+TASK_CHARS = 80
+
+
+def trim_value(text: Any, cap: int) -> str:
+    """ONE shared collapse+cap helper for GOAL/TASK values (both renderers).
+
+    Whitespace collapsed to single spaces, capped at `cap` chars with a trailing
+    `…` when cut; empty input yields '' (never invent a value). Never raises.
+    """
+    try:
+        val = " ".join(str(text or "").split())
+    except Exception:  # noqa: BLE001
+        return ""
+    if not val:
+        return ""
+    if cap and len(val) > int(cap):
+        val = val[:int(cap) - 1].rstrip() + "…"
+    return val
+
+
 def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
-           soft: bool = False) -> str:
+           soft: bool = False, anchor: Optional[Dict[str, Any]] = None) -> str:
     """The block, in EMIT-FIELDS/2: shared spine first, decision group next, BODY last.
 
     Same content as before - the options, their percentages, the dials and the contract -
     but every part is a declared field line (`▌**LABEL** value`) so the block passes through
     `emit_fields.compose`/`validate` like the other lanes. The contract sentence(s) stay
     the last lines of the block, verbatim: a reading is data, never a directive.
+
+    `anchor` is decision.session_anchor()'s dict: `final_objective` becomes
+    DECISION.GOAL (the ORIGINAL goal, capped at GOAL_CHARS) and `rolling_task`
+    becomes DECISION.TASK (the CURRENT task, capped at TASK_CHARS). Both sit
+    after the shared spine and before DECISION.OPTIONS; an empty value is
+    omitted, never invented.
     """
     try:
         opts = parsed.get("options") or []
@@ -554,17 +582,7 @@ def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
             conf = float(conf)
         except (TypeError, ValueError):
             conf = p_top
-        fields = [
-            ("TAKE", top_label if decisive else "no clear lead"),
-            ("DECISION.OPTIONS", labels),
-            ("DECISION.WEIGHTS", weights),
-            ("DECISION.CHOICE", top_label if decisive else "none \u2014 no clear lead"),
-            ("DECISION.CONFIDENCE", "margin=%.2f; confidence=%.2f" % (margin, conf)),
-        ]
-        fork = str(parsed.get("fork") or parsed.get("fork_class") or "").strip()
-        if fork:
-            fields.append(("DECISION.FORK", fork[:80]))
-        fields.append(("DECISION.FRAME", "reading"))
+        fields = [("TAKE", top_label if decisive else "no clear lead")]
         mind = parsed.get("mindset") or {}
         bits = []
         for d in ("scope", "rigour"):
@@ -576,7 +594,24 @@ def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
                 continue
             bits.append("%s=%s (%+0.2f)" % (d, _DIAL_WORD.get((d, 1 if v > 0 else -1), "shift"), v))
         if bits:
-            fields.insert(1, ("DIALS", "; ".join(bits)))
+            fields.append(("DIALS", "; ".join(bits)))
+        anc = anchor if isinstance(anchor, dict) else {}
+        goal = trim_value(anc.get("final_objective"), GOAL_CHARS)
+        if goal:
+            fields.append(("DECISION.GOAL", goal))
+        task = trim_value(anc.get("rolling_task"), TASK_CHARS)
+        if task:
+            fields.append(("DECISION.TASK", task))
+        fields.extend([
+            ("DECISION.OPTIONS", labels),
+            ("DECISION.WEIGHTS", weights),
+            ("DECISION.CHOICE", top_label if decisive else "none \u2014 no clear lead"),
+            ("DECISION.CONFIDENCE", "margin=%.2f; confidence=%.2f" % (margin, conf)),
+        ])
+        fork = str(parsed.get("fork") or parsed.get("fork_class") or "").strip()
+        if fork:
+            fields.append(("DECISION.FORK", fork[:80]))
+        fields.append(("DECISION.FRAME", "reading"))
 
         if decisive:
             caution = ""

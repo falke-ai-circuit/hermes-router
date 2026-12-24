@@ -441,8 +441,11 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
         _rend = (_dx.render_instinct if str(c.get("register") or "frame") == "instinct"
                  else _dx.render)
         _soft_kw = {"soft": True} if (_soft and _rend is _dx.render) else {}
+        # G5 (v6.34.7): the dashboard render carries the session anchor as
+        # DECISION.GOAL / DECISION.TASK (render_instinct stays prose, no anchor).
+        _anchor_kw = {"anchor": _anchor} if _rend is _dx.render else {}
         block = _rend(parsed, int(c.get("block_chars") or 560),
-                      basis=_dx.basis_line(tool, text), **_soft_kw)
+                      basis=_dx.basis_line(tool, text), **_soft_kw, **_anchor_kw)
         if not block:
             return _held(session_id, "empty_block", "midturn")
         _park(session_id, block)
@@ -1414,8 +1417,10 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         _rend = (_dx.render_instinct if str(c.get("register") or "frame") == "instinct"
                  else _dx.render)
         _soft_kw = {"soft": True} if (_soft and _rend is _dx.render) else {}
+        # G5 (v6.34.7): every_call render carries the anchor as GOAL/TASK.
+        _anchor_kw = {"anchor": _ranchor} if _rend is _dx.render else {}
         block = _rend(parsed, int(c.get("block_chars") or 560),
-                      basis=_dx.basis_line("", window), **_soft_kw)
+                      basis=_dx.basis_line("", window), **_soft_kw, **_anchor_kw)
         if not block:
             return bool(_held(sid, "empty_block", "every_call"))
         # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the

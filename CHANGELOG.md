@@ -1,5 +1,29 @@
 # Changelog
 
+## 6.34.7 — GOAL stays, TASK moves (decision lane)
+
+- **G5 — DECISION.GOAL / DECISION.TASK in the decision reflex reading.**
+  `decision_extract.render(..., anchor=None)` emits `DECISION.GOAL` (anchor
+  `final_objective`) then `DECISION.TASK` (anchor `rolling_task`) after the
+  shared spine and before `DECISION.OPTIONS`; both reflex_lane seams pass their
+  anchor (`_anchor` midturn, `_ranchor` every_call); empty values are omitted.
+  One shared trim helper `decision_extract.trim_value` (collapse + cap, GOAL
+  100 / TASK 80, `…` when cut) is imported by `decision_midturn` — no second
+  copy of the cap logic. `LANE_FIELDS["decision"]` order matches.
+- **G6 — DECISION.MILESTONE -> DECISION.TASK.** Both midturn renderers emit
+  `DECISION.TASK`; `FIELD_ALIASES` gains `MILESTONE` -> `TASK` (dotted lane
+  aliases accepted by `declared_labels`) so a block that still says
+  `DECISION.MILESTONE` validates.
+- **G7 — the GOAL stops moving on every ask.** `_goal_guard` no longer rebases
+  the baseline on a differing newest ask: `final_objective` keeps the stored
+  goal, `rolling_task` advances (`goal_guard="drift"`,
+  `goal_guard_action="task_advanced"`). The baseline moves only on the user
+  supersede vocabulary (`superseded`) or a goal the AGENT closed — detected on
+  the newest assistant row via the closed `_GOAL_CLOSED` vocabulary
+  (`goal_guard="closed"`, `goal_guard_action="rebased"`).
+- Pins: `tests/decision_lane/test_v6347_goal_task_fields.py`; M117 Q3/Q4 and
+  the goal-guard suites updated to the ruling.
+
 ## 6.34.6 — compliance row proves timing (schema gate G4a/G4b)
 
 - **G4a — call identity on `lane_block_schema`.** The row now carries `session=`,
@@ -287,12 +311,13 @@
 
 ## 6.31.1
 
-- **M117 decision lane — option-quality detector + GOAL/MILESTONE emit fields.**
+- **M117 decision lane — option-quality detector + GOAL/TASK emit fields.**
   `decision.option_quality(options, objective_text)` is a pure, deterministic admission gate
   that runs before the consult: `not_separable`, `fragment_short`, `fragment_markup`, `dangling`,
   `question_leak`, `truncated_cap`, `ungrounded`. A failing option set is suppressed with
   `midturn_suppressed reason=option_quality:<sub_reason>`.
-  `DECISION.GOAL` (final objective) and `DECISION.MILESTONE` (current task) are declared emit
+  `DECISION.GOAL` (final objective) and `DECISION.TASK` (current task, v6.34.7; formerly
+  `DECISION.MILESTONE`) are declared emit
   fields before `DECISION.OPTIONS` and emitted by both decision renderers; omitted when empty.
 
 ## 6.31.0 — 2026-12-21 (M112–M114: render ceiling, one emit, per-block render)
