@@ -42,7 +42,7 @@ def test_a_unknown_seam_is_never_silently_dropped():
 def test_b_builtin_lanes_declare_the_inventory_values():
     expected = {
         "shadow": ("PRE", "POST"),
-        "higher-pre": ("PRE", "MID"),
+        "higher-pre": ("PRE", "POST"),   # M01B-30: pre-check + post-check
         "higher-post": ("POST", "PRE"),
         "decision": ("PRE", "MID"),
     }

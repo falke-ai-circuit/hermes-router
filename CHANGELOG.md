@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.34.16 — M01B-30: frontier lane contract declares PRE + POST (OWNER RULING 2026-12-25)
+
+- `lanes/builtins.py` `_HIGHER_PRE.seams` (`PRE`, `MID`) -> (`PRE`, `POST`): the
+  frontier family now declares the pre-check (PRE) and the post-check (POST),
+  matching the owner ruling "the frontier lane is a pre-check and a post-check"
+  and the banner vocabulary (consult/orientation, completion_audit/audit).
+  `_HIGHER_POST.seams` stays (`POST`, `PRE`); its emit lane stays `audit`.
+- MID is dropped from the frontier declaration: executing the staged swap on
+  `on_llm_execution` is lane mechanics, not a declared seam. The seam vocabulary
+  `SEAM_IDS = ("PRE","MID","POST")` is unchanged and the decision lane keeps MID.
+- Pin: `tests/routing/test_m37_02_lanespec_seams.py` expected map:
+  `higher-pre: ("PRE", "POST")`.
+
 ## 6.34.15 — M01B-28: emission paths for MX3 rows 3 (frontier PRE) and 8 (audit POST)
 
 - Row 3 — frontier x PRE (`seam=llm_request`, ordinal 1): new

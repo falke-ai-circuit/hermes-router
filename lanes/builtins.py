@@ -112,8 +112,13 @@ _HIGHER_PRE = LaneSpec(
     phrases=DECLARED_USER_PHRASES,
     marker_strings=MARKER_HIGHER_PRE,
     commands_switch=_SWITCH_FRONTIER,
-    # M37-02: PRE classifies + stages the swap, MID executes it.
-    seams=("PRE", "MID"),
+    # M01B-30 (OWNER RULING 2026-12-25): "the frontier lane is a pre-check and
+    # a post-check" — the frontier family declares PRE (pre-check) + POST
+    # (post-check). MID is dropped from the declaration: executing the staged
+    # swap on_llm_execution is lane MECHANICS, not a declared seam (no emission
+    # contract hangs on it; the seam vocabulary stays PRE/MID/POST and the
+    # decision lane keeps its MID).
+    seams=("PRE", "POST"),
     # M40-16: a CONSULT contract, and every empty field below is earned in the
     # same way — this lane genuinely owns none of the gate surface:
     #   pre_question  — its PRE work is classify + stage the envelope for

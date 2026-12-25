@@ -63,8 +63,10 @@ VALID_ROUTE_LANES order.
 
 ## higher-pre — frontier orientation lane
 
-- id: `higher-pre` · contract: `consult` (`lanes/builtins.py:131`) · seams:
-  `PRE`, `MID` · `/router` switch: `frontier` -> `complexity.enabled`
+- id: `higher-pre` · contract: `consult` (`lanes/builtins.py:136`) · seams:
+  `PRE`, `POST` (M01B-30: the frontier lane is a pre-check and a post-check;
+  the on_llm_execution swap execution is mechanics, not a seam) · `/router`
+  switch: `frontier` -> `complexity.enabled`
 - phrases: DECLARED_USER_PHRASES (explicit intent only — no prose
   mind-reading); execution rides the staged consult record
   (`router_core.pending_model_swap:2100` -> consumed at
@@ -78,7 +80,7 @@ VALID_ROUTE_LANES order.
 
 ## higher-post — completion-audit lane
 
-- id: `higher-post` · contract: `audit` (`lanes/builtins.py:145`) · seams:
+- id: `higher-post` · contract: `audit` (`lanes/builtins.py:150`) · seams:
   `POST`, `PRE` · `/router` switch: `frontier` -> `complexity.enabled`
 - markers: "HIGHER-SELF COMPLETION-AUDIT TURN"
 - Behavior: POST audit gate (closure / every-N substantive turns / >=3 tool
@@ -90,7 +92,7 @@ VALID_ROUTE_LANES order.
 
 ## decision — precedent-qualified advisory (dark by default)
 
-- id: `decision` · contract: `advisory` (`lanes/builtins.py:157`) · seams:
+- id: `decision` · contract: `advisory` (`lanes/builtins.py:162`) · seams:
   `PRE`, `MID` · no sentinel markers
 - MID seams: `transform_terminal_output` ->
   `decision_midturn.on_terminal_output:671` (fork detection); `post_tool_call`
