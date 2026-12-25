@@ -69,6 +69,11 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
     "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
 }
 
+#: R1 (v6.34.11 D8; EMIT-SCHEMA-2 §4.1): the audit carrier may carry a stashed
+#: uncensored POST measurement — audit composes `frontier ∪ uncensored`, so
+#: ASSIMILATION is a legal audit field. A NEW tuple; `frontier` is untouched.
+LANE_FIELDS["audit"] = LANE_FIELDS["frontier"] + LANE_FIELDS["uncensored"]
+
 GLYPH = "\u258c"
 
 #: `▌**LABEL** value` / `> **LABEL** value` — one grammar for every lane.
@@ -529,7 +534,7 @@ def compose(lane: Any, material: Any) -> str:
         if not raw.strip():
             return raw
         text = strip_envelope(ln, raw)
-        if ln == "frontier":
+        if ln in ("frontier", "audit"):
             text = normalise("frontier", text)
         fields = parse_fields(text)
         if not fields:

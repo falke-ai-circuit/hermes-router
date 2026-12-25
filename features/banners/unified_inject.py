@@ -342,18 +342,33 @@ def _work_mass(request: Any, session_id: str) -> Tuple[bool, str]:
         return False, ""
 
 
-def audit_verdict_block(verdict: str, phase: str = "pre") -> str:
+def audit_verdict_block(verdict: str, phase: str = "pre",
+                        origin: str = "audit") -> str:
     """ONE composer for the audit lane's verdict block (POST emit / pre-anticipate).
 
     MX-E (v6.34.10 D8): `phase="post"` is the block emitted at the POST edge
     where the verdict is stashed (no request is in hand there — `_audit_record`
     appends its `work_mass`/`armed` lines only on the next-call `phase="pre"`
     block). Both phases emit TAKE/LIMITS/BODY in the same field grammar so the
-    POST block and the next-call delivery block cannot drift. Never raises.
+    POST block and the next-call delivery block cannot drift.
+
+    M2 (v6.34.11 D8): `origin == "uncensored"` means the stashed block is an
+    uncensored POST measurement, not a completion-audit finding — the TAKE
+    names the measurement (ACC value from its ASSIMILATION field) and LIMITS
+    reuses the measurement's own value instead of the audit wording. Audit
+    origin is byte-identical to before. Never raises.
     """
     try:
         v = str(verdict or "").strip()
-        if str(phase or "pre") == "post":
+        if str(origin or "audit") == "uncensored":
+            pf = _ee._ef.fields_dict(v)
+            acc = str(pf.get("ASSIMILATION") or "").strip()
+            meas_limits = str(pf.get("LIMITS") or "").strip()
+            take = ("uncensored POST assimilation (prior turn): %s — "
+                    "measurement, not a verdict on this answer"
+                    % (acc or "acceptance unrecorded"))
+            limits = meas_limits or ("measurement only — body ships unchanged")
+        elif str(phase or "pre") == "post":
             take = ("audit completion: this turn's completion audit left a "
                     "finding — emitted at the POST edge for the next turn")
             limits = ("post-call: no carrier on this call — the next call "
@@ -387,12 +402,19 @@ def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[
     (`completion_audit.consume_verdict`).
     """
     verdict = ""
+    origin = "audit"
     try:
         from ... import completion_audit as _ca
 
-        peek = getattr(_ca, "peek_verdict", None)
-        verdict = str((peek(str(session_id or "")) if callable(peek) else "")
-                      or "")
+        peek_p = getattr(_ca, "peek_pending", None)
+        if callable(peek_p):
+            got = peek_p(str(session_id or ""))
+            if got:
+                verdict, origin = str(got[0] or ""), str(got[1] or "audit")
+        else:
+            peek = getattr(_ca, "peek_verdict", None)
+            verdict = str((peek(str(session_id or "")) if callable(peek)
+                           else "") or "")
     except Exception:  # noqa: BLE001
         verdict = ""
     fire, wm_line = _work_mass(request, session_id)
@@ -413,7 +435,7 @@ def _audit_record(session_id: str, request: Any, turn_id: int) -> Optional[Dict[
         sys_line = ("armed: " + ",".join(armed)) if armed else ""
     except Exception:  # noqa: BLE001
         sys_line = ""
-    lines = audit_verdict_block(verdict, "pre").split("\n")
+    lines = audit_verdict_block(verdict, "pre", origin=origin).split("\n")
     if wm_line:
         lines.append("work_mass: %s" % wm_line.strip())
     if sys_line:

@@ -41,7 +41,7 @@ EMIT_LANE_ORDER: Tuple[str, ...] = (
 #: emit-lane id -> the EMIT-FIELDS/2 compose lane whose vocabulary it speaks.
 EMIT_LANE_COMPOSE: Dict[str, str] = {
     "pre_render": "uncensored",
-    "audit": "frontier",
+    "audit": "audit",
     "decision": "decision",
     "frontier": "frontier",
     "midturn": "decision",
@@ -322,7 +322,7 @@ def _bind(adapter: Callable, lane: str) -> Callable:
 for _lane, _ad, _cl in (
         ("pre_render", _uncensored_adapter, "uncensored"),
         ("frontier", _frontier_adapter, "frontier"),
-        ("audit", _frontier_adapter, "frontier"),
+        ("audit", _frontier_adapter, "audit"),
         ("decision", _decision_adapter, "decision"),
         ("midturn", _decision_adapter, "decision")):
     register_lane_adapter(_lane, _bind(_ad, _lane), compose_lane=_cl)

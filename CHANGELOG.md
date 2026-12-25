@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.34.11 — F1: audit compose lane widened to `frontier ∪ uncensored` (stashed uncensored block on the audit carrier)
+
+- R1 (EMIT-SCHEMA-2 §4.1): `LANE_FIELDS["audit"]` is `frontier + uncensored` (a new
+  tuple; `LANE_FIELDS["frontier"]` untouched), `EMIT_LANE_COMPOSE["audit"]="audit"`
+  and the audit adapter registers compose lane `"audit"` (`features/banners/emit_fields.py:71`,
+  `features/banners/emit_envelope.py:44`, `:325`), and `emit_fields.compose` runs
+  `normalise("frontier", ...)` for `audit` too (`:537`). `ASSIMILATION` is now a
+  legal audit field — the stashed uncensored `_pe_block` builds an audit envelope
+  instead of failing validation and being dropped.
+- M2: `completion_audit._PENDING` records `(ts, verdict, lane)`; new
+  `peek_pending(session_id) -> (verdict, lane)` (`peek_verdict` unchanged).
+  `unified_inject.audit_verdict_block(verdict, phase="pre", origin="audit")`:
+  `origin="uncensored"` names the measurement in TAKE and reuses the block's own
+  LIMITS instead of asserting a completion-audit finding; `_audit_record` passes
+  the stash lane. Audit-origin bytes unchanged.
+- Pins: `tests/emit_schema/test_v63411_f1_audit_union.py` (6).
+
 ## 6.34.10 — MX-E: seam rows at the two POST stash points (`seam="post"`)
 
 - ONE shared emitter `unified_inject.emit_block_row(log, session_id, lane, block, *,

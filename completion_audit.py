@@ -158,7 +158,7 @@ _NOTE_PREFIX = "[HIGHER-SELF MESSAGE — from your higher self, at the close of 
 _NOTE_TTL = 3600.0  # pending verdict lives 1h
 _AUDIT_MARKER_TTL = 6 * 3600.0  # once-per-task ledger TTL
 
-_PENDING: Dict[str, Tuple[float, str]] = {}
+_PENDING: Dict[str, Tuple[float, str, str]] = {}
 _PENDING_LOCK = threading.Lock()
 _FIRED: Dict[str, float] = {}
 _FIRED_LOCK = threading.Lock()
@@ -1153,7 +1153,7 @@ def stash_verdict(session_id: str, verdict: str, *, lane: str = "audit",
     carrier). Never raises.
     """
     with _PENDING_LOCK:
-        _PENDING[session_id] = (time.time(), verdict)
+        _PENDING[session_id] = (time.time(), verdict, str(lane or "audit"))
     try:
         from .features.banners import unified_inject as _ui
 
@@ -1177,7 +1177,7 @@ def _has_pending(session_id: str) -> bool:
         rec = _PENDING.get(session_id)
         if rec is None:
             return False
-        ts, _ = rec
+        ts = rec[0]
         if time.time() - ts > _NOTE_TTL:
             _PENDING.pop(session_id, None)
             return False
@@ -1191,15 +1191,28 @@ def peek_verdict(session_id: str) -> Optional[str]:
     verdict is spent (`consume_verdict`) only once a carrier that actually
     carries the audit block has landed. Never raises.
     """
+    got = peek_pending(session_id)
+    return got[0] if got else None
+
+
+def peek_pending(session_id: str) -> Optional[Tuple[str, str]]:
+    """Read `(verdict, lane)` of the pending POST stash WITHOUT spending it.
+
+    M2 (v6.34.11 D8): `_PENDING` records the stash lane (`audit` for a
+    completion-audit verdict, `uncensored` for the POST assimilation block) so
+    `_audit_record` does not assert an audit finding for a mere measurement.
+    Never raises.
+    """
     try:
         with _PENDING_LOCK:
             rec = _PENDING.get(session_id)
             if rec is None:
                 return None
-            ts, verdict = rec
+            ts, verdict = rec[0], rec[1]
+            lane = rec[2] if len(rec) > 2 else "audit"
         if time.time() - ts > _NOTE_TTL:
             return None
-        return verdict
+        return str(verdict or ""), str(lane or "audit")
     except Exception:  # noqa: BLE001 — a peek never breaks a call
         return None
 
@@ -1210,7 +1223,7 @@ def consume_verdict(session_id: str) -> Optional[str]:
         rec = _PENDING.pop(session_id, None)
     if rec is None:
         return None
-    ts, verdict = rec
+    ts, verdict = rec[0], rec[1]
     if time.time() - ts > _NOTE_TTL:
         return None
     return verdict
