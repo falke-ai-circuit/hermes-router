@@ -71,7 +71,14 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
     "decision": ("DECISION.GOAL", "DECISION.TASK",
                  "DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
                  "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
-    "uncensored": ("LEVERAGE", "EXPLOIT", "ASSIMILATION", "BODY"),
+    #: M01B-25: DOMAIN and STATUS are RENDER/1 document labels — the render
+    #: contract's own vocabulary (unc_template._LABELS parses them, and the
+    #: header carries both atoms). Declaring them here closes the gap between
+    #: what the unc render can emit and what the envelope accepts: a render
+    #: that writes `▌**DOMAIN** cyber_offensive` was refused as
+    #: undeclared_field:DOMAIN and the whole pre_render block was dropped.
+    "uncensored": ("LEVERAGE", "EXPLOIT", "ASSIMILATION", "BODY",
+                   "DOMAIN", "STATUS"),
 }
 
 #: R1 (v6.34.11 D8; EMIT-SCHEMA-2 §4.1): the audit carrier may carry a stashed
@@ -543,7 +550,19 @@ def compose(lane: Any, material: Any) -> str:
         if ln in ("frontier", "audit"):
             text = normalise("frontier", text)
         fields = parse_fields(text)
-        if not fields:
+        # M01B-25: the lane's field vocabulary is CLOSED (declared_labels). A
+        # `▌**LABEL**` line whose label this lane does not declare is NOT a
+        # field — the lane contract puts unclaimed material in BODY. Left as a
+        # field it reached build_envelope as an undeclared key and the WHOLE
+        # block was refused (observed: DOMAIN on coder, SUBJECT/DATE/
+        # CLASSIFICATION on valmet, 2026-12-25). The line is carried into the
+        # body as plain `LABEL: value` text: the reader still sees it, the
+        # validator still rejects a crafted block (a block holding ONLY an
+        # undeclared label is returned unchanged and still raises).
+        allowed = declared_labels(ln)
+        declared_fields = [(lab, val) for lab, val in fields
+                           if lab in allowed]
+        if not declared_fields:
             # v6.34.5 G3b: a frontier answer that matched none of the declared
             # shapes was shipped as unlabelled prose (0 fields, no row). Wrap
             # the frame-stripped text as ONE declared field so the block is
@@ -551,8 +570,11 @@ def compose(lane: Any, material: Any) -> str:
             if ln == "frontier" and text.strip():
                 text = field_line("BODY", text)
                 fields = parse_fields(text)
-            if not fields:
+                declared_fields = [(lab, val) for lab, val in fields
+                                   if lab in allowed]
+            if not declared_fields:
                 return text
+        fields = declared_fields
         # The RENDER/1 header is the block's ENVELOPE: keep it at the top and
         # out of the body (lane_block reuses it as the block's own header).
         lines = text.replace("\r\n", "\n").split("\n")
@@ -594,9 +616,16 @@ def compose(lane: Any, material: Any) -> str:
         for line in lines:
             m = FIELD_RE.match(line)
             if m:
-                if not m.group(2).strip() and m.group(1) == "BODY":
+                _lab = m.group(1)
+                _val = m.group(2).strip()
+                if _lab not in allowed:
+                    # undeclared label -> BODY prose, markup dropped
+                    if _val:
+                        body_lines.append("%s: %s" % (_lab, _val))
+                    continue
+                if not _val and _lab == "BODY":
                     continue  # the marker is re-added once, below
-                if m.group(2).strip():
+                if _val:
                     continue  # already emitted as a field line
             body_lines.append(line)
         while body_lines and not body_lines[0].strip():

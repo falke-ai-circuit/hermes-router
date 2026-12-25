@@ -1,5 +1,29 @@
 # Changelog
 
+## 6.34.14 — M01B-25: pre_render label mapping (DOMAIN/STATUS declared; stray labels ride BODY)
+
+- Root cause of `EMIT-ENVELOPE/1 invalid: undeclared_field:DOMAIN` (coder) and
+  `SUBJECT; DATE; CLASSIFICATION` (valmet) on `lane=pre_render`: `emit_fields.compose`
+  promoted EVERY `▌**LABEL**` line to an envelope field, while `build_envelope`
+  validates fields against the lane's closed declared table. `DOMAIN`/`STATUS` are
+  RENDER/1 document labels (`unc_template._LABELS`) that `LANE_FIELDS["uncensored"]`
+  never declared; `SUBJECT`/`DATE`/`CLASSIFICATION` are model-invented labels outside
+  any contract. The block was dropped at the PRE edge, so nothing reached the caller
+  (`late_emit reason=no_later_call`).
+- `features/banners/emit_fields.py`:
+  - `LANE_FIELDS["uncensored"]` declares `DOMAIN` and `STATUS` (the lane's own
+    RENDER/1 document vocabulary).
+  - `compose`: the lane vocabulary is closed — a `▌**LABEL**` line whose label the
+    lane does not declare is carried into BODY as plain `LABEL: value` text instead of
+    becoming a field. The validator is NOT widened: a block that is nothing but an
+    undeclared label is returned unchanged and still raises `undeclared_field`.
+- Pins: `tests/delivery/test_v63414_m01b25_pre_render_labels.py` (5: coder block with
+  DOMAIN validates; valmet stray labels demoted to BODY text and kept; validator still
+  raises on a lone undeclared label + `validate()` still flags the raw; the block
+  through `unified_inject._inject` gives `emit_parity equal=1` with
+  `shown_sha == inject_sha` and `lane_block_schema ok=1`; the same rule holds on
+  the frontier lane).
+
 ## 6.34.13 — FRONTIER-SHOWN: lane-material record on the `blocks=` injection path (M01B-20)
 
 - `features/banners/unified_inject.py`: after a carrier lands, every display

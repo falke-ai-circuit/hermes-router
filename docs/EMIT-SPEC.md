@@ -126,9 +126,18 @@ because they exist):
 - `decision`: `DECISION.GOAL`, `DECISION.TASK`, `DECISION.OPTIONS`,
   `DECISION.WEIGHTS`, `DECISION.CHOICE`, `DECISION.CONFIDENCE`,
   `DECISION.FORK`, `DECISION.FRAME` (alias `DECISION.MILESTONE` -> `DECISION.TASK`)
-- `uncensored`: `LEVERAGE` (the `EXPLOIT` alias)
+- `uncensored`: `LEVERAGE` (the `EXPLOIT` alias), `DOMAIN`, `STATUS` (both are
+  RENDER/1 document labels — `unc_template._LABELS` parses them and the header
+  carries the same two atoms; declared here so a render that writes
+  `▌**DOMAIN** cyber_offensive` is a field, not an `undeclared_field` drop —
+  M01B-25)
 
-`▌**BODY**` opens the remainder — the unclaimed material, verbatim.
+`▌**BODY**` opens the remainder — the unclaimed material, verbatim. A
+`▌**LABEL**` line whose label the lane does not declare is NOT a field: the
+lane's vocabulary is closed (`declared_labels`), so `compose` carries that line
+into the body as plain `LABEL: value` text (M01B-25). The validator is not
+widened — a block that is nothing but an undeclared label still raises
+`undeclared_field`.
 
 **One builder for both edges — `emit_fields.compose(lane, material)` (M113):**
 the displayed block and the injected string are the same bytes. `compose`
