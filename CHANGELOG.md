@@ -1,5 +1,26 @@
 # Changelog
 
+## 6.34.15 — M01B-28: emission paths for MX3 rows 3 (frontier PRE) and 8 (audit POST)
+
+- Row 3 — frontier x PRE (`seam=llm_request`, ordinal 1): new
+  `anchor_exec.frontier_pre_block(ask, trigger)` (EMIT-FIELDS shared spine only:
+  TAKE ≤240 + LIMITS ≤120, `emit_fields.field_line`, never raises, `""` with no
+  trigger). `gate/orchestration.py` notes it via
+  `pre_render.note_lane_material(sid, "frontier", block, trigger=<declared|
+  complexity|orientation>)` right after the PRE claim decision, before the
+  turn-opening carrier write — the existing main call carries it, no new
+  provider call, no timeout, no window guard.
+- Row 8 — audit x POST (`seam=post`): `unified_inject.audit_verdict_block` gains
+  `phase="post_edge"` (+ `facts=`); `completion_audit.post_edge_facts` reads
+  `work_mass_gate` + the post_turn acceptance (missing facts omitted);
+  `completion_audit.emit_post_edge_row` writes the `lane_block_schema` row
+  (seam=post, trigger=post, call_ordinal=0) + block capture and never touches
+  `_PENDING`; arm B appends `("audit", blk)` to the POST-ENRICH carrier blocks
+  and emits the row before `enrich_final` — the same turn's enrich call carries
+  it (ordinal 2 in a one-call turn). The completion verdict stays n+1.
+- Pins: `tests/delivery/test_m01b27_frontier_pre.py` (6) and
+  `tests/delivery/test_m01b27_audit_post.py` (6).
+
 ## 6.34.14 — M01B-25: pre_render label mapping (DOMAIN/STATUS declared; stray labels ride BODY)
 
 - Root cause of `EMIT-ENVELOPE/1 invalid: undeclared_field:DOMAIN` (coder) and

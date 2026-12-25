@@ -945,6 +945,36 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # execution stays at on_llm_execution).
         _claim_decision = _hub()._route_gate.claim_pass(
             content, session_id, model, request=request, context=context)
+        # M01B-28 (v6.34.15): frontier PRE orientation — the lane's declared
+        # PRE seam (lanes/builtins.py:116) now emits its block BEFORE the
+        # turn-opening carrier (the `_hs_pass` -> `_unified_emit_once` write
+        # below), so the main call carries frontier material at ordinal 1.
+        # Deterministic, no consult, no provider call, fail-open.
+        try:
+            if (_claim_decision.route
+                    and _claim_decision.lane == "higher-pre"):
+                _fp_src = str(_claim_decision.source or "")
+                _rg_pre = _hub()._route_gate
+                if _fp_src in (getattr(_rg_pre, "SOURCE_DECLARED_USER", ""),
+                               getattr(_rg_pre, "SOURCE_DECLARED_AGENT", ""),
+                               getattr(_rg_pre, "SOURCE_AUX_INTENT", "")):
+                    _fp_trig = "declared"
+                elif _fp_src == getattr(_rg_pre, "SOURCE_AUTO", ""):
+                    _fp_trig = "complexity"
+                else:
+                    _fp_trig = "orientation"
+                from .. import anchor_exec as _ax_fp
+                _fp_blk = _ax_fp.frontier_pre_block(content, _fp_trig)
+                if _fp_blk:
+                    from .. import pre_render as _prer_fp
+                    _prer_fp.note_lane_material(str(session_id or ""),
+                                                "frontier", _fp_blk,
+                                                trigger=_fp_trig)
+        except Exception:  # noqa: BLE001 — the PRE note never costs a turn
+            try:
+                _hub().logger.debug("frontier pre note error", exc_info=True)
+            except Exception:  # noqa: BLE001
+                pass
         if _claim_decision.route:
             # LEG 8 (blueprint §2): declared SHADOW routes execute on the
             # UNCENSORED RENDER chain (abliteration primary / Venice
@@ -2125,6 +2155,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # next turn's delivery pass, which injects it as a system
                 # platform rule. Non-binding: the body still ships unchanged.
                 _pe_block = ""
+                _pe_acc = ""
                 try:
                     _pe_acc = str((_pt_out or {}).get("acceptance") or "")
                     _pe_ratio = float((_pt_out or {}).get("ratio") or 0.0)
@@ -2153,6 +2184,24 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                                  block=_pe_block)
                 except Exception:  # noqa: BLE001 — the emit never costs a delivery
                     pass
+                # M01B-28 (v6.34.15): audit POST edge — the HIGHER_POST lane's
+                # declared POST seam (lanes/builtins.py:138). Deterministic
+                # edge statement (no consult, no verdict): the completion gate
+                # is unreachable on this armed path. Rides the same turn's
+                # POST-ENRICH carrier below; `_PENDING` is NOT written.
+                _pe_audit_edge = ""
+                try:
+                    from .. import completion_audit as _ca_edge
+                    from ..features.banners import unified_inject as _ui_edge
+                    _pe_wm_ctx = dict(context or {})
+                    _pe_wm_ctx.setdefault("session_id", session_id)
+                    _pe_edge_facts = _ca_edge.post_edge_facts(
+                        _pe_wm_ctx, acceptance=_pe_acc)
+                    if _pe_edge_facts:
+                        _pe_audit_edge = _ui_edge.audit_verdict_block(
+                            "", "post_edge", facts=_pe_edge_facts)
+                except Exception:  # noqa: BLE001 — the edge never costs a turn
+                    _pe_audit_edge = ""
                 # ----------------------------------------------------------
                 # M01B-15 POST-ENRICH (v6.34.12): POST intercepts the final
                 # answer -> the POST reading (uncensored assimilation block +
@@ -2186,6 +2235,15 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _pe_blocks = [("uncensored", _pe_block)]
                         if _pe_fpb:
                             _pe_blocks.append(("frontier", _pe_fpb))
+                        if _pe_audit_edge:
+                            _pe_blocks.append(("audit", _pe_audit_edge))
+                            try:
+                                from .. import completion_audit as _ca_pr
+
+                                _ca_pr.emit_post_edge_row(
+                                    str(session_id or ""), _pe_audit_edge)
+                            except Exception:  # noqa: BLE001
+                                pass
 
                         def _pe_route_log(_p, _ev="", **kw):
                             # one log shape for two callers: post_enrich emits

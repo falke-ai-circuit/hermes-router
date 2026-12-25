@@ -483,7 +483,14 @@ def test_audit_stays_n1(monkeypatch):
     carrier = [r for r in _events(rows, "lane_block_schema")
                if r.get("source") == "post_enrich"]
     assert carrier, rows
-    assert all(r["lane"] != "audit" for r in carrier), carrier
+    # M01B-28 §2.2 (v6.34.15): the audit lane's SAME-TURN carrier block is the
+    # deterministic POST-edge STATEMENT only (the audit lane's declared POST
+    # seam); the completion VERDICT stays n+1 (asserted right below: the
+    # _PENDING stash is untouched and still delivers on the next turn).
+    au = [r for r in carrier if r["lane"] == "audit"]
+    assert len(au) == 1, carrier
+    got = [g for g in bc.rows(sid) if g.get("sha8") == au[0]["sha8"]]
+    assert any("audit POST edge" in str(g.get("text") or "") for g in got), got
     # the POST stash is still pending for the NEXT turn's anticipate carrier
     assert ca.peek_verdict(sid) == _pe_block()
     # and the next turn's delivery row still emits the stashed block

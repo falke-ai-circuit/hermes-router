@@ -3042,3 +3042,53 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
         except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
             _obs_warn('anchor_execution_exception', _obs_exc)  # rider 19 item 1
         return None
+
+# --------------------------------------------------------------------------- #
+# M01B-28 (v6.34.15) — frontier PRE orientation block
+# --------------------------------------------------------------------------- #
+
+FRONTIER_PRE_TAKE_CAP = 240
+FRONTIER_PRE_LIMITS_CAP = 120
+
+
+def _pre_trim(text: Any, cap: int) -> str:
+    """Trim one field value to `cap` chars with an ellipsis. Never raises."""
+    s = str(text or "").strip()
+    if len(s) <= cap:
+        return s
+    return s[:max(1, cap - 1)].rstrip() + "\u2026"
+
+
+def frontier_pre_block(ask: str = "", trigger: str = "") -> str:
+    """The frontier lane's PRE-seam orientation block (EMIT-FIELDS, shared spine).
+
+    Declared seam: lanes/builtins.py `higher-pre` seams=("PRE","MID"). This is
+    the PRE half — deterministic, NO consult and NO provider call: the higher-
+    self statement is staged and executes on this turn's execution call, so the
+    block carries shared-spine fields only (TAKE + LIMITS). It never invents a
+    FRONTIER.POV.* / FRONTIER.WINNING verdict — none exists before the consult.
+
+    Returns "" when `trigger` is empty (the caller then notes nothing and the
+    lane emits no row). Never raises.
+    """
+    try:
+        trig = str(trigger or "").strip()
+        if not trig:
+            return ""
+        from .features.banners import emit_fields as _ef
+
+        take = ("frontier orientation (%s): the higher-self statement for "
+                "this ask is staged and executes on this turn's execution "
+                "call \u2014 no verdict on this answer exists yet" % trig)
+        limits = ("pre-call orientation only \u2014 the frontier consult has "
+                  "not run; no POV/WINNING fields exist yet")
+        lines = [
+            "[ROUTER FRONTIER PRE ORIENTATION \u2014 frontier lane; before "
+            "the main call]",
+            _ef.field_line("TAKE", _pre_trim(take, FRONTIER_PRE_TAKE_CAP)),
+            _ef.field_line("LIMITS",
+                           _pre_trim(limits, FRONTIER_PRE_LIMITS_CAP)),
+        ]
+        return "\n".join(x for x in lines if x)
+    except Exception:  # noqa: BLE001 — a block builder never costs a turn
+        return ""

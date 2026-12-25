@@ -347,7 +347,7 @@ def _work_mass(request: Any, session_id: str) -> Tuple[bool, str]:
 
 
 def audit_verdict_block(verdict: str, phase: str = "pre",
-                        origin: str = "audit") -> str:
+                        origin: str = "audit", facts: str = "") -> str:
     """ONE composer for the audit lane's verdict block (POST emit / pre-anticipate).
 
     MX-E (v6.34.10 D8): `phase="post"` is the block emitted at the POST edge
@@ -372,6 +372,23 @@ def audit_verdict_block(verdict: str, phase: str = "pre",
                     "measurement, not a verdict on this answer"
                     % (acc or "acceptance unrecorded"))
             limits = meas_limits or ("measurement only — body ships unchanged")
+        elif str(phase or "pre") == "post_edge":
+            # M01B-28 (v6.34.15): the audit lane's POST seam (seams=("POST",
+            # "PRE"), lanes/builtins.py:138) emits a deterministic EDGE
+            # statement — no consult, no verdict. It is carried on the same
+            # turn's POST-ENRICH call (ordinal 2..N); the completion verdict
+            # stays n+1. Facts are the ones already in hand at the edge
+            # (work mass + post_turn acceptance); missing => omitted.
+            take = ("audit POST edge: this turn's completion audit did not "
+                    "consult on this call (pre_render armed — the completion "
+                    "gate is unreachable, gate/orchestration.py:2280 before "
+                    ":3673)")
+            if str(facts or "").strip():
+                take = take + "; " + str(facts).strip()
+            take = take + ("; the finding rides the next turn's anticipate "
+                           "carrier")
+            limits = ("post-edge statement only — no completion verdict "
+                      "exists for this body yet")
         elif str(phase or "pre") == "post":
             take = ("audit completion: this turn's completion audit left a "
                     "finding — emitted at the POST edge for the next turn")

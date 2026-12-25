@@ -1172,6 +1172,61 @@ def stash_verdict(session_id: str, verdict: str, *, lane: str = "audit",
         pass
 
 
+def post_edge_facts(context: Optional[dict] = None,
+                    acceptance: str = "") -> str:
+    """Facts line for the audit POST-edge block (M01B-28).
+
+    Reads `work_mass_gate(context)` and the POST-ENRICH measurement
+    (`acceptance`); missing facts are omitted, never invented. Returns "" when
+    neither exists (caller then emits no edge block at all). Never raises.
+    """
+    parts: list = []
+    try:
+        wm = work_mass_gate(context)
+        if wm.get("fire"):
+            parts.append("work mass on this turn: tools=%d files=%d muts=%d"
+                         % (int(wm.get("tools") or 0),
+                            int(wm.get("files") or 0),
+                            int(wm.get("mutations") or 0)))
+    except Exception:  # noqa: BLE001 — a fact never costs the block
+        pass
+    acc = str(acceptance or "").strip()
+    if acc:
+        parts.append("POST measurement: acceptance=%s" % acc)
+    return "; ".join(parts)
+
+
+def emit_post_edge_row(session_id: str, block: str,
+                       turn_id: int = 0) -> None:
+    """Emit the audit POST-edge `lane_block_schema` row + block capture.
+
+    M01B-28: `seam="post"`, `trigger="post"`, `call_ordinal=0` — no request is
+    in hand at the POST edge (the block rides the same turn's POST-ENRICH
+    carrier). Deliberately NOT `stash_verdict`: `_PENDING` is the next turn's
+    anticipate slot and must carry only a real verdict. Never raises.
+    """
+    try:
+        blk = str(block or "")
+        if not blk.strip():
+            return
+        sid = str(session_id or "")
+        t = int(turn_id or 0)
+        if not t:
+            try:
+                from .core.state import current_turn_id as _ctid
+
+                t = int(_ctid(sid) or 0)
+            except Exception:  # noqa: BLE001
+                t = 0
+        from .features.banners import unified_inject as _ui
+
+        _ui.emit_block_row(_mxe_row_log, sid, "audit", blk,
+                           seam="post", trigger="post", turn_id=t,
+                           call_ordinal=0)
+    except Exception:  # noqa: BLE001 — a seam row never costs a delivery
+        pass
+
+
 def _has_pending(session_id: str) -> bool:
     with _PENDING_LOCK:
         rec = _PENDING.get(session_id)
