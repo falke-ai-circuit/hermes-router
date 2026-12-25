@@ -74,7 +74,7 @@ def test_shared_names_are_declared():
     assert ef.SCHEMA == "EMIT-FIELDS/2"
     for name in ("READ", "TAKE", "SHADOW", "LIMITS", "DIALS"):
         assert name in ef.SHARED_FIELDS
-    assert ef.FIELD_ALIASES["EXPLOIT"] == "LEVERAGE"
+    assert ef.FIELD_ALIASES["LEVERAGE"] == "EXPLOIT"
     assert "FRONTIER.POV.SKEPTIC" in ef.LANE_FIELDS["frontier"]
     assert "DECISION.CONFIDENCE" in ef.LANE_FIELDS["decision"]
     assert "DECISION.CHOICE" in ef.LANE_FIELDS["decision"]

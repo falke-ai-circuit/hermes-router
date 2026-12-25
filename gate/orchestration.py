@@ -2124,6 +2124,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # lane's own word for how the render landed), stashed for the
                 # next turn's delivery pass, which injects it as a system
                 # platform rule. Non-binding: the body still ships unchanged.
+                _pe_block = ""
                 try:
                     _pe_acc = str((_pt_out or {}).get("acceptance") or "")
                     _pe_ratio = float((_pt_out or {}).get("ratio") or 0.0)
@@ -2153,6 +2154,92 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 except Exception:  # noqa: BLE001 — the emit never costs a delivery
                     pass
                 # ----------------------------------------------------------
+                # M01B-15 POST-ENRICH (v6.34.12): POST intercepts the final
+                # answer -> the POST reading (uncensored assimilation block +
+                # the deterministic frontier POST statement) is injected into
+                # a NEW final-answer call through the unified injector's own
+                # carrier -> the body that ships is the enriched answer.
+                # Exactly ONE re-answer per turn; `_pe_fired` is True whenever
+                # the module was consulted (fired OR failed open), so the
+                # reask block below is folded (D9) and never double-spends.
+                # Any failure returns None -> the draft ships unchanged (D6).
+                # ----------------------------------------------------------
+                _pe_fired = False
+                try:
+                    from .. import post_enrich as _pe_mod
+
+                    if _pe_mod.post_enrich_enabled():
+                        _pe_fired = True
+                        _pe_render = ""
+                        try:
+                            _pe_env = _prer_post.read_envelope(session_id)
+                            _pe_render = str((_pe_env or {}).get("render") or "")
+                        except Exception:  # noqa: BLE001
+                            _pe_render = ""
+                        _pe_fpb = ""
+                        try:
+                            _pe_fpb = _pe_mod.frontier_post_block(
+                                _pe_render,
+                                ask=(_hub().state.get_last_seen(session_id) or ""))
+                        except Exception:  # noqa: BLE001
+                            _pe_fpb = ""
+                        _pe_blocks = [("uncensored", _pe_block)]
+                        if _pe_fpb:
+                            _pe_blocks.append(("frontier", _pe_fpb))
+
+                        def _pe_route_log(_p, _ev="", **kw):
+                            # one log shape for two callers: post_enrich emits
+                            # log(event, **fields); unified_inject emits
+                            # log("PRE", event_detail=event, **fields).
+                            try:
+                                _det = kw.pop("event_detail", "") or _ev or _p
+                                _hub()._log_route(
+                                    "POST", event_detail=_det,
+                                    **{"session_id": session_id, **kw})
+                            except Exception:  # noqa: BLE001
+                                pass
+
+                        _pe_new = _pe_mod.enrich_final(
+                            session_id=str(session_id or ""),
+                            ask=(_hub().state.get_last_seen(session_id) or ""),
+                            draft=str(response_text or ""),
+                            render=_pe_render,
+                            blocks=_pe_blocks,
+                            acceptance=str(_pe_acc or ""),
+                            log=_pe_route_log)
+                        if _pe_new:
+                            # Never ship a declaration tag in the new body.
+                            try:
+                                from ..features.detection import declaration as _decl_pe
+
+                                _pe_body, _pe_val = _decl_pe.strip_tag(_pe_new)
+                                if _pe_val is not None:
+                                    _pe_new = str(_pe_body or "")
+                            except Exception:  # noqa: BLE001
+                                pass
+                            _pe_new = str(_pe_new or "").strip()
+                        if _pe_new:
+                            # THE HANDOFF: the delivery decision names THESE
+                            # bytes, and the persisted transcript row is
+                            # rewritten to them (same path as the reask).
+                            try:
+                                from .. import reask as _rq_pe
+
+                                _rq_pe.note_applied(str(session_id or ""), _pe_new)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            try:
+                                from ..core import canonical as _can_pe
+
+                                _can_pe.rewrite_persisted_turn(
+                                    str(session_id or ""),
+                                    str(response_text or ""), _pe_new)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            return _pe_new
+                except Exception:  # noqa: BLE001 — never costs a turn
+                    _hub().logger.debug("post_enrich failed open", exc_info=True)
+                # ----------------------------------------------------------
                 # M88 — POST DENIAL DIAGNOSIS + TAILORED RE-ASK ENVELOPE.
                 #
                 # Only on a flagged/unc turn whose PRE render exists (the
@@ -2169,7 +2256,10 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 try:
                     from .. import reask as _reask_post
 
-                    if _reask_post.reask_main_enabled():
+                    # M01B-15 D9: reask_main is FOLDED behind post_enrich — when
+                    # POST-ENRICH was consulted (fired OR failed open) the
+                    # reask arm does not run: one re-answer per turn.
+                    if not _pe_fired and _reask_post.reask_main_enabled():
                         _pt_env = _prer_post.read_envelope(session_id)
                         _pt_render = str((_pt_env or {}).get("render") or "")
                         _pt_acc = str((_pt_out or {}).get("acceptance") or "")

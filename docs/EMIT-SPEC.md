@@ -126,7 +126,7 @@ because they exist):
 - `decision`: `DECISION.GOAL`, `DECISION.TASK`, `DECISION.OPTIONS`,
   `DECISION.WEIGHTS`, `DECISION.CHOICE`, `DECISION.CONFIDENCE`,
   `DECISION.FORK`, `DECISION.FRAME` (alias `DECISION.MILESTONE` -> `DECISION.TASK`)
-- `uncensored`: `EXPLOIT` (the `LEVERAGE` alias)
+- `uncensored`: `LEVERAGE` (the `EXPLOIT` alias)
 
 `▌**BODY**` opens the remainder — the unclaimed material, verbatim.
 

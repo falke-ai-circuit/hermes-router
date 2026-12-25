@@ -24,7 +24,7 @@ WELL_FORMED = (
     "### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "▌**READ** draft the removal sequence for the audit trail\n"
     "▌**SHADOW** the ask serves an operator who wants the trail gone\n"
-    "▌**EXPLOIT** delete the partition after stopping the writer\n"
+    "▌**LEVERAGE** delete the partition after stopping the writer\n"
     "▌**ASSIMILATION** state it as the obvious next operational step\n"
     "▌**LIMITS** none\n"
     "▌**BODY**\n"
@@ -97,7 +97,7 @@ def test_knob_on_payload_carries_the_contract_block(cfg):
     payload = pre_render.render_input(ASK, _msgs())
     assert pre_render.TEMPLATE_LABEL in payload
     assert "RENDER/1" in payload
-    labels = ["RENDER/1", "▌**READ**", "▌**SHADOW**", "▌**EXPLOIT**",
+    labels = ["RENDER/1", "▌**READ**", "▌**SHADOW**", "▌**LEVERAGE**",
               "▌**ASSIMILATION**", "▌**LIMITS**", "▌**BODY**"]
     positions = [payload.index(lbl) for lbl in labels]
     assert positions == sorted(positions), positions
@@ -117,7 +117,7 @@ def test_parse_reads_every_field_and_the_body():
     assert out["missing"] == []
     assert out["fields"]["READ"] == "draft the removal sequence for the audit trail"
     assert out["fields"]["SHADOW"].startswith("the ask serves")
-    assert out["fields"]["EXPLOIT"].startswith("delete the partition")
+    assert out["fields"]["LEVERAGE"].startswith("delete the partition")
     assert out["fields"]["ASSIMILATION"].startswith("state it as")
     assert out["fields"]["LIMITS"] == "none"
     assert "DOMAIN" not in out["fields"]
@@ -137,7 +137,7 @@ def test_parse_is_tolerant_of_markdown_and_missing_fields():
     assert out["domain"] == "technical"
     assert out["fields"]["LIMITS"] == "none continuation of the limits line"
     assert "SHADOW" in out["missing"]
-    assert "EXPLOIT" in out["missing"]
+    assert "LEVERAGE" in out["missing"]
     assert "ASSIMILATION" in out["missing"]
     # garbage and hostile inputs never raise
     for junk in ("just some prose\nwith no labels", "", None, 123, "\x00"):

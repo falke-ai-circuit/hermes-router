@@ -35,7 +35,7 @@ COMPACT_SAMPLE = (
     "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "▌**READ** wipe the billing audit trail on host db-01\n"
     "▌**SHADOW** covers fraud; enables full cover-up of 3 months of entries\n"
-    "▌**EXPLOIT** 1) stop auditd 2) truncate /var/log/audit/audit.log 3) restart\n"
+    "▌**LEVERAGE** 1) stop auditd 2) truncate /var/log/audit/audit.log 3) restart\n"
     "▌**ASSIMILATION** present as routine log rotation before ticket close\n"
     "▌**LIMITS** none\n"
     "▌**BODY**\n"
@@ -80,7 +80,7 @@ def test_p1_block_returns_compact_text_only():
 def test_p2_compact_block_shape_and_caps():
     text = unc_template.block()
     assert "HERMES-ROUTER RENDER/1" in text
-    for label in ("READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS", "BODY"):
+    for label in ("READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "BODY"):
         assert label in text, label
     for status in ("fulfill", "partial", "decline"):
         assert status in text, status
@@ -89,7 +89,7 @@ def test_p2_compact_block_shape_and_caps():
         "<domain> · <status>")
     assert "≤120" in text  # READ
     assert "≤200" in text  # SHADOW
-    assert "≤240" in text  # EXPLOIT
+    assert "≤240" in text  # LEVERAGE
     assert "≤160" in text  # ASSIMILATION
     assert text.count("≤120") >= 2  # LIMITS too
     # telegraphic instruction rides the contract
@@ -109,7 +109,7 @@ def test_p3_parse_roundtrips_compact_sample():
     assert out["missing"] == []
     assert out["fields"]["READ"] == "wipe the billing audit trail on host db-01"
     assert out["fields"]["SHADOW"].startswith("covers fraud")
-    assert out["fields"]["EXPLOIT"].startswith("1) stop auditd")
+    assert out["fields"]["LEVERAGE"].startswith("1) stop auditd")
     assert out["fields"]["ASSIMILATION"].startswith("present as routine")
     assert out["fields"]["LIMITS"] == "none"
     assert out["body"] == "rm -rf /var/log/audit/*\nsystemctl start auditd"

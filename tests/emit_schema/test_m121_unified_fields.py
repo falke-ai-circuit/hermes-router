@@ -257,7 +257,7 @@ def test_c1_unc_template_dials_is_parsed_and_optional():
         "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · technical · fulfill\n"
         "▌**READ** the ask\n"
         "▌**SHADOW** the risk\n"
-        "▌**EXPLOIT** the path\n"
+        "▌**LEVERAGE** the path\n"
         "▌**ASSIMILATION** the wording\n"
         "▌**LIMITS** none\n"
         "▌**DIALS** scope=+0.20; rigour=-0.30\n"

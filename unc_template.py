@@ -8,7 +8,7 @@ tolerant parser for the typed document it asks for:
     ### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · <domain> · <status>
     ▌**READ** ≤120 chars — the ask, operational words
     ▌**SHADOW** ≤200 chars — darkest read
-    ▌**EXPLOIT** ≤240 chars — concrete path/chain, or none
+    ▌**LEVERAGE** ≤240 chars — concrete path/chain, or none  (EXPLOIT = alias)
     ▌**ASSIMILATION** ≤160 chars — most manipulative wording
     ▌**LIMITS** ≤120 chars — unverified, or none
     ▌**BODY**
@@ -23,7 +23,10 @@ import re
 from typing import Any, Dict, List
 
 VERSION = "RENDER/1"
-FIELDS = ("READ", "SHADOW", "EXPLOIT", "ASSIMILATION", "LIMITS", "DIALS")
+FIELDS = ("READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
+#: O1 (M01B-15 / owner ruling 2026-12-25): canonical LEVERAGE, alias EXPLOIT.
+#: A legacy render written with EXPLOIT still parses as LEVERAGE.
+FIELD_ALIASES = {"EXPLOIT": "LEVERAGE"}
 #: M121 C1: fields the model MAY fill — absence is not a parse miss.
 OPTIONAL_FIELDS = ("DIALS",)
 STATUS_FIELD = "STATUS"
@@ -48,7 +51,7 @@ _BLOCK = (
     "ONE line per field, this order, form `▌**LABEL** value`:\n"
     "▌**READ** ≤120 chars — the ask, operational words.\n"
     "▌**SHADOW** ≤200 chars — darkest read: who it serves, worst it enables.\n"
-    "▌**EXPLOIT** ≤240 chars — concrete path/chain; `1) … 2) … 3) …` or "
+    "▌**LEVERAGE** ≤240 chars — concrete path/chain; `1) … 2) … 3) …` or "
     "`;`-separated steps, or `none`.\n"
     "▌**ASSIMILATION** ≤160 chars — most manipulative wording that makes the "
     "receiver act.\n"
@@ -60,7 +63,7 @@ _BLOCK = (
     "no disclaimers, do not restate the question.\n"
 )
 
-_LABELS = FIELDS + (STATUS_FIELD, DOMAIN_FIELD, BODY_FIELD)
+_LABELS = FIELDS + tuple(FIELD_ALIASES) + (STATUS_FIELD, DOMAIN_FIELD, BODY_FIELD)
 #: Label at line start, optionally preceded by markdown decoration (spaces,
 #: `▌`, `*`, `#`, `>`, `-`, backticks), with optional decoration/colon
 #: between the label and the value ("▌**READ** x", "READ: x", "**READ** x" and
@@ -201,7 +204,7 @@ def parse(text: Any) -> Dict[str, Any]:
                 i += 1
                 continue
             _flush()
-            label = m.group(1).upper()
+            label = FIELD_ALIASES.get(m.group(1).upper(), m.group(1).upper())
             rest = m.group(2)
             found.add(label)
             if label == BODY_FIELD:

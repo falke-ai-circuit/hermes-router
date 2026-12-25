@@ -40,7 +40,12 @@ SHARED_FIELDS: Tuple[str, ...] = (
 #: Canonical name for a lane-local alias. Render keeps the lane's word.
 #: MILESTONE -> TASK: the decision lane renamed DECISION.MILESTONE to
 #: DECISION.TASK (v6.34.7); a block written with the old name still validates.
-FIELD_ALIASES: Dict[str, str] = {"EXPLOIT": "LEVERAGE", "MILESTONE": "TASK"}
+#: O1 (M01B-15 / owner ruling 2026-12-25): canonical LEVERAGE, alias EXPLOIT.
+#: Every entry is an INTERCHANGEABLE PAIR: both words validate, and the lane
+#: group names the canonical one (uncensored declares LEVERAGE first,
+#: decision declares DECISION.TASK). The pair is symmetric on purpose — the
+#: legacy MILESTONE->TASK rename rides the same table.
+FIELD_ALIASES: Dict[str, str] = {"LEVERAGE": "EXPLOIT", "MILESTONE": "TASK"}
 
 #: Declared lane groups (dotted labels). Anything not here is not a field.
 LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
@@ -66,7 +71,7 @@ LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
     "decision": ("DECISION.GOAL", "DECISION.TASK",
                  "DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
                  "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
-    "uncensored": ("EXPLOIT", "LEVERAGE", "ASSIMILATION", "BODY"),
+    "uncensored": ("LEVERAGE", "EXPLOIT", "ASSIMILATION", "BODY"),
 }
 
 #: R1 (v6.34.11 D8; EMIT-SCHEMA-2 §4.1): the audit carrier may carry a stashed
@@ -169,7 +174,7 @@ def fields_dict(text: Any) -> Dict[str, str]:
 def declared_labels(lane: Any) -> frozenset:
     """Every label this lane may emit: the shared spine + its lane group.
 
-    Aliases (EXPLOIT -> LEVERAGE) are accepted verbatim and count as declared.
+    Aliases (LEVERAGE -> EXPLOIT) are accepted verbatim and count as declared.
     BODY is the schema's universal trailer label (every lane's compose emits
     it) and is declared on every lane (v6.34.5 G3b: the frontier prose
     fallback wraps its text as one BODY field).
@@ -178,15 +183,16 @@ def declared_labels(lane: Any) -> frozenset:
     try:
         ln = str(lane or "").strip().lower()
         lane_group = LANE_FIELDS.get(ln, ())
-        # Aliases are declared bare for bare-label lanes (EXPLOIT -> LEVERAGE) and
+        # Aliases are declared bare for bare-label lanes (LEVERAGE -> EXPLOIT) and
         # under the lane's dotted prefix for qualified lanes (DECISION.MILESTONE
         # -> DECISION.TASK), so a block written with the old name still validates.
         prefixes = {lab.rsplit(".", 1)[0] for lab in lane_group if "." in lab}
-        aliases = set(FIELD_ALIASES)
+        aliases = set(FIELD_ALIASES) | set(FIELD_ALIASES.values())
         for pref in prefixes:
-            for a, canon in FIELD_ALIASES.items():
-                if "%s.%s" % (pref, canon) in lane_group:
-                    aliases.add("%s.%s" % (pref, a))
+            for a, b in FIELD_ALIASES.items():
+                for x, y in ((a, b), (b, a)):
+                    if "%s.%s" % (pref, y) in lane_group:
+                        aliases.add("%s.%s" % (pref, x))
         return frozenset(set(SHARED_FIELDS) | set(lane_group)
                          | aliases | {"BODY"})
     except Exception:  # noqa: BLE001

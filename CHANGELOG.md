@@ -1,5 +1,41 @@
 # Changelog
 
+## 6.34.12 — POST-ENRICH: the same-turn POST re-answer (M01B-15)
+
+- NEW `post_enrich.py`: `enrich_final(session_id, ask, draft, render, blocks,
+  acceptance, log)` — POST intercepts the final answer and asks MAIN once more
+  with the POST reading injected into the request through the unified
+  injector's own carrier (`_inject(..., blocks=[...], source="post_enrich")`);
+  the returned body ships. `POST_ENRICH_CEILING_S = 25.0` (self-imposed, inside
+  the 30 s host kill); `build_enrich_prompt` (ASK 900 / DRAFT 8000 / RENDER
+  32000, middle-omit markers), `ENRICH_RULE` (message 0, `post_enrich` rule id),
+  `_main_call_messages` (MAIN's model + `reask._main_client`, no retry),
+  `frontier_post_block` (deterministic POST statement: TAKE / FRONTIER.WINNING
+  / LIMITS from this turn's PRE render). One re-answer per turn
+  (`post_enrich|<sid>|<turn>` claimed before the window check; also claims
+  `tailored|<sid>|<turn>`), `_IN_FLIGHT` recursion belt, fail-open on every
+  branch (draft ships unchanged; `post_enrich_skipped` / `post_enrich_failed`),
+  knob `post_enrich` default absent = off.
+- `features/banners/unified_inject.py`: `_inject(..., blocks=, source=)` —
+  `_build_envs_from_blocks` feeds the caller's blocks through the SAME
+  `_build_envs` / `_carrier_text` / `_LATCH` / `_DELIVERED` path (store lane
+  resolved through `_STORE_TO_EMIT`, so `uncensored` -> emit lane `pre_render`);
+  `emit_block_row` and `unified_inject_delivered` carry an optional `source`.
+- `gate/orchestration.py`: the intercept sits after the `_pe_block` stash and
+  before the reask block (arm B); `_pe_fired` folds `reask_main` behind
+  `post_enrich` (D9); the new body is declaration-stripped, handed to
+  `reask.note_applied`, and the persisted transcript row is rewritten to it.
+- O1 (owner ruling 2026-12-25): canonical `LEVERAGE`, alias `EXPLOIT` —
+  `unc_template.py` (FIELDS, prompt, alias map in the parser),
+  `emit_fields.FIELD_ALIASES = {"LEVERAGE": "EXPLOIT", "MILESTONE": "TASK"}`,
+  uncensored lane order, `docs/EMIT-SPEC.md`; the legacy EXPLOIT render still
+  parses as LEVERAGE and validates on uncensored + audit.
+- Pins: `tests/delivery/test_m01b15_post_enrich.py` (12: intercept position,
+  injected carrier in the new request, re-answer replaces the draft, loop guard,
+  timeout fail-open, prompt bytes, knob-off inert, reask folded, LEVERAGE
+  canonical, `blocks=` no regression, ordinal same-turn, audit stays n+1);
+  EXPLOIT-pinned delivery tests updated to LEVERAGE (alias cases kept).
+
 ## 6.34.11 — F1: audit compose lane widened to `frontier ∪ uncensored` (stashed uncensored block on the audit carrier)
 
 - R1 (EMIT-SCHEMA-2 §4.1): `LANE_FIELDS["audit"]` is `frontier + uncensored` (a new

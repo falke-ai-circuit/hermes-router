@@ -199,7 +199,7 @@ def _sha(text: Any) -> str:
 
 def emit_block_row(log: Any, session_id: str, lane: str, block: str, *,
                    seam: str, trigger: str = "", turn_id: int = 0,
-                   call_ordinal: int = 0) -> None:
+                   call_ordinal: int = 0, source: str = "") -> None:
     """ONE `lane_block_schema` row + ONE MX1 capture row for a block in hand.
 
     MX-E (v6.34.10 D8): shared by the delivery loop and the POST stash points
@@ -219,10 +219,14 @@ def emit_block_row(log: Any, session_id: str, lane: str, block: str, *,
             ok = bool(flds) and all(k in allowed for k in flds)
         except Exception:  # noqa: BLE001 — a row never costs delivery
             flds, ok = [], False
-        _emit(log, "lane_block_schema", lane=ln, fields=len(flds),
-              ok=int(ok), trigger=str(trigger or ""), sha8=_ee.sha8(blk),
-              len=len(blk), session=sid, turn_id=int(turn_id or 0),
-              call_ordinal=int(call_ordinal or 0), seam=str(seam or ""))
+        _row = dict(lane=ln, fields=len(flds),
+                    ok=int(ok), trigger=str(trigger or ""),
+                    sha8=_ee.sha8(blk), len=len(blk), session=sid,
+                    turn_id=int(turn_id or 0),
+                    call_ordinal=int(call_ordinal or 0), seam=str(seam or ""))
+        if str(source or ""):
+            _row["source"] = str(source)  # M01B-15: only the new caller sets it
+        _emit(log, "lane_block_schema", **_row)
         try:
             from ... import block_capture as _bc
 
@@ -550,6 +554,35 @@ def _build_envs(recs: List[Dict[str, Any]], session_id: str, turn_id: int,
     return envs
 
 
+def _build_envs_from_blocks(blocks: Any, session_id: str, turn_id: int,
+                            log: Any) -> List[Dict[str, Any]]:
+    """POST-ENRICH carrier input: caller-supplied `[(lane, block)]` -> envs.
+
+    Builds one record per (lane, block) and hands it to `_build_envs`, so the
+    envelope, fences, `◇lane:` marker and later rows are the delivery path's
+    own. Never raises (a bad pair is skipped).
+    """
+    recs: List[Dict[str, Any]] = []
+    try:
+        for item in (blocks or []):
+            ln, blk = (item if isinstance(item, (tuple, list)) and len(item) == 2
+                       else ("", ""))
+            ln_s = str(ln or "").strip().lower()
+            b_s = str(blk or "")
+            if not ln_s or not b_s.strip():
+                continue
+            # A block named by its STORE lane ("uncensored") resolves to its
+            # emit lane ("pre_render") through the same table the store path
+            # uses — so the carrier, the row and the `◇lane:` marker name the
+            # same lane the delivery carrier names. No new lane id is minted.
+            recs.append({"lane": _STORE_TO_EMIT.get(ln_s, ln_s),
+                         "blocks": [b_s], "trigger": "post",
+                         "kind": "advisory", "source": "post_enrich"})
+    except Exception:  # noqa: BLE001
+        recs = []
+    return _build_envs(recs, session_id, turn_id, log)
+
+
 def _apply_cap(envs: List[Dict[str, Any]], cap: int, log: Any) -> List[Dict[str, Any]]:
     """Fair share per block; untrimmable/dropped-oldest goes WHOLE; newest kept."""
     if not envs or cap <= 0:
@@ -715,7 +748,8 @@ def _shown_sha(display_lane: str, session_id: str) -> str:
 
 
 def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
-            log: Any) -> int:
+            log: Any, blocks: Optional[List[Tuple[str, str]]] = None,
+            source: str = "") -> int:
     if not isinstance(request, dict):
         return 0
     msgs = request.get("messages")
@@ -741,8 +775,15 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
                   or "unified_emit_envelope")
     header = _fr.platform_rule_marker(rule_id)
     ordinal = _ordinal_for(sid, t, seam)
-    recs = collect(sid, t, request, log)
-    fresh_envs = _build_envs(recs, sid, t, log)
+    if blocks is not None:
+        # M01B-15 POST-ENRICH (v6.34.12 D3): the carrier is built from the
+        # caller's blocks through the SAME `_build_envs` path — one text
+        # function, two transport sites. `recs` stays empty (no store read).
+        recs: List[Dict[str, Any]] = []
+        fresh_envs = _build_envs_from_blocks(blocks, sid, t, log)
+    else:
+        recs = collect(sid, t, request, log)
+        fresh_envs = _build_envs(recs, sid, t, log)
     delivered = _DELIVERED.setdefault((sid, t), {})
     new_envs = [e for e in fresh_envs if _env_key(e) not in delivered]
     carrier_idx = _find_carrier(msgs, header)
@@ -885,9 +926,12 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
           call_ordinal=ordinal, lanes=lanes, block_shas=block_shas,
           carrier_sha=carrier_sha[:16], chars=len(carrier),
           replaced=int(replaced))
-    _emit(log, "unified_inject_delivered", call_ordinal=ordinal,
-          msg_index=msg_index, role="system", rule_id=rule_id,
-          carrier_sha=carrier_sha[:16], session_id=sid)
+    _dl_row = dict(call_ordinal=ordinal,
+                   msg_index=msg_index, role="system", rule_id=rule_id,
+                   carrier_sha=carrier_sha[:16], session_id=sid)
+    if str(source or ""):
+        _dl_row["source"] = str(source)
+    _emit(log, "unified_inject_delivered", **_dl_row)
     per_lane: Dict[str, List[str]] = {}
     per_lane_chars: Dict[str, int] = {}
     for e in final_envs:
@@ -907,7 +951,7 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
         emit_block_row(log, sid, _e_s.get("lane") or "",
                        _e_s.get("block") or "", seam=seam,
                        trigger=str(_e_s.get("trigger") or ""),
-                       turn_id=t, call_ordinal=ordinal)
+                       turn_id=t, call_ordinal=ordinal, source=str(source or ""))
     if "frontier" in per_lane:
         # C5: actual-delivery row (the note-time row is `..._noted`).
         _emit(log, "frontier_advisory_injected", call_ordinal=ordinal,
