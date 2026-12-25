@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.34.13 — FRONTIER-SHOWN: lane-material record on the `blocks=` injection path (M01B-20)
+
+- `features/banners/unified_inject.py`: after a carrier lands, every display
+  lane with NO material record this turn notes the delivered block through
+  `pre_render.note_lane_material(sid, display_lane, block, trigger, kind)`
+  before `note_shown_blocks`. Gate M01B-18 §2/§3: the frontier POST block had
+  no earlier writer (only the audit stash noted material), so the display edge
+  answered `reason=no_material`, `emit_parity shown_sha` stayed `''` and the
+  banner carried no `lane:frontier` cell. Lanes with an existing record (PRE
+  render for uncensored, the audit anticipate) are skipped — their bytes and
+  block count are unchanged; the audit n+1 path is untouched.
+- Pins: `tests/delivery/test_v63413_frontier_shown.py` (4: frontier POST
+  shown_sha == inject_sha with `emit_parity equal=1`; uncensored record keeps
+  its single PRE block; the frontier banner line + display bytes carry the
+  block; audit stays one note with equal=1).
+
 ## 6.34.12 — POST-ENRICH: the same-turn POST re-answer (M01B-15)
 
 - NEW `post_enrich.py`: `enrich_final(session_id, ask, draft, render, blocks,

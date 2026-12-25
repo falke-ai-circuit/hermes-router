@@ -907,6 +907,26 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
                         _ca.consume_verdict(sid)
                 except Exception:  # noqa: BLE001
                     pass
+    # M01B-20 (v6.34.13): a lane delivered through the `blocks=` path can have
+    # no earlier material writer — the frontier POST block has none, so the
+    # display edge answered `reason=no_material`, `_shown_sha` returned '' and
+    # `emit_parity` stayed 0 with the block sitting in the carrier. Note the
+    # delivered block for every display lane with NO record yet this turn; a
+    # lane that already noted material (PRE render for uncensored, the audit
+    # stash) keeps its own bytes and accumulates nothing here. Runs BEFORE
+    # `note_shown_blocks`, which then pins the post-cap bytes as shown.
+    try:
+        from ... import pre_render as _pr
+
+        for e in final_envs:
+            _dl = _display_lane_for(str(e.get("lane") or ""))
+            if not _dl or _pr.read_lane_material(sid, _dl):
+                continue
+            _pr.note_lane_material(sid, _dl, str(e.get("block") or ""),
+                                   trigger=str(e.get("trigger") or ""),
+                                   kind=str(e.get("kind") or ""))
+    except Exception:  # noqa: BLE001 — a display note never breaks delivery
+        pass
     # §B (v6.34.2): the display edge shows what the MODEL was handed — the
     # post-cap delivered bytes, in carrier order. Written to the lane-material
     # store's `shown_blocks` view so the display picker and `emit_parity` read
