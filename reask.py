@@ -223,7 +223,8 @@ def remaining_window_s() -> float:
         return float("inf")
 
 
-def reask_window(timeout_ceiling_s: float = 0.0) -> Tuple[float, str]:
+def reask_window(timeout_ceiling_s: float = 0.0,
+                 *, floor_s: float = 0.0) -> Tuple[float, str]:
     """(socket_timeout_s, skip_reason). ``(0.0, reason)`` means SKIP.
 
     C1 — the guard that stops this feature shipping a known error class. A
@@ -232,11 +233,18 @@ def reask_window(timeout_ceiling_s: float = 0.0) -> Tuple[float, str]:
     `render_not_delivered reason=render_settled_after_host_hook_kill`, turning
     a good delivery into a named failure.
 
-    The reserve and the feasibility floor are BOTH `HOOK_WORK_MARGIN_S`,
-    imported from turn_provenance rather than re-declared: the same margin the
-    sync consult/revision passes already respect, used twice for two different
-    jobs (leave the margin for post-call work; require at least that much room
-    for the call itself). No new budget constant is introduced.
+    INVARIANT (kept, never loosened): the returned socket timeout is clamped to
+    `remaining - HOOK_WORK_MARGIN_S`, so the call still ends at least one
+    `HOOK_WORK_MARGIN_S` before `effective_host_hook_kill_s()`. The reserve and
+    the margin come from turn_provenance, not from a new budget constant.
+
+    `floor_s` is the caller's OWN feasibility floor: the least work time below
+    which its call is not worth starting. It defaults to the margin (the
+    reask main-consult path, unchanged). A caller whose ceiling is smaller than
+    the margin — post_enrich — passes its own floor instead, so a host window
+    that is exactly one margin wide (the 30 s host default) still leaves a
+    usable call instead of a deterministic skip: `usable` never reaches a full
+    margin when `remaining <= 2 * margin` by construction (elapsed > 0).
     """
     try:
         from .core import turn_provenance as _prov
@@ -244,13 +252,16 @@ def reask_window(timeout_ceiling_s: float = 0.0) -> Tuple[float, str]:
         margin = float(_prov.HOOK_WORK_MARGIN_S)
     except Exception:  # noqa: BLE001
         margin = 15.0
+    floor = float(floor_s or 0.0)
+    if floor <= 0.0:
+        floor = margin
     try:
         remaining = remaining_window_s()
         if remaining == float("inf"):
             # No turn clock: fall back to the caller's ceiling, clamped.
             return (float(timeout_ceiling_s or _NO_WINDOW_CEILING_S), "")
         usable = remaining - margin
-        if usable < margin:
+        if usable < floor:
             return (0.0, "insufficient_window")
         if timeout_ceiling_s and float(timeout_ceiling_s) < usable:
             usable = float(timeout_ceiling_s)

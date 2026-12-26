@@ -46,6 +46,16 @@ KNOB = "post_enrich"
 #: 5 s headroom; `reask.reask_window` clamps it further to the real window.
 POST_ENRICH_CEILING_S = 25.0
 
+#: Feasibility floor for THIS lane's call (M01B-38). A host that declares no
+#: `plugins.hook_callback_timeout` enforces its 30 s default, so at POST entry
+#: the whole window is exactly `2 * HOOK_WORK_MARGIN_S`: `usable` can never
+#: reach a full margin (elapsed > 0) and the shared reask floor turned EVERY
+#: architect POST pass into `post_enrich_skipped reason=insufficient_window`
+#: (10/11 profiles delivered because they set 60). The reserve — the call must
+#: end `HOOK_WORK_MARGIN_S` before the effective host kill — is untouched;
+#: only the minimum work time this lane needs before starting is its own.
+POST_ENRICH_MIN_WORK_S = 5.0
+
 ASK_CHARS = 900
 ENRICH_DRAFT_CHARS = 8000
 RENDER_BLOCK_CAP = 32000
@@ -337,7 +347,8 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
                 return None
             _IN_FLIGHT.add((sid, turn_id))
         try:
-            sock, skip_reason = _rq.reask_window(POST_ENRICH_CEILING_S)
+            sock, skip_reason = _rq.reask_window(POST_ENRICH_CEILING_S,
+                                                 floor_s=POST_ENRICH_MIN_WORK_S)
             if skip_reason or float(sock or 0.0) <= 0.0:
                 _emit("post_enrich_skipped",
                       reason=(skip_reason or "insufficient_window"),

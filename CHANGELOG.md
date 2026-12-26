@@ -1,5 +1,34 @@
 # Changelog
 
+## 6.34.18 — M01B-38: architect POST window (post_enrich insufficient_window)
+
+- Root cause (measured): `plugins.hook_callback_timeout` is 60 in ten profiles
+  and ABSENT in the architect profile, so the host enforces its own default
+  `hermes_cli.plugins._HOOK_CALLBACK_TIMEOUT_SECS = 30.0` for architect
+  (`core/turn_provenance.py:209` clamps it: effective kill 30 s). At POST entry
+  `turn_provenance.begin()` has just run, so `remaining = 30 - elapsed`, and
+  `reask.py:252-254` required `usable = remaining - HOOK_WORK_MARGIN_S >=
+  HOOK_WORK_MARGIN_S` — a full 15 s margin of work time inside a 30 s window.
+  `usable` can never reach 15 (elapsed > 0), so EVERY architect POST pass ended
+  `post_enrich_skipped reason=insufficient_window` (`post_enrich.py:343`) while
+  the other ten profiles (60 s → usable ~44 s) delivered. Deterministic, not
+  timing luck.
+- Fix: `reask.reask_window` takes a keyword-only `floor_s` — the caller's own
+  feasibility floor (defaults to the margin: the reask main-consult path is
+  unchanged). `post_enrich` passes `POST_ENRICH_MIN_WORK_S = 5.0`.
+  INVARIANT KEPT: the socket timeout is still clamped to
+  `remaining - HOOK_WORK_MARGIN_S`, so the call ends at least one
+  `HOOK_WORK_MARGIN_S` before `effective_host_hook_kill_s()`; only the minimum
+  work time needed before STARTING the call is the lane's own. No validator
+  widened, no provenance constant moved.
+- Pins: `tests/delivery/test_m01b38_architect_post_window.py` (5) — a 30 s host
+  window with a fresh POST turn delivers the carrier (seam=llm_request,
+  call_ordinal>=2, source=post_enrich, emit_parity equal=1, same turn_id);
+  timeout stays inside `remaining - margin`; margin still read from
+  turn_provenance (mutation); expired window still skips; reask main floor
+  unchanged. RED on base 6.34.17: all 5 fail, the headline with
+  `post_enrich_skipped reason=insufficient_window`.
+
 ## 6.34.17 — M01B-33: decision advisory (midturn) emission path fixed (canary row 5)
 
 - Root cause: the M106 envelope option fallback (user ask / surrounding context /
