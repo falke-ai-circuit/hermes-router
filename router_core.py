@@ -219,25 +219,6 @@ _CONSULT_RESULTS: Dict[str, Dict[str, Any]] = {}
 _CONSULT_RESULTS_MAX = 32
 
 
-def _prune_locked(now: float) -> None:
-    """Evict stale task state (TTL 1h, cap 128)."""
-    stale = [k for k, v in _TASK_STATE.items() if now - v.get("created_at", now) > 3600.0]
-    for k in stale:
-        _TASK_STATE.pop(k, None)
-        _TOOL_RESULT_SEEN.pop(k, None)
-        _TOOLLOOP_STATE.pop(k, None)
-    while len(_TASK_STATE) > _TASK_STATE_MAX:
-        oldest = min(_TASK_STATE, key=lambda k: _TASK_STATE[k].get("created_at", 0))
-        _TASK_STATE.pop(oldest, None)
-        _TOOL_RESULT_SEEN.pop(oldest, None)
-        _TOOLLOOP_STATE.pop(oldest, None)
-    # v3.2.0: one-consult-per-turn marker reaps on the same cycle.
-    with _PENDING_SWAP_LOCK:
-        stale_swaps = [k for k, ts in _SWAP_DONE.items() if now - ts > _SWAP_DONE_TTL]
-        for k in stale_swaps:
-            _SWAP_DONE.pop(k, None)
-
-
 def task_id_for(session_id: str, user_text: str, model: str = "") -> str:
     """Task hash: session + normalized user text + model. The task unit is the
     user ask, not the provider call (Astra: tasks, not messages)."""
@@ -518,35 +499,6 @@ def _decision_cfg() -> Dict[str, Any]:
                 if isinstance(_blk, dict) and _blk:
                     return dict(_blk)
         return {}
-    except Exception:  # noqa: BLE001
-        return {}
-
-
-def complexity_mode() -> str:
-    """complexity.mode: "static" (default, v3.2.3 behavior) | "adaptive"
-    (Phase 2). Unknown values degrade to static. Never raises."""
-    try:
-        mode = str(_complexity_cfg().get("mode") or "static").strip().lower()
-        return mode if mode in ("static", "adaptive") else "static"
-    except Exception:  # noqa: BLE001
-        return "static"
-
-
-def shadow_enabled() -> bool:
-    """complexity.shadow (default true): Phase 1 log-only escalation
-    evaluation — logs what adaptive WOULD do, changes nothing. Never raises."""
-    try:
-        return bool(_complexity_cfg().get("shadow", True))
-    except Exception:  # noqa: BLE001
-        return True
-
-
-def adaptive_cfg() -> Dict[str, Any]:
-    """The adaptive sub-block (ladder/breaker/cooldowns). Read but UNUSED in
-    Phase 1 except for logging completeness. Never raises."""
-    try:
-        block = _complexity_cfg().get("adaptive")
-        return dict(block) if isinstance(block, dict) else {}
     except Exception:  # noqa: BLE001
         return {}
 
