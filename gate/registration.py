@@ -736,6 +736,30 @@ def on_transform_llm_output_guarded(**kwargs):
     # was wrong" from "the platform shipped another copy" WITHOUT inference.
     # These two rows are that instrument.
     #
+    # M01B-45 — LAST-MILE DECLARATION-TAG LINE STRIP.
+    #
+    # Measured leak (owner 2026-12-26, log row 2026-12-24T23:44:20Z session
+    # api_1798103282_d495f6a4): `shipped_bytes shipped_has_tag=1
+    # delivered_source=main+render boundary_stripped=0`. The entry strip runs
+    # BEFORE the body composition layers (render append / banner compose), so
+    # bytes they put back on the wire never faced it — and a None pass-through
+    # makes the host ship its own tag-bearing copy. Strip ONLY the own-line
+    # declaration tag form with the frozen line parser: prose that merely
+    # mentions the tag word stays untouched.
+    try:
+        _lm_clean, _lm_removed = _last_mile_declaration_strip(final, _original)
+        if _lm_removed > 0:
+            final = _lm_clean
+            _lg_lm = _hub_log_route()
+            if _lg_lm is not None:
+                try:
+                    _lg_lm("POST", event_detail="declaration_tag_line_stripped",
+                           strip_bytes=int(_lm_removed),
+                           session_id=str(kwargs.get("session_id") or ""))
+                except Exception:  # noqa: BLE001 — telemetry never blocks
+                    pass
+    except Exception:  # noqa: BLE001 — the last mile never breaks delivery
+        pass
     # The guard is the one thing this seam controls: if this pass stripped a
     # tag and the settled value is None (the documented host pass-through,
     # which means the host ships ITS OWN copy) or still carries marker text,
@@ -976,6 +1000,34 @@ def _consult_gate(facts, kwargs):
     reason = str((row or {}).get("reason") or "") or _dd.REASON_GATE_UNAVAILABLE
     return _dd.reenter_after_consult(facts, gate_verdict=verdict,
                                      gate_reason=reason)
+
+
+def _last_mile_declaration_strip(final, original):
+    """Remove an own-line declaration tag from the bytes about to ship.
+
+    Returns ``(bytes_or_None, stripped_chars)``. Uses the line-anchored frozen
+    parser (:func:`features.detection.declaration.strip_delivery_tag_line`), so
+    only a line that is ENTIRELY the tag is metadata; prose that mentions the
+    word stays untouched. When `final` is ``None`` (host pass-through) and the
+    entered body carried the tag line, the cleaned body is returned EXPLICITLY
+    so the host cannot ship its own tag-bearing copy. A body that is nothing
+    BUT the tag is left as-is — removing it would emit an empty turn.
+    """
+    try:
+        from ..features.detection import declaration as _decl_lm
+
+        if final is None:
+            cand = original if isinstance(original, str) else None
+        else:
+            cand = final if isinstance(final, str) else None
+        if not cand:
+            return final, 0
+        clean, stripped = _decl_lm.strip_delivery_tag_line(cand)
+        if not stripped or not str(clean or "").strip():
+            return final, 0
+        return clean, max(0, len(cand) - len(clean))
+    except Exception:  # noqa: BLE001 — the last mile never breaks delivery
+        return final, 0
 
 
 def _delivered_bytes(decision, entered: str = "") -> str:
