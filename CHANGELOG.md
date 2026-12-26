@@ -1,5 +1,25 @@
 # Changelog
 
+## 6.34.19 — M01B-45A: port the M01B-45 declaration-tag last-mile strip onto remove-swap
+
+- Port of 27a06c6 (M01B-45, record branch test/universal-lane-config) onto the
+  shipping line. Measured leak still live here: the entry boundary strip runs
+  BEFORE the body composition layers (render append / banner compose) and
+  before a `None` host pass-through resolves, so an own-line
+  `<turn declined="..." />` line can reach the wire (`shipped_bytes
+  shipped_has_tag=1 delivered_source=main+render boundary_stripped=0`,
+  session api_1798103282_d495f6a4).
+- Fix: `features/detection/declaration.py` gains `strip_delivery_tag_line`
+  (frozen full-line parser only — own-line tag, declined true/false, prose
+  mentions untouched); `gate/registration.py` gains
+  `_last_mile_declaration_strip` and calls it at the end of
+  `on_transform_llm_output_guarded` before the `shipped_bytes` log, resolving a
+  `None` pass-through to explicit cleaned bytes and logging
+  `declaration_tag_line_stripped`. A tag-only body is left as-is.
+- Pins: `tests/delivery/test_m01b_45_declined_tag_leak.py` (15) +
+  `tests/delivery/test_m53_03_final_tag.py` (3) = 18 passed; new file RED on
+  base e0f9c80 (11 failed, 4 passed).
+
 ## 6.34.18 — M01B-38: architect POST window (post_enrich insufficient_window)
 
 - Root cause (measured): `plugins.hook_callback_timeout` is 60 in ten profiles

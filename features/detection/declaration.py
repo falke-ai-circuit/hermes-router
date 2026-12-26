@@ -239,6 +239,32 @@ def strip_tag(text: object) -> Tuple[str, Optional[str]]:
     return body, declaration
 
 
+def strip_delivery_tag_line(text: object) -> Tuple[str, bool]:
+    """Delivery-boundary strip of the declaration-tag LINE ONLY.
+
+    Returns ``(clean_body, stripped)``. The strip is the frozen full-line
+    parser (:func:`strip_tag`), so only a line that is ENTIRELY the declaration
+    tag (first line as the contract emits, or a trailing line from an older
+    session) is removed. Prose that merely mentions the tag —
+    ``"append <turn declined=\\"false\\" /> on the final line"`` — is not a
+    full-line match and is returned untouched. The declined boolean is
+    metadata and stays parsed elsewhere; this helper never returns it.
+
+    Total, never raises. V1 (M01B-45): the last-mile guard at the delivery seam
+    for paths that compose bytes after the entry boundary strip.
+    """
+    raw = _coerce(text)
+    if not raw:
+        return raw, False
+    try:
+        body, _declaration = strip_tag(raw)
+        if body == raw:
+            return raw, False
+        return body.lstrip("\n"), True
+    except Exception:  # noqa: BLE001 — total function, never raises
+        return raw, False
+
+
 def parse(text: object) -> str:
     """The declaration carried by a full DELIVERED BODY: "true" | "false" |
     "UNKNOWN".
