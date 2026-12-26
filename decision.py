@@ -718,14 +718,6 @@ def hourly_counters() -> Dict[str, int]:
                 "none": int(_HOURLY.get("none") or 0)}
 
 
-def breaker_state() -> Dict[str, Any]:
-    """Diagnostic: forked breaker state (tests + conductor inspection)."""
-    with _D_LOCK:
-        return {"fails": int(_D_FAILS),
-                "opened_at": _D_BREAKER_OPENED_AT,
-                "open": _D_BREAKER_OPENED_AT is not None}
-
-
 def reset_limits() -> None:
     """Tests-only: clear forked breaker + cap state."""
     global _D_FAILS, _D_BREAKER_OPENED_AT
