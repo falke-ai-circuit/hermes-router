@@ -835,7 +835,7 @@ def on_terminal_output(session_id: str, tool_name: str, result: Any,
         # admitted option set: say no_options — attributably — instead of
         # forwarding an option set the shape gate refuses to police, or logging
         # a structure complaint about a shape that was never declarable.
-        if (opts and not _src_fork
+        if (opts and not _src_fork and not _env_src
                 and not _dec.has_declared_fork_structure(text)
                 and _dec.prose_fork_shape(text) == "unbounded"):
             _log(session_id, "midturn_suppressed",
@@ -859,8 +859,20 @@ def on_terminal_output(session_id: str, tool_name: str, result: Any,
         # R78-U: a BOUNDED prose fork is authored by the asker (the user's own
         # two alternatives), so it takes the same exemption as a declared fork —
         # it is not a harvested narrative set.
+        # M01B-33: an ENVELOPE-sourced set (M106 addendum: the user ask,
+        # the surrounding context, the session history — read with the same
+        # extract_options) is AUTHORED by the asker, exactly like a declared
+        # or bounded-prose fork. Before this the shape gate ran on the
+        # envelope text as if it were a harvested delta: a real two-option
+        # ask carrying one more sentence ("Should we ship X or revert Y?
+        # The canary shows ...") scored `prose_fork_shape == "unbounded"`
+        # and was discarded — canary row 5 evidence `reason=no_options
+        # shape=unbounded_prose prose_options_discarded=2` / and an
+        # envelope-sourced set whose text is not ask-shaped died at
+        # `no_declared_structure`. The option-quality gate below still runs.
         _authored_shape = (_dec.has_declared_fork_structure(text)
-                           or _dec.has_bounded_prose_fork(text))
+                           or _dec.has_bounded_prose_fork(text)
+                           or bool(_env_src))
         if opts and not _struct_src and not _authored_shape:
             _kept = [o for o in opts if len(str(o).strip()) <= 60]
             if len(_kept) < len(opts):
@@ -1087,8 +1099,11 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
             # — benign prose reaching the sweep (user ingress, prior-turn
             # tool text) must not push pseudo-forks into the backend.
             # R78-U: a BOUNDED two-option prose ask is admissible here too.
+            # M01B-33: envelope-sourced option sets are authored (same fix
+            # and same evidence as SEAM 1's _authored_shape above).
             _sweep_authored = (_dec.has_declared_fork_structure(text)
-                               or _dec.has_bounded_prose_fork(text))
+                               or _dec.has_bounded_prose_fork(text)
+                               or bool(_env_src))
             if (opts and not _sweep_authored
                     and _dec.prose_fork_shape(text) == "unbounded"):
                 if _inj_sig:

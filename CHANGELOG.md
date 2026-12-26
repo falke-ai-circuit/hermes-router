@@ -1,5 +1,27 @@
 # Changelog
 
+## 6.34.17 — M01B-33: decision advisory (midturn) emission path fixed (canary row 5)
+
+- Root cause: the M106 envelope option fallback (user ask / surrounding context /
+  history, read with the same `extract_options`) supplied an option set when the
+  tool-result delta carried none, but the option-admission gates of both legs
+  judged that set by the DELTA prose-shape rule — an ask with one more sentence
+  scored `prose_fork_shape == "unbounded"` (`reason=no_options
+  shape=unbounded_prose prose_options_discarded=2`) or was not ask-shaped
+  (`reason=no_declared_structure`), so the authored set was discarded and no
+  advisory block was ever staged/injected on the midturn seam.
+- Fix (`decision_midturn.py`): an envelope-sourced option set (`_env_src`) is
+  authored, like a declared / bounded-prose fork — `_authored_shape` (SEAM 1)
+  and `_sweep_authored` (SEAM 2) include `bool(_env_src)`, and the SEAM 1
+  unbounded-prose gate skips envelope-sourced sets. The delta prose path is
+  unchanged (an unbounded delta fork still suppresses) and the option-quality
+  gate still runs. No validator change.
+- Pins: `tests/delivery/test_m01b33_decision_midturn.py` (4) — envelope ask fork
+  fires, delta unbounded prose still suppressed, history-sourced set no longer
+  dies as no_declared_structure, and the staged advisory is injected on the next
+  `llm_execution` (row seam=llm_execution trigger=midturn, emit_parity equal=1,
+  same turn_id + call_ordinal).
+
 ## 6.34.16 — M01B-30: frontier lane contract declares PRE + POST (OWNER RULING 2026-12-25)
 
 - `lanes/builtins.py` `_HIGHER_PRE.seams` (`PRE`, `MID`) -> (`PRE`, `POST`): the
