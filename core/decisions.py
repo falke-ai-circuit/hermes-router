@@ -411,14 +411,6 @@ def record_banner(*, session_id: str = "", turn_id: str = "", lane: str = "",
         return False
 
 
-def read_banner_records(max_lines: int = 500) -> list:
-    """The `banner_record` lines of the decisions store (extraction surface).
-
-    Bounded, corrupt-tolerant, never raises.
-    """
-    return [r for r in read_records(max_lines) if r.get("record") == "banner_record"]
-
-
 def flush_for_tests(timeout: float = 3.0) -> None:
     """Tests-only: wait for the queue to drain (records are async)."""
     try:
