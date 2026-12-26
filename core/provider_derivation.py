@@ -98,12 +98,6 @@ def _core_client():
         return None, ""
 
 
-def host_provider_provider() -> str:
-    """The host's active provider label as CORE resolved it (aliases
-    normalized: openai -> openai-api etc.). '' on any miss."""
-    return str(_core_runtime().get("provider") or "").strip()
-
-
 def host_provider_model() -> str:
     """The host's active model id: the host's aux model config when it
     declares one, else model.default (read through the host config — the
