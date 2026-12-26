@@ -314,61 +314,6 @@ def agent_model() -> str:
         return ""
 
 
-def agent_provider() -> str:
-    """m57: the host's OWN active main-model provider — model.provider from
-    the profile's top-level Hermes config, resolved at call time (same
-    freshness contract as agent_model()). '' on any miss (callers fail-open
-    to their own default). Never raises."""
-    try:
-        import os
-
-        _y = _yaml_mod()
-        if _y is None:
-            return ""
-        path = _coLocatedPath()
-        if not path or not os.path.exists(path):
-            # process-level config (hermes_cli) as the fresh-host fallback
-            try:
-                from hermes_cli.config import load_config
-
-                cfg = load_config()
-                if isinstance(cfg, dict):
-                    m = cfg.get("model")
-                    if isinstance(m, dict):
-                        return str(m.get("provider") or "").strip()
-                    if isinstance(m, str):
-                        return ""
-            except Exception:  # noqa: BLE001
-                pass
-            return ""
-        with open(path, "r", encoding="utf-8") as fh:
-            cfg = _y.safe_load(fh) or {}
-        m = cfg.get("model")
-        if isinstance(m, dict):
-            return str(m.get("provider") or "").strip()
-        return ""
-    except Exception:  # noqa: BLE001 — fail-open empty
-        return ""
-
-
-def provider_overlay_base_url(name: str) -> str:
-    """m57: the host's own provider OVERLAY base for `name` — the SAME
-    resolution Hermes core itself applies (hermes_cli.providers overlays are
-    the one sanctioned hermes_cli import surface in this tree; this module
-    owns it, callers never import hermes_cli directly — P4 gate A2).
-    '' when the overlay table is unavailable or the provider has no
-    base_url_override. Never raises."""
-    try:
-        from hermes_cli.providers import HERMES_OVERLAYS
-
-        overlay = HERMES_OVERLAYS.get(str(name or "").strip().lower())
-        if overlay is None:
-            return ""
-        return str(getattr(overlay, "base_url_override", "") or "").strip()
-    except Exception:  # noqa: BLE001 — resolution must never raise
-        return ""
-
-
 def core_runtime_provider() -> Dict[str, Any]:
     """m58-CORRECTION: the host's resolved MAIN runtime from Hermes core —
     hermes_cli.runtime_provider.resolve_runtime_provider, the exact seam the
