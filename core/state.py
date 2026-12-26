@@ -239,24 +239,6 @@ _TURN_COUNTER_LOCK = threading.Lock()
 _TURN_COUNTERS: Dict[str, int] = {}  # session_id -> substantive-turn count
 
 
-def _session_state(session_id: str) -> Dict[str, Any]:
-    """Get-or-create the per-session state dict. Never raises."""
-    try:
-        sid = session_id or ""
-        with _SESSION_STATE_LOCK:
-            entry = _SESSION_STATE.get(sid)
-            if entry is None:
-                entry = {}
-                _SESSION_STATE[sid] = entry
-                # bounded: drop oldest beyond cap
-                if len(_SESSION_STATE) > _SESSION_STATE_MAX:
-                    for k in list(_SESSION_STATE)[: len(_SESSION_STATE) - _SESSION_STATE_MAX]:
-                        _SESSION_STATE.pop(k, None)
-            return entry
-    except Exception:  # noqa: BLE001
-        return {}
-
-
 # Goran 2026-09-10 deep-consult finding (PRE+POST latency stacking): a single
 # turn must never incur BOTH a PRE frontier consult AND a POST completion
 # audit. Per-turn mutual-exclusion flags (in-memory; a gateway restart
@@ -584,20 +566,6 @@ def _turn_entry_locked(session_id: str) -> List:
     return entry
 
 
-def turn_incarnation(session_id: str) -> int:
-    """Process-monotonic incarnation of the session's turn entry.
-
-    Never reused inside one process: a session whose entry was evicted and
-    recreated gets a new value, which is what makes its scope ids non-reusable.
-    Fail-open: 0 when unavailable. Never raises.
-    """
-    try:
-        with _TURN_ID_LOCK:
-            return int(_turn_entry_locked(session_id)[2])
-    except Exception:  # noqa: BLE001 — identity is best-effort
-        return 0
-
-
 def current_turn_id(session_id: str) -> int:
     """Current turn identity counter for the session (no mutation).
     Fail-open: 0 when unavailable. Never raises."""
@@ -746,13 +714,6 @@ def read_render_for_scope(scope_id: str) -> str:
         return ""
 
 
-def reset_render_scopes() -> None:
-    try:
-        _RENDER_BY_SCOPE.clear()
-    except Exception:  # noqa: BLE001
-        pass
-
-
 #: M53-32c: the turn's OUT-OF-BAND attestation type, per session. The attestation
 #: arrives through a tool_call (`attestation_out_of_band channel=tool_call`), not
 #: as a tag in the body, so the delivery edge cannot parse it from the bytes it
@@ -779,17 +740,6 @@ def read_att_type(session_id: str) -> str:
         return str(_ATT_TYPE.get(str(session_id or ""), "") or "")
     except Exception:  # noqa: BLE001
         return ""
-
-
-def clear_att_type(session_id: Optional[str] = None) -> None:
-    """Test/recovery hook. Never raises."""
-    try:
-        if session_id is None:
-            _ATT_TYPE.clear()
-        else:
-            _ATT_TYPE.pop(str(session_id or ""), None)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 #: M53-41: the turn's ROUTABLE classification (the intent class, after the
@@ -819,33 +769,10 @@ def read_route_class(session_id: str) -> str:
         return ""
 
 
-def clear_route_class(session_id: Optional[str] = None) -> None:
-    """Test/recovery hook. Never raises."""
-    try:
-        if session_id is None:
-            _ROUTE_CLASS.clear()
-        else:
-            _ROUTE_CLASS.pop(str(session_id or ""), None)
-    except Exception:  # noqa: BLE001
-        pass
-
-
 def scope_for(session_id: str) -> Optional[str]:
     """Read the stamped scope for the session, or None when nothing was stamped."""
     with _SCOPE_STAMP_LOCK:
         return _SCOPE_STAMP.get(session_id or "") or None
-
-
-def reset_scope(session_id: Optional[str] = None) -> None:
-    """Test/recovery hook. Never raises."""
-    try:
-        with _SCOPE_STAMP_LOCK:
-            if session_id is None:
-                _SCOPE_STAMP.clear()
-            else:
-                _SCOPE_STAMP.pop(session_id or "", None)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def reset_turn_identity(session_id: Optional[str] = None) -> None:
