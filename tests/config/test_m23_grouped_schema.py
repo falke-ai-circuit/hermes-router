@@ -169,10 +169,18 @@ def test_nothing_removed_from_v1(monkeypatch):
         "emit_inject_enabled",
         "emit_inject_max_chars",
     }
-    assert len(schema._V1_KEYS) == 135, (
+    # M02-06 B2/B5/B6 — three top-level knobs the code already read (declared
+    # in plugin.yaml or read undeclared) now carry schema rows.
+    _M0206_ADDED_V1 = {
+        "advisory_char_budget",
+        "element_citation",
+        "element_citation_max_chars",
+    }
+    assert len(schema._V1_KEYS) == 138, (
         "the pre-M23 inventory is 123, +4 M56 keys = 127, "
         "+4 M58 arm B keys = 131, +1 M64 key = 132, "
-        "+3 v6.34.2 D1 declared knobs = 135")
+        "+3 v6.34.2 D1 declared knobs = 135, "
+        "+3 M02-06 B2/B5/B6 declared knobs = 138")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing
@@ -190,6 +198,9 @@ def test_nothing_removed_from_v1(monkeypatch):
     assert _V6342_ADDED_V1 <= _v1_paths, (
         "v6.34.2 D1 keys missing from the v1 inventory: %s"
         % sorted(_V6342_ADDED_V1 - _v1_paths))
+    assert _M0206_ADDED_V1 <= _v1_paths, (
+        "M02-06 B2/B5/B6 keys missing from the v1 inventory: %s"
+        % sorted(_M0206_ADDED_V1 - _v1_paths))
 
 
 # --- 2. old names resolve via alias ---------------------------------------
