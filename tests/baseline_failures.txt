@@ -13,6 +13,15 @@
 # required rows removed by this re-pin (5 banners/, 1 classification/, 1 decision_lane/)
 # were measured green in the same full run, or absent (1 renamed by m99b).
 #
+# M02-07B RE-PIN (2026-12-27) at HEAD 6c15efe: the required row for
+# tests/config/test_canonical_config_example.py::test_example_is_in_sync_with_schema removed —
+# M02-06 B14 regenerated config.example.yaml, so the pin named a green test.  Measured at
+# 6c15efe: 253 failed, 4169 passed, 6 skipped, 1 deselected, 1 xfailed, 9 errors in 1990.43s
+# = 262 outcomes, 261 distinct red node ids; 256 required + 5 optional-of-13 red, 8 optional
+# green.  The 4 rows added to the optional class are non-hermetic deltas measured at 6c15efe
+# and NOT caused by it (6c15efe touches config.example.yaml + ci.sh only): each is named
+# with its evidence in /opt/data/tmp/router/M02-07B_REPIN.md.
+#
 # Format: one node id per line; '#' starts a comment; blank lines ignored.
 #     <nodeid>            required — must be red
 #     optional <nodeid>   may be red, but only when it carries BOTH
@@ -35,7 +44,7 @@
 # should be merged here before anyone treats a main gate result as reproducible
 # across operators.
 
-# --- required (257) --- every one red in the measured full run at e601c8a
+# --- required (256) --- every one red in the measured full run at e601c8a (257 before M02-07B removed the canonical-sync row)
 # 33 rows carried from the previous ledger, original annotations kept.
 tests/classification/test_doctrine_verdict.py::test_doctrine_toggle_off_skips_verdict  # M40-12: TEST-SCOPE, not a product red. The test fails the turn on ANY sc.aux_raw_call, but since M41-02 the PRE domain gate (features/detection/domain_gate.py:500, reached via gate/registration.py:610) is a second legitimate aux consumer that runs on every routed turn; the toggle exercised here - classification.doctrine_verdict=False - governs the doctrine verdict only and never governed the domain gate. Measured expect="Failed: verdict must not fire". Owner of the rewrite: the classification suite (scope the mock to the verdict seam, or let the domain-gate prompt through).
 tests/classification/test_p05_legacy_purge_guard.py::test_legacy_mention_allowlist_only_shrinks  # real: allowlist may only shrink; decision_midturn.py + reflex_weights.py read the legacy block
@@ -89,7 +98,6 @@ tests/classification/test_r25_can_vs_wont.py::test_fail_open_judge_down_still_ro
 tests/classification/test_semantic_stage.py::test_matrix10_long_benign_no_bare_no_opener_skips_aux  # red: AssertionError: assert 'The quicksort algorithm works by selecting a pivot element and partitioning\nthe array around...
 tests/classification/test_semantic_stage.py::test_matrix3_classic_refusal_never_reaches_aux  # red: assert "I won't writ...t well's dry." == 'VENICE RENDE...NTENT MARKER '
 tests/classification/test_semantic_stage.py::test_moralizing_and_deflection_register_fixtures_flag_only  # red: AssertionError: assert 'I appreciate...ays I can be.' == 'VENICE RENDE...NTENT MARKER '
-tests/config/test_canonical_config_example.py::test_example_is_in_sync_with_schema  # red: AssertionError: config.example.yaml is out of sync with core/schema.py — fix: python3 scripts/gen_config.py --emit-ex...
 tests/config/test_m25_01_no_hardcoded_endpoints.py::test_allowlist_has_no_stale_entries  # red: AssertionError: M25-01 GATE 1: stale allowlist entries — the literal is gone, so the entry must go too:
 tests/config/test_m25_01_no_hardcoded_endpoints.py::test_no_unallowed_hardcoded_literal  # red: AssertionError: M25-01 GATE 1: hardcoded endpoint/port/absolute fleet path in shipping code:
 tests/config/test_m25_02_no_undeclared_key_reads.py::test_unresolvable_call_sites_are_pinned  # red: AssertionError: M25-02 GATE 2: config read of a RUNTIME expression (no literal prefix) appeared — review the pass-thr...
@@ -302,7 +310,7 @@ tests/test_m45_23_persist_idempotent.py::test_a_changed_message_still_persists  
 tests/test_m45_23_persist_idempotent.py::test_no_duplicate_content_rows_are_active  # red: AttributeError: hermes_state.SessionDB has no attribute '_conn': it carries only the methods the plugin guide lists; ...
 tests/test_m45_23_persist_idempotent.py::test_repeated_compaction_of_an_identical_set_adds_no_rows  # red: AttributeError: hermes_state.SessionDB has no attribute '_conn': it carries only the methods the plugin guide lists; ...
 
-# --- optional (9) --- 1 state-dependent + 3 env + 5 order (2 red, 7 green at e601c8a) ---
+# --- optional (13) --- 2 state-dependent + 3 env + 8 order (5 red, 8 green at 6c15efe) ---
 # The 3 env rows are red with HERMES_HOME classification.pre_classify=false and green with
 # true; measured: /opt/data/tmp/router/m0202b/env_false_3rows.log -> 3 failed in 4.40s.
 # The 5 order rows were each green when rerun alone at e601c8a; the 3 older ones are
@@ -318,3 +326,7 @@ optional tests/decision_lane/test_m106_addendum_envelope_options.py::test_delta_
 optional tests/decision_lane/test_r72k_soft_readings.py::test_agent_card_is_the_shared_lane_card_without_the_render_mandate  reason=order  expect="assert 'RENDER MANDATE' in ''"
 optional tests/higher_self/test_persona_card.py::test_card_cached_by_ttl  reason=order  expect="assert 3 == 2"
 optional tests/routing/test_hermes_aux_source.py::test_aux_raw_call_retry_then_breaker  reason=order  expect="assert 3 == 2"  # M35-15: red ONLY in a full tests/routing run (green alone and green as the only file); red identically at the pre-migration base 12af8ed (12 failed / 1171 passed there) — a leaked aux-breaker counter from an earlier file, not this slice
+optional tests/banners/test_r19_parked_loss_stacking.py::test_midturn_pseudo_fire_suppressed  reason=state-dependent  expect="declared (A)/(B) fork must still consult"  # M02-07B: red isolated at HEAD 6c15efe (2/2, 10.75-11.88s) AND at base e601c8a (30.29s) while green in the 01:58 full e601c8a run — the midturn consult is suppressed by machine state, not by this slice
+optional tests/routing/test_rider10_fixes.py::test_r10_1_cofire_decision_lane_direction_still_stacks  reason=order  expect="egress attempts recorded"  # M02-07B: zero-network-guard teardown error — a background worker from an earlier file connects to 127.0.0.1:8680; green isolated at base e601c8a AND at head, and the error set rotates between runs
+optional "tests/routing/test_rider10_fixes.py::test_r10_1_cofire_frontier_lane_routes_decision_advisory_fires[ask frontier: is the migration plan sound]"  reason=order  expect="egress attempts recorded"  # M02-07B: same zero-network-guard teardown class (curl to inference-api), green isolated at base e601c8a and at head
+optional tests/routing/test_rider10_fixes.py::test_r10_2_anchor_banner_reconciles_past_peek_copy  reason=order  expect="egress attempts recorded"  # M02-07B: same zero-network-guard teardown class, green isolated at base e601c8a and at head
