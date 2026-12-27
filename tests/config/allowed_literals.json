@@ -57,9 +57,9 @@
     "reflex_lane.py:1022": "provider_host: host-recognition table entry — classification only.",
     "reflex_lane.py:1023": "provider_host: host-recognition table entry — classification only.",
     "router.py:41": "url+provider_host: non-configurable constant — DEFAULT_URL is the shipped venice fallback; hermes_router.endpoint config overrides it (spec §4).",
-    "core/config_access.py:494": "provider_host: host-recognition table entry - used to classify a provider from text, never dialed.",
-    "core/config_access.py:495": "provider_host: classification only.",
-    "core/config_access.py:496": "provider_host: classification only.",
-    "core/config_access.py:497": "provider_host: classification only."
+    "core/config_access.py:439": "provider_host: host-recognition table entry - used to classify a provider from text, never dialed.",
+    "core/config_access.py:440": "provider_host: classification only.",
+    "core/config_access.py:441": "provider_host: classification only.",
+    "core/config_access.py:442": "provider_host: classification only."
   }
 }

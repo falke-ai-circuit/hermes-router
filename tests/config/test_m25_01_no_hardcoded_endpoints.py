@@ -80,9 +80,9 @@ CATEGORIES = {"url", "host_port", "abs_path", "provider_host"}
 # after reviewing the new join — that review is the whole point of the pin.
 DYNAMIC_CONFIG_REFS = {
     "anchor_chain.py:146",          # providers.{name}.base_url (v6.33.0 cap removal shifted)
-    "core/config_access.py:445",    # providers.{name}.{field} (m58 yaml shim + m58-CORRECTION shifted)
-    "core/config_access.py:481",    # providers.{name}.key_env (m58 yaml shim + m58-CORRECTION shifted)
-    "core/config_access.py:524",    # providers.{name}.hosts (m58 yaml shim + m58-CORRECTION shifted)
+    "core/config_access.py:390",    # providers.{name}.{field} (M02-02 A1/A2 delete shifted -55)
+    "core/config_access.py:426",    # providers.{name}.key_env (M02-02 A1/A2 delete shifted -55)
+    "core/config_access.py:469",    # providers.{name}.hosts (M02-02 A1/A2 delete shifted -55)
 }
 # An f-string segment is a config-path join when its static text looks like a
 # dotted key chain that terminates in a config field name.
