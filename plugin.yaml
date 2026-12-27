@@ -122,6 +122,7 @@ config_schema:
   banner_capture_fallback_wait: {type: int, default: 45, description: "Wait (seconds) before banner capture fallback"}
   persona_card_chars: {type: int, default: 2500, description: "Persona-card char budget"}
   orientation_ask_cap: {type: int, default: 4000, description: "Orientation ask char cap"}
+  advisory_char_budget: {type: int, default: 3800, description: "Char budget for one injected advisory; clamped 400-8000"}
   thread_digest_chars: {type: int, default: 3000, description: "Thread digest char budget"}
   thread_digest_asks: {type: int, default: 6, description: "Thread digest ask count"}
   model: {type: str, default: "", description: "Legacy single-endpoint model id"}

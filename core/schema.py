@@ -98,6 +98,11 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("on_demand_routing", bool, False),
     _k("on_demand_aux_classify", bool, False),
     _k("orientation_ask_cap", int, 4000),
+    # M02-06 B2: read live by anchor_exec.advisory_char_budget() — 11/11
+    # profiles set it (8000) and the schema could not see it. Default equals
+    # ADVISORY_CHAR_BUDGET_DEFAULT (anchor_exec.py:1353 — 3800, NOT 1800 as the
+    # stale plan line said) and the reader clamps to [400, 8000].
+    _k("advisory_char_budget", int, 3800),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
     # M87 — unc lane bounded tool loop. `unc_lane_tools` is the max loop STEPS;

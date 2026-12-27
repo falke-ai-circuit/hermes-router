@@ -244,6 +244,7 @@ hermes_router:
   post_banner_cap_per_run: 3       # int | default 3 | max POST banners delivered per run; unset = 3
   banner_capture_fallback_wait: 45 # int | default 45 | seconds to wait for banner capture before falling back; unset = 45
   orientation_ask_cap: 4000        # int | default 4000 | char cap on the orientation ask frame; unset = 4000
+  advisory_char_budget: 3800       # int | default 3800 | char budget for one injected advisory, clamped 400-8000; unset = 3800
   thread_digest_chars: 3000        # int | default 3000 | char cap on the injected thread digest; unset = 3000
   thread_digest_asks: 6            # int | default 6 | number of asks summarised into the digest; unset = 6
   bounded_replay: false            # bool | default false | replay the bounded recent window into the anchor; unset = off
