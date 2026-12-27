@@ -2354,17 +2354,11 @@ def _mindset_modulation(session_id: str, target_map: Optional[Dict[str, float]],
         from . import mindset
         from .core.telemetry import log_route as _lrx
 
-        # The band is a POLICY dial, not a constant: it sets how loud an ask has to
-        # be before the agent hears anything about its own posture. It was a module
-        # constant, which meant every A/B of the PRE note had to change code -- and
-        # a note whose emission cannot be forced cannot be tested at all. Default
-        # (unset) keeps the shipped 0.5 exactly; a caller may widen or narrow it.
-        try:
-            from . import config_access as _ca
-            _raw = (_ca.router_section() or {}).get("mindset_band")
-            _band = float(_raw) if _raw is not None else float(getattr(mindset, "BAND", 0.5))
-        except Exception:  # noqa: BLE001 — a broken knob must not change behaviour
-            _band = float(getattr(mindset, "BAND", 0.5))
+        # The band is a module POLICY constant (mindset.BAND, shipped 0.5): it sets
+        # how loud an ask has to be before the agent hears anything about its own
+        # posture. M02-06 B3 DROPPED the config knob for it — 0/11 profiles
+        # set it. The clamp stays so a widened BAND can never escape (0.05, 1.0).
+        _band = float(getattr(mindset, "BAND", 0.5))
         band = min(1.0, max(0.05, _band))
         if not target_map:
             # R53: no structured target => nothing to modulate against. Say

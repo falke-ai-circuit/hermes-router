@@ -20,10 +20,12 @@ def test_band_is_clamped():
     assert "min(1.0, max(0.05, _band))" in src
 
 
-def test_band_knob_is_read_from_the_router_section():
+def test_band_knob_is_dropped_from_the_router_section():
+    """M02-06 B3: `mindset_band` was set by 0/11 profiles; the read is DROPPED
+    and the band comes from mindset.BAND only."""
     from hermes_router import anchor_exec
     src = open(os.path.join(os.path.dirname(anchor_exec.__file__), "anchor_exec.py")).read()
-    assert '"mindset_band"' in src and "router_section" in src
+    assert "mindset_band" not in src
 
 
 def test_habitual_baseline_requires_real_history():
