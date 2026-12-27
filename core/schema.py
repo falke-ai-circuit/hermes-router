@@ -455,9 +455,6 @@ _GROUPED_KEYS: Tuple[Key, ...] = (
     # gets a typed default, a load-time validation row and example coverage —
     # an undeclared one gets none of that. Types/defaults equal the in-code
     # literals the readers fall back to.
-    # DEPRECATED: `unknown_route` was the retired body
- 
-
     _k("closure_pass", dict, {}),
     _k("closure_pass.enabled", bool, True),
 )
