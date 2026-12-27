@@ -1,15 +1,16 @@
 # Mechanisms
 
 One short section per named mechanism, measured at `80c580f` (M108); sections
-1, 8 and 9 refreshed at `af170cd` (M115, M112-M114 truth pass). Read this
+1, 8 and 9 refreshed at `af170cd` (M115, M112-M114 truth pass). Line anchors
+re-measured at `1243495` (M02-04). Read this
 first when maintaining the router. Architecture map: `docs/architecture.md`.
 Lane reference: `docs/lanes.md`.
 
 ## 1. Render ceiling + slot
 
-- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:402`,
+- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:411`,
   `pre_render_ceiling_s`, default 45.0s, clamped to 165s at
-  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1400`
+  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1513`
   runs order: knob -> gate -> shared slot -> render -> record. The slot is
   claimed BEFORE the call and spent even if the render is abandoned, so a
   ceiling-abandoned render cannot let POST buy a second one.
@@ -36,9 +37,11 @@ Lane reference: `docs/lanes.md`.
 ## 3. Staged swap / consult record
 
 - **What:** PRE stages a pending record; MID consumes it and runs the anchored
-  call. Entries: `router_core.pending_model_swap:2100`,
-  `peek_pending_swap:2115`, `consume_pending_swap:2130`. Orphan recovery:
-  `_recover_orphan_anchor_swap` (`gate/orchestration.py:1304`).
+  call. Entries: `router_core.pending_model_swap:1464`,
+  `peek_pending_swap:1479` (a third entry, `consume_pending_swap`, was a ghost
+  anchor — no definition exists in the tree; removed at `1243495`, M02-04).
+  Orphan recovery:
+  `_recover_orphan_anchor_swap` (`gate/orchestration.py:1314`).
 - **Where:** `router_core.py`, `gate/orchestration.py`, `anchor_exec.py`.
 - **Invariant:** the word "swap" is the historical seam name; **no lane body is
   swapped** (no-swap contract, `core/delivery_decision.py:31`).
@@ -115,8 +118,8 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 
 - **What:** `assimilation.py` emits the session's `acceptance` token; the
   delivery decision READS that token — never recomputes it
-  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1140` /
-  `consume_verdict:1157` hold a verdict for next-turn injection in `_PENDING`
+  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1141` /
+  `consume_verdict:1275` hold a verdict for next-turn injection in `_PENDING`
   (TTL-bounded).
 - **Where:** `assimilation.py`, `completion_audit.py`.
 - **Invariant:** single source for the acceptance token; stash is in-process
@@ -148,13 +151,13 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 ## 8. Lane material + display picker
 
 - **What:** the exact material a lane injected is stored turn-bound at the
-  inject point (`pre_render.note_lane_material:617`,
-  `read_lane_material:670`: the stored turn must equal the current turn).
+  inject point (`pre_render.note_lane_material:626`,
+  `read_lane_material:747`: the stored turn must equal the current turn).
   Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
   blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
-  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1555`,
-  `_lane_display_pick:1583`, `_lane_display_row:1667`,
-  `_lane_section_text:1461` (composes each block with
+  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1615`,
+  `_lane_display_pick:1651`, `_lane_display_row:1755`,
+  `_lane_section_text:1508` (composes each block with
   `emit_fields.compose`, joins multi-block turns with `\n\n`).
 - **Where:** `pre_render.py`, `gate/registration.py`,
   `features/banners/emit_fields.py`.
@@ -168,10 +171,10 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   - **RENDER/1** — the uncensored model's *input* prompt contract
     (`unc_template.py`).
   - **EMIT-FIELDS/2** — the delivered *field schema*
-    (`features/banners/emit_fields.py:27`, validator `validate:144`,
-    the one builder `compose:392` / `strip_envelope:363`).
+    (`features/banners/emit_fields.py:27`, validator `validate:209`,
+    the one builder `compose:529` / `strip_envelope:500`).
   - **BANNER/1** — the delivered banner line, produced only by
-    `features/banners/turn_record.py::_render_cells:760`.
+    `features/banners/turn_record.py::_render_cells:759`.
   Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every
   line). Specs: `docs/EMIT-SPEC.md`, `docs/BANNER-SPEC.md`.
 - **Where:** `unc_template.py`, `features/banners/`.
