@@ -170,6 +170,13 @@ def _knob_whitelist() -> Dict[str, Dict[str, object]]:
         "anchor_chain.pricing.output_per_1m": {"type": "float", "min": 0.0, "lane": "A",
                                                "pricing": "output_per_1m"},
         "anchor_chain.overflow": {"type": "enum", "enum": _commands().VALID_OVERFLOW, "lane": "A"},
+        # M02C-01: frontier consult read-only tools (design §5). roots is
+        # list-typed and operator-edited in config.yaml — not whitelisted.
+        "anchor_chain.consult_tools_enabled": {"type": "bool", "lane": "A"},
+        "anchor_chain.consult_tools_max_rounds": {"type": "int", "min": 0, "max": 6, "lane": "A"},
+        "anchor_chain.consult_tools_max_bytes_per_call": {"type": "int", "min": 1024, "max": 65536, "lane": "A"},
+        "anchor_chain.consult_tools_deadline_s": {"type": "int", "min": 30, "max": 600, "lane": "A"},
+        "anchor_chain.consult_tools_max_usd": {"type": "float", "min": 0.0, "max": 5.0, "lane": "A"},
         "decision_head.backend": {"type": "dh_backend", "lane": "C"},
         "decision_head.threshold": {"type": "float", "min": 0.0, "max": 1.0, "lane": "C"},
         "chain.max_tokens": {"type": "int", "min": 8000, "max": 64000, "lane": "U",

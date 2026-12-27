@@ -85,7 +85,7 @@ config_schema:
     description: "LANE 2: {level: 0-3} — 0 off, 1 manual-only (anchor this), 2 conservative-auto (planning/arch), 3 aggressive-auto (+debug/cross-file/multipart); {enabled: bool}"
   anchor_chain:
     type: dict
-    description: "LANE 2 anchor: {primary: <scheme>://<model>, judge: <scheme>://<model>, overflow: pass_through, pricing: {<model>: {input_per_1m, output_per_1m}}}"
+    description: "LANE 2 anchor: {primary: <scheme>://<model>, judge: <scheme>://<model>, overflow: pass_through, pricing: {<model>: {input_per_1m, output_per_1m}}, consult_tools_enabled: false, consult_tools_roots: [<abs dir>, ...], consult_tools_max_rounds: 3, consult_tools_max_bytes_per_call: 16384, consult_tools_deadline_s: 180, consult_tools_max_usd: 0.25}"
   decision_head:
     type: dict
     description: "Optional complexity decision head: {backend: heuristic|routellm_mf, threshold: 0.5, weights_path: str} — default heuristic, routellm_mf needs torch + cached weights (RouteLLM mf, Apache-2.0)"

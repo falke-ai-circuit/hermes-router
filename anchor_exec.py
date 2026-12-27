@@ -26,6 +26,7 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 from . import anchor_chain
+from . import anchor_read
 from . import router_core
 
 logger = logging.getLogger(__name__)
@@ -379,6 +380,16 @@ _NEUTRAL_CONSULT_FRAME = (
     "You are a senior specialist consultant answering one bounded technical "
     "question. Answer the user's request directly and completely. "
     "No tools are available; do not request any.")
+# M02C-01 E2: the frame used when anchor_chain.consult_tools_enabled is ON —
+# the consult is offered the closed read-only set (anchor_read.TOOL_SCHEMAS).
+# OFF keeps _NEUTRAL_CONSULT_FRAME (byte-identical to today's payload).
+_NEUTRAL_CONSULT_FRAME_TOOLS = (
+    "You are a senior specialist consultant answering one bounded technical "
+    "question. Answer the user's request directly and completely. "
+    "You have three read-only tools: read_file, grep, list_dir. Paths are "
+    "limited to the configured consult roots; a refused path returns a JSON "
+    "error object — proceed and answer from the evidence you have. On files "
+    "larger than the per-call byte cap, grep first and then read a slice.")
 
 
 def _anchor_chain_block() -> Dict[str, Any]:
@@ -938,9 +949,213 @@ def _recover_empty_consult(payload: Dict[str, Any],
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# M02C-01 §6: the bounded READ-ONLY tool loop (consult_tools_enabled only).
+#
+# One consult = one budget unit: the loop runs INSIDE one anchored_call, so
+# the caller's single record_spend / record_tokens write records the whole
+# consult with its true aggregate (the loop writes NOTHING). Costs are summed
+# across rounds and returned in the existing 4-tuple — no caller signature
+# changed. Every cap ends in an ANSWER: the next call is made tools-off with
+# an explicit exhaust line, never a silent refusal.
+# ---------------------------------------------------------------------------
+
+TOOL_ROUND_MAX_TOKENS = 2048
+_CONSULT_TOOLS_EXHAUST_LINE = (
+    "[consult tool budget exhausted — answer now from the evidence you have]")
+
+
+def _consult_monotonic() -> float:
+    """Clock seam for the consult tool loop (tests monkeypatch this)."""
+    return time.monotonic()
+
+
+def _sum_opt(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    """Sum two optional usage numbers (None = usage absent). Never raises."""
+    if a is None and b is None:
+        return None
+    return (a or 0.0) + (b or 0.0)
+
+
+def _sum_tok(a: Optional[int], b: Optional[int]) -> Optional[int]:
+    """Sum two optional token counts (None = usage absent). Never raises."""
+    if a is None and b is None:
+        return None
+    return int(a or 0) + int(b or 0)
+
+
+def _consult_round_call(endpoint: anchor_chain.AnchorEndpoint,
+                        work: Dict[str, Any], timeout: float,
+                        api_key: str) -> Optional[Dict[str, Any]]:
+    """One provider call for a tool round -> raw response dict (None = fail).
+
+    §8 row 6: a lane that rejects `tools` gets ONE retry with tools stripped
+    (never a failed consult). Never raises.
+    """
+    try:
+        import httpx
+        from openai import OpenAI
+
+        client = OpenAI(base_url=endpoint.base_url, api_key=api_key,
+                        timeout=float(timeout), max_retries=0)
+        try:
+            client._client.timeout = httpx.Timeout(float(timeout), connect=10.0)
+        except Exception:  # noqa: BLE001 — fake clients in tests
+            pass
+        try:
+            try:
+                resp = client.chat.completions.create(**work)
+            except Exception as exc:  # noqa: BLE001
+                _msg = str(exc)
+                if "tool" not in _msg.lower() and "400" not in _msg:
+                    raise
+                _bare = {k: v for k, v in work.items()
+                         if k not in ("tools", "tool_choice",
+                                      "parallel_tool_calls")}
+                logger.info("anchor_consult_tools_retry_without_tools "
+                            "model=%s", endpoint.model)
+                resp = client.chat.completions.create(**_bare)
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return resp.model_dump() if hasattr(resp, "model_dump") else {}
+    except Exception as exc:  # noqa: BLE001 — the loop never breaks the lane
+        logger.info("anchor_consult_tools_round_failed model=%s err=%.160s",
+                    endpoint.model, str(exc))
+        return None
+
+
+def _consult_tool_loop(endpoint: anchor_chain.AnchorEndpoint,
+                       payload: Dict[str, Any], *, timeout: float,
+                       api_key: str, deadline: float) -> Dict[str, Any]:
+    """Run the read-only tool rounds for ONE consult (design §6).
+
+    Returns a dict: content (answer text when a round answered, else None),
+    payload (the opening payload rebuilt for the ANSWER call with tools off),
+    cost/pt/ct (SUMS of the tool rounds only), rounds, calls, evidence_bytes,
+    refused, stopped ("answered" | "rounds" | "deadline" | "usd" |
+    "provider_error" | "empty"). Never raises.
+    """
+    out: Dict[str, Any] = {
+        "content": None, "payload": payload, "cost": None, "pt": None,
+        "ct": None, "rounds": 0, "calls": 0, "evidence_bytes": 0,
+        "refused": 0, "stopped": ""}
+    try:
+        roots = anchor_read.roots()
+        max_rounds = anchor_read.max_rounds()
+        max_usd = anchor_read.max_usd()
+        base_mt = payload.get("max_tokens")
+        try:
+            round_mt = (min(int(base_mt), TOOL_ROUND_MAX_TOKENS)
+                        if base_mt else TOOL_ROUND_MAX_TOKENS)
+        except Exception:  # noqa: BLE001
+            round_mt = TOOL_ROUND_MAX_TOKENS
+        pricing = anchor_chain.load_anchor_chain().pricing
+        work = dict(payload)
+        work["tools"] = anchor_read.TOOL_SCHEMAS
+        work["tool_choice"] = "auto"
+        work.pop("parallel_tool_calls", None)  # one call per round
+        work["max_tokens"] = round_mt
+        spent = 0.0
+        for _rnd in range(max_rounds):
+            if _consult_monotonic() >= deadline:
+                out["stopped"] = "deadline"
+                break
+            # §7 per-round ceiling: price the NEXT round before buying it
+            try:
+                _in, _out = estimate_tokens_from_payload(work)
+                _est = anchor_chain.estimate_call_cost(
+                    endpoint, _in, _out, pricing)
+            except Exception:  # noqa: BLE001
+                _est = 0.0
+            if max_usd > 0 and spent + _est > max_usd:
+                out["stopped"] = "usd"
+                break
+            raw = _consult_round_call(endpoint, work, timeout, api_key)
+            if raw is None:
+                out["stopped"] = "provider_error"
+                break
+            out["calls"] = int(out["calls"]) + 1
+            _c = usage_cost_from_response(raw, pricing, endpoint.model)
+            _p, _t = usage_tokens_from_response(raw)
+            out["cost"] = _sum_opt(out["cost"], _c)
+            out["pt"] = _sum_tok(out["pt"], _p)
+            out["ct"] = _sum_tok(out["ct"], _t)
+            if _c:
+                spent += float(_c)
+            _msg: Dict[str, Any] = {}
+            try:
+                _msg = ((raw.get("choices") or [{}])[0] or {}).get(
+                    "message") or {}
+            except Exception:  # noqa: BLE001
+                _msg = {}
+            _tcs = _msg.get("tool_calls")
+            if not isinstance(_tcs, list) or not _tcs:
+                _body = _msg.get("content")
+                if isinstance(_body, str) and _body.strip():
+                    out["content"] = _body
+                    out["stopped"] = "answered"
+                else:
+                    out["stopped"] = "empty"
+                break
+            out["rounds"] = int(out["rounds"]) + 1
+            _tool_msgs = []
+            for _ix, _tc in enumerate(_tcs):
+                _tid = str((_tc or {}).get("id") or "call-%d" % _ix)
+                _fn = (_tc or {}).get("function") or {}
+                _name = _fn.get("name")
+                if _ix >= 2:
+                    # §10.5: close every extra id so no tool_call_id dangles
+                    _tool_msgs.append({
+                        "role": "tool", "tool_call_id": _tid,
+                        "name": str(_name or ""),
+                        "content": json.dumps(
+                            {"error": "dropped_parallel_call"},
+                            separators=(",", ":"))})
+                    continue
+                try:
+                    _args = json.loads(_fn.get("arguments") or "{}")
+                except Exception:  # noqa: BLE001
+                    _args = {}
+                _res = anchor_read.run_tool(_name, _args, root_list=roots)
+                if anchor_read.error_code(_res) == "path_not_allowed":
+                    out["refused"] = int(out["refused"]) + 1
+                out["evidence_bytes"] = int(out["evidence_bytes"]) + len(
+                    _res or "")
+                _tool_msgs.append({"role": "tool", "tool_call_id": _tid,
+                                   "name": str(_name or ""),
+                                   "content": str(_res)})
+            _asst = {"role": "assistant", "content": _msg.get("content") or "",
+                     "tool_calls": _tcs}
+            work = anchor_read.next_round_payload(
+                work, _asst, _tool_msgs, max_tokens=round_mt,
+                attach_tools=True)
+        else:
+            out["stopped"] = "rounds"
+        # the ANSWER call: tools off, opening max_tokens restored, cap line
+        final = dict(work)
+        final.pop("tools", None)
+        final.pop("tool_choice", None)
+        final.pop("parallel_tool_calls", None)
+        if base_mt is not None:
+            final["max_tokens"] = base_mt
+        if out["stopped"] in ("rounds", "deadline", "usd", "provider_error"):
+            _msgs = list(final.get("messages") or [])
+            _msgs.append({"role": "user",
+                          "content": _CONSULT_TOOLS_EXHAUST_LINE})
+            final["messages"] = _msgs
+        out["payload"] = final
+    except Exception as exc:  # noqa: BLE001 — the loop never breaks the lane
+        logger.info("anchor_consult_tools_loop_failed err=%.160s", str(exc))
+    return out
+
+
 def anchored_call(endpoint: anchor_chain.AnchorEndpoint, api_kwargs: Dict[str, Any],
-                  *, timeout: int = 300) -> Tuple[Optional[str], Optional[float],
-                                                  Optional[int], Optional[int]]:
+                  *, timeout: int = 300, tools_enabled: bool = False
+                  ) -> Tuple[Optional[str], Optional[float],
+                             Optional[int], Optional[int]]:
     """Run the FULL provider payload against the anchor endpoint with a
     per-call client.
 
@@ -1014,14 +1229,17 @@ def anchored_call(endpoint: anchor_chain.AnchorEndpoint, api_kwargs: Dict[str, A
             _sys_idx = [i for i, m in enumerate(msgs)
                         if isinstance(m, dict) and m.get("role") == "system"]
             if _sys_idx:
-                _frame = ("You are a senior specialist consultant answering one bounded technical "
-                          "question. Answer the user's request directly and completely. "
-                          "No tools are available; do not request any.")
+                # M02C-01 E3: one frame constant, picked by the off-switch —
+                # the OFF string is byte-identical to the literal this
+                # replaced (collapsed, no second copy).
+                _frame = (_NEUTRAL_CONSULT_FRAME_TOOLS if tools_enabled
+                          else _NEUTRAL_CONSULT_FRAME)
                 for i in _sys_idx:
                     msgs[i] = {"role": "system", "content": _frame}
-        payload.pop("tools", None)  # anchored calls are single-shot advisory; tool schemas are flash-lane
-        payload.pop("tool_choice", None)
-        payload.pop("parallel_tool_calls", None)
+        if not tools_enabled:
+            payload.pop("tools", None)  # anchored calls are single-shot advisory; tool schemas are flash-lane
+            payload.pop("tool_choice", None)
+            payload.pop("parallel_tool_calls", None)
 
         # v3.2.1: strip Hermes' <memory-context>...</memory-context> wrapper
         # from EVERY user-role message in the anchor replay payload (A/B-
@@ -1054,6 +1272,50 @@ def anchored_call(endpoint: anchor_chain.AnchorEndpoint, api_kwargs: Dict[str, A
             payload = sanitize_consult_payload(payload)
         except Exception:  # noqa: BLE001 — hygiene never breaks the call
             pass
+
+        # M02C-01 E4: tools attach AFTER sanitize (design D3 — the sanitizer
+        # deletes every tool role; running it on a tool round would delete the
+        # evidence). tools_enabled default False => today's payload verbatim.
+        _tl_cost: Optional[float] = None
+        _tl_pt: Optional[int] = None
+        _tl_ct: Optional[int] = None
+        if tools_enabled:
+            payload["tools"] = anchor_read.TOOL_SCHEMAS
+            payload["tool_choice"] = "auto"
+            payload.pop("parallel_tool_calls", None)  # one call per round
+            try:
+                _deadline = _consult_monotonic() + float(anchor_read.deadline_s())
+                _tl = _consult_tool_loop(endpoint, payload, timeout=timeout,
+                                         api_key=api_key, deadline=_deadline)
+            except Exception:  # noqa: BLE001 — the loop never breaks the lane
+                _tl = None
+            if _tl is not None:
+                _tl_cost = _tl.get("cost")
+                _tl_pt = _tl.get("pt")
+                _tl_ct = _tl.get("ct")
+                try:
+                    logger.info(
+                        "anchor_consult_tools rounds=%d calls=%d "
+                        "evidence_bytes=%d refused=%d est_cost=%s max_usd=%s",
+                        int(_tl.get("rounds") or 0), int(_tl.get("calls") or 0),
+                        int(_tl.get("evidence_bytes") or 0),
+                        int(_tl.get("refused") or 0),
+                        _tl_cost, anchor_read.max_usd())
+                except Exception:  # noqa: BLE001 — telemetry only
+                    pass
+                if _tl.get("content") is not None:
+                    # a tool round answered: return it with the summed usage
+                    _lc = str(_tl.get("content"))
+                    try:
+                        logger.info(
+                            "anchor_consult_ok model=%s reasoning_tokens=%d "
+                            "completion_tokens=%s max_tokens=%s chars=%d",
+                            endpoint.model, 0, _tl_ct,
+                            payload.get("max_tokens"), len(_lc))
+                    except Exception:  # noqa: BLE001 — telemetry only
+                        pass
+                    return _lc, _tl_cost, _tl_pt, _tl_ct
+                payload = _tl.get("payload") or payload
 
         client = OpenAI(base_url=endpoint.base_url, api_key=api_key,
                         timeout=float(timeout), max_retries=0)
@@ -1312,10 +1574,15 @@ def anchored_call(endpoint: anchor_chain.AnchorEndpoint, api_kwargs: Dict[str, A
                 return None, None, None, None
 
         pricing = anchor_chain.load_anchor_chain().pricing
-        cost = usage_cost_from_response(raw, pricing, endpoint.model)
+        # M02C-01 §7: the consult's aggregate = the tool rounds' summed usage
+        # plus this answer call (None semantics preserved on both).
+        cost = _sum_opt(usage_cost_from_response(raw, pricing, endpoint.model),
+                        _tl_cost)
         # v3.5.0: pass real usage tokens back with the cost tuple (blueprint
         # 5.2 tap 2) — tokens were previously extracted then discarded.
         pt, ct = usage_tokens_from_response(raw)
+        pt = _sum_tok(pt, _tl_pt)
+        ct = _sum_tok(ct, _tl_ct)
         # M50-10: reasoning_tokens on the SUCCESS path too. The empty-body
         # failure was inferred from finish=length + 0 chars; with the billed
         # split on both paths the next measurement reads the cause instead of
@@ -2665,7 +2932,11 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
         logger.info("anchor_advisory_budget max_tokens=%s char_budget=%s was=%s",
                     _bounded.get("max_tokens"), advisory_char_budget(),
                     api_kwargs.get("max_tokens"))
-        content, cost, pt, ct = anchored_call(endpoint, _bounded)
+        # M02C-01 E6: the PRE higher-self consult is one of the two sites that
+        # may use the read-only tools (knob OFF => anchor_read.enabled() False
+        # => byte-identical single-shot payload).
+        content, cost, pt, ct = anchored_call(
+            endpoint, _bounded, tools_enabled=anchor_read.enabled())
         if content is None or not str(content).strip():
             # R16-4 (rider 16): anchored consult timed out / failed. The old
             # path just returned None — the flash call passed through and the

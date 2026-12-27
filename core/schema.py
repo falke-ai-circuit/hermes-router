@@ -457,6 +457,20 @@ _GROUPED_KEYS: Tuple[Key, ...] = (
     # literals the readers fall back to.
     _k("closure_pass", dict, {}),
     _k("closure_pass.enabled", bool, True),
+
+    # --- M02C-01: frontier consult read-only tools (design §5) --------------
+    # THE OFF-SWITCH is consult_tools_enabled (default False): False leaves the
+    # anchor payload byte-identical to the single-shot shape (tools stripped,
+    # neutral frame). roots is the spatial limit; the rest are ceilings.
+    _k("anchor_chain.consult_tools_enabled", bool, False),
+    _k("anchor_chain.consult_tools_roots", list, [
+        "/opt/data/tmp/router", "/opt/data/projects",
+        "/opt/data/plugins/hermes_router", "/opt/data/profiles",
+    ], nullable=True),
+    _k("anchor_chain.consult_tools_max_rounds", int, 3),
+    _k("anchor_chain.consult_tools_max_bytes_per_call", int, 16384),
+    _k("anchor_chain.consult_tools_deadline_s", int, 180),
+    _k("anchor_chain.consult_tools_max_usd", float, 0.25),
 )
 
 SCHEMA: Tuple[Key, ...] = _V1_KEYS + _GROUPED_KEYS

@@ -1,6 +1,6 @@
 # hermes-router — canonical configuration example (GENERATED, do not hand-edit)
 #
-# Source of truth: core/schema.py (213 parameters).
+# Source of truth: core/schema.py (219 parameters).
 # Regenerate:      python3 scripts/gen_config.py --emit-example
 # Verify in sync:  python3 scripts/gen_config.py --check
 #
@@ -77,6 +77,16 @@ hermes_router:
     api_key_env: ''
     on_demand: false
     caps: {}
+    consult_tools_enabled: false
+    consult_tools_roots:
+    - /opt/data/tmp/router
+    - /opt/data/projects
+    - /opt/data/plugins/hermes_router
+    - /opt/data/profiles
+    consult_tools_max_rounds: 3
+    consult_tools_max_bytes_per_call: 16384
+    consult_tools_deadline_s: 180
+    consult_tools_max_usd: 0.25
   decision_head:
     mode: ''
     enabled: true
