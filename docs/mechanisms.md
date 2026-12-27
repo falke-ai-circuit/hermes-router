@@ -118,8 +118,8 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 
 - **What:** `assimilation.py` emits the session's `acceptance` token; the
   delivery decision READS that token — never recomputes it
-  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1141` /
-  `consume_verdict:1275` hold a verdict for next-turn injection in `_PENDING`
+  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1135` /
+  `consume_verdict:1269` hold a verdict for next-turn injection in `_PENDING`
   (TTL-bounded).
 - **Where:** `assimilation.py`, `completion_audit.py`.
 - **Invariant:** single source for the acceptance token; stash is in-process
@@ -174,7 +174,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
     (`features/banners/emit_fields.py:27`, validator `validate:209`,
     the one builder `compose:529` / `strip_envelope:500`).
   - **BANNER/1** — the delivered banner line, produced only by
-    `features/banners/turn_record.py::_render_cells:759`.
+    `features/banners/turn_record.py::_render_cells:765`.
   Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every
   line). Specs: `docs/EMIT-SPEC.md`, `docs/BANNER-SPEC.md`.
 - **Where:** `unc_template.py`, `features/banners/`.

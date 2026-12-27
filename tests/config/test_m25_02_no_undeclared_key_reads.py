@@ -40,6 +40,7 @@
 # the right value (that is test_m23's job).
 import ast
 import os
+import sys
 
 import pytest
 
@@ -56,6 +57,38 @@ READER_ATTRS = {"get", "sub_block", "sub_block_alias"}
 # Receivers that are the single config accessor under another name.
 ACCESSOR_RECEIVERS = {"config_access", "_ca", "ca", "_schema"}
 
+# C3 / G5 (M02-10): the LOCAL WRAPPERS that stand in for config_access. Each
+# entry is FILE-SCOPED to the module(s) where that name is the plugin-config
+# wrapper: `_section`, `_cfg` and friends are generic names, and a module that
+# uses one of them for something else must not be scanned as a config read.
+# Measured false positive that forced the scope: core/config_access.py:358
+# `(providers or {}).get("custom")` reads the HERMES CORE config, not the
+# plugin section. A new module that wraps config_access must be added here —
+# a review point, not a silent green.
+WRAPPER_RECEIVERS = {
+    # element_citation.enabled()/max_chars, pre_render knobs, unified_inject knobs
+    "_section": {"element_citation.py", "pre_render.py",
+                 "features/banners/unified_inject.py"},
+    # debug_banner.level(), lifecycle banner-capture wait, router_core knobs
+    "_banner_section": {"debug_banner.py", "features/banners/lifecycle.py",
+                        "router_core.py"},
+    # provenance_footer.enabled(), frames.higher_self_integration_frame()
+    "_config_section": {"provenance_footer.py", "frames.py"},
+    # the decision block readers: decision.py, passes/dispatcher_knobs.py inbox
+    "_cfg": {"decision.py", "passes/dispatcher_knobs.py",
+             "gate/orchestration.py", "decision_midturn.py"},
+}
+
+# Held back by board rows this gate may NOT declare (C3 is BLOCKED on them, so
+# declaring these keys here would be editing somebody else's row). A read in
+# this set is REPORTED, not red; a NEW undeclared read is red, and a pinned
+# HOLD read that vanishes is red too ("shrink the pin").
+HOLD_UNDECLARED_READS = {
+    ("decision.py", "level"): "B11 — canonical home undecided (decision.level?)",
+    ("pre_render.py", "pre_render_frame_style"): "B7 — fleet 11/11 sets it",
+    ("gate/orchestration.py", "post_worker_wait"): "HOLD row (owned by others)",
+}
+
 # The dynamic config-path joins this gate can see at M25-02. Each entry is the
 # JOIN PREFIX — the literal text before the first dynamic segment. Pinned
 # exactly: a new prefix means a read invented a namespace, which is the whole
@@ -66,12 +99,18 @@ DYNAMIC_JOIN_PREFIXES = {
 }
 
 # Pass-through call sites: the argument is a variable, so no static matcher can
-# follow it. Pinned exactly, both directions.
+# follow it. Pinned exactly, both directions. G5 (M02-10) widened the receiver
+# set (6 local wrappers + _cfg()/_section()), which exposed 4 more pass-through
+# sites inside the wrappers themselves — 4 pre-pinned + 4 new = 8.
 UNRESOLVED_PASSTHROUGH = {
     ("core/budgets.py", "get"),
     ("core/config_access.py", "sub_block"),
     ("core/config_access.py", "get"),   # require()'s delegation to get()
     ("features/envelope/unified.py", "get"),
+    ("decision.py", "get"),             # _cfg().get(<runtime key>)
+    ("decision_midturn.py", "get"),     # same, mid-turn mirror
+    ("features/banners/unified_inject.py", "get"),
+    ("pre_render.py", "get"),
 }
 
 
@@ -87,11 +126,25 @@ def _shipping_py(root):
 
 
 def _callee(node):
-    """(receiver_tail, attr) for a Call; ("", name) for a bare Name call."""
+    """(receiver_tail, attr) for a Call; ("", name) for a bare Name call.
+
+    Three receiver shapes count: the accessor by name (`config_access.get`),
+    the module-level wrapper (`_section().get`) and a wrapper reached through
+    its own module (`_dw._cfg().get`) — the C3 set is called both ways, and
+    ast.unparse() of the receiver of the second shape ends in "()" rather than
+    in the wrapper name, so the tail must be read off the Call's func.
+    """
     func = node.func
     if isinstance(func, ast.Attribute):
+        value = func.value
+        if isinstance(value, ast.Call):
+            inner = value.func
+            if isinstance(inner, ast.Attribute):
+                return inner.attr, func.attr
+            if isinstance(inner, ast.Name):
+                return inner.id, func.attr
         try:
-            base = ast.unparse(func.value)
+            base = ast.unparse(value)
         except Exception:  # noqa: BLE001 — unparse is best effort
             base = ""
         return base.split(".")[-1], func.attr
@@ -146,10 +199,12 @@ def config_reads(root):
             receiver, attr = _callee(node)
             if attr not in READER_ATTRS:
                 continue
-            # The accessor by name, or the module's own internal callers.
+            # The accessor by name, the module's own internal callers, or a
+            # KNOT: the file-scoped local wrapper (C3/G5).
             if receiver not in ACCESSOR_RECEIVERS:
                 if not (receiver == "" and rel == "core/config_access.py"):
-                    continue
+                    if rel not in WRAPPER_RECEIVERS.get(receiver, ()):
+                        continue
             args = list(node.args)
             if attr == "sub_block_alias":
                 targets = args  # ("reflex", "decision") — every name is read
@@ -173,9 +228,22 @@ def config_reads(root):
 
 
 def _declared():
+    """Every key path the schema owns — including the legacy spellings.
+
+    G5 (M02-10): legacy-aware. `provenance_footer.py:126` reads
+    `shadow_integration_frame`, which core/schema.py declares as
+    `persona.shadow_integration_frame` with legacy_of="shadow_integration_frame";
+    the read is legal, so the gate compares against the declared ALIASES too.
+    """
     from hermes_router.core import schema
 
-    return {k.path for k in schema.SCHEMA}
+    known = set()
+    for key in schema.SCHEMA:
+        known.add(key.path)
+        for alias in (getattr(key, "legacy_of", None) or "").split(","):
+            if alias.strip():
+                known.add(alias.strip())
+    return known
 
 
 # --------------------------------------------------------------------------
@@ -188,10 +256,32 @@ def test_no_literal_read_of_an_undeclared_path():
         "the accessor call shape changed. Re-derive it before trusting a green."
     )
     known = _declared()
+    held = sorted(
+        "%s:%d: %s(%r) — HOLD: %s" % (rel, line, kind, path, HOLD_UNDECLARED_READS[(rel, path)])
+        for rel, line, kind, path in reads["static"]
+        if path not in known and (rel, path) in HOLD_UNDECLARED_READS
+    )
+    if held:
+        sys.stderr.write(
+            "\nM25-02 GATE 2 / G5: %d literal read(s) held back by board rows "
+            "(reported, not red — the row owner declares them):\n%s\n"
+            % (len(held), "\n".join("  " + h for h in held))
+        )
+    pin_hits = {(rel, path) for rel, _, _, path in reads["static"]}
+    gone = sorted(
+        "%s(%r) — %s" % (rel, path, row)
+        for (rel, path), row in HOLD_UNDECLARED_READS.items()
+        if (rel, path) not in pin_hits
+    )
     offenders = sorted(
         "%s:%d: %s(%r)" % (rel, line, kind, path)
         for rel, line, kind, path in reads["static"]
-        if path not in known
+        if path not in known and (rel, path) not in HOLD_UNDECLARED_READS
+    )
+    assert not gone, (
+        "M25-02 GATE 2 / G5: pinned HOLD read(s) vanished — shrink the pin "
+        "(HOLD_UNDECLARED_READS) or the row landed:\n"
+        + "\n".join("  " + g for g in gone)
     )
     assert not offenders, (
         "M25-02 GATE 2: config key READ but not DECLARED in core/schema.py:\n"
@@ -328,4 +418,33 @@ def test_selfcheck_unresolved_half_is_not_silent(litter):
     found = {(rel, kind) for rel, _, kind in config_reads(litter)["unresolved"]}
     assert ("pkg/reads.py", "get") in found, (
         "a read of a bare variable must be reported, not silently skipped"
+    )
+
+
+# --------------------------------------------------------------------------
+# (d) C3 / G5 — the local wrappers are receipts too, and file-scoped
+# --------------------------------------------------------------------------
+def test_selfcheck_wrapper_receivers_are_file_scoped(tmp_path):
+    """A number read through a tracked wrapper (`_section().get`, `_cfg().get`,
+    `_dw._cfg().get`) must be seen; the SAME call shape in a module that is not
+    in the wrapper map must not be. Without this half the receiver map could be
+    a no-op and the static green above would still print."""
+    (tmp_path / "element_citation.py").write_text(       # in WRAPPER_RECEIVERS
+        "S = _section().get('made.up.key')\n", encoding="utf-8")
+    (tmp_path / "gate").mkdir()
+    (tmp_path / "gate" / "orchestration.py").write_text(
+        "W = _dw._cfg().get('made.up.key')\n", encoding="utf-8")
+    (tmp_path / "unmapped.py").write_text(
+        "X = _section().get('made.up.key')\n", encoding="utf-8")
+    reads = config_reads(str(tmp_path))
+    seen = {(rel, path) for rel, _, _, path in reads["static"]}
+    assert ("element_citation.py", "made.up.key") in seen, (
+        "_section() in a mapped module must be scanned"
+    )
+    assert ("gate/orchestration.py", "made.up.key") in seen, (
+        "_<mod>._cfg() in the mapped _cfg files must be scanned"
+    )
+    assert ("unmapped.py", "made.up.key") not in seen, (
+        "the wrapper map is FILE-SCOPED: unmapped.py uses _section() for "
+        "something else and must not be scanned"
     )

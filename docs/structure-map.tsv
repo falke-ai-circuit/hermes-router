@@ -1,0 +1,156 @@
+# docs/structure-map.tsv — the r8 restructure map (ARCH_STRUCTURE_r8.md Appendix A,
+# class column from PHASE2_PLAN.md §A.3) as a machine-readable map.
+#
+# Consumed by tools/structure_check.py (G3, M02-10). Columns, tab-separated:
+#   src     path of a production module in THIS tree, relative to the repo root
+#   target  its destination in the r8 target tree ("(stays)" / "(fold ...)"
+#           annotations kept verbatim; the first path token is the target path)
+#   class   KEEP | ALIGN-NOW | ALIGN-LATER | DEDUPE | DELETE | KNOB | NEW | deleted
+#   note    free text, optional
+#
+# Rules the gate enforces: a production module with no row is a red; a row whose
+# src is gone must carry class=deleted; the at_target count (rows whose target
+# path == src) may never drop below AT_TARGET_FLOOR. A NEW row is a module that
+# landed after r8's census — its target is PROVISIONAL until the architect
+# confirms it, which is why it does not count as at_target.
+src	target	class	note
+advisory_consumption.py	kernel/telemetry/advisory.py	ALIGN-LATER	
+anchor_chain.py	lanes/frontier/anchor.py	ALIGN-LATER	
+anchor_exec.py	lanes/frontier/anchor.py (fold with anchor_chain)	KNOB	
+anchor_read.py	lanes/frontier/anchor_read.py	NEW	not in r8 Appendix A (added M02C-02); provisional target = lanes/frontier/ beside anchor.py
+assimilation.py	lanes/uncensored/accept.py	ALIGN-LATER	
+block_capture.py	pipeline/emit/block_capture.py	NEW	not in r8 Appendix A (added M01B/MX1); provisional target = pipeline/emit/ beside lifecycle.py
+bypass_watch.py	kernel/telemetry/swallow.py	ALIGN-LATER	
+classifier.py	pipeline/detect/classifier.py	ALIGN-LATER	
+closure_pass.py	lanes/frontier/closure.py	ALIGN-LATER	
+completion_audit.py	lanes/frontier/audit.py	KNOB	
+complexity.py	pipeline/detect/complexity.py	ALIGN-LATER	
+debug_banner.py	RETIRE at S4b (text -> pipeline/emit/{banner,provenance}.py)	DEDUPE	
+decision.py	SPLIT: lanes/decision/{lane,extract,quality}.py + kernel/state/decision_store.py	DEDUPE	
+decision_extract.py	lanes/decision/extract.py (fold)	ALIGN-LATER	
+decision_head.py	lanes/decision/head.py	ALIGN-LATER	
+decision_log.py	lanes/decision/log.py	ALIGN-LATER	
+decision_midturn.py	lanes/decision/midturn.py	ALIGN-LATER	
+decision_miner.py	lanes/decision/miner.py	ALIGN-LATER	
+decision_signatures.py	lanes/decision/signatures.py	ALIGN-LATER	
+dispatcher_knobs.py	DELETE (root re-export shim; body is passes/dispatcher_knobs.py)	ALIGN-LATER	
+dispatcher_post.py	DELETE (root re-export shim; body is passes/dispatcher_post.py)	ALIGN-LATER	
+dispatcher_pre.py	DELETE (root re-export shim; body is passes/dispatcher_pre.py)	ALIGN-LATER	
+echo_guard.py	pipeline/echo.py	ALIGN-LATER	
+echo_reprompt.py	pipeline/echo.py (fold)	ALIGN-LATER	
+element_citation.py	pipeline/emit/element.py	DEDUPE	
+flinch_reason.py	pipeline/detect/flinch_reason.py	ALIGN-LATER	
+fork_sources.py	lanes/decision/sources.py	ALIGN-LATER	
+frames.py	prompts/frames.py	DEDUPE	
+instinct_frame.py	kernel/contracts/instinct_frame.py	ALIGN-LATER	
+instinct_triggers.py	pipeline/detect/instinct.py	ALIGN-LATER	
+intent_classifier.py	pipeline/detect/intent_classifier.py	ALIGN-LATER	
+lane_certify.py	tools/lane_certify.py	ALIGN-LATER	
+method_card.py	lanes/uncensored/method_card.py	ALIGN-LATER	
+mindset.py	lanes/frontier/mindset.py	ALIGN-LATER	
+mindset_note.py	lanes/frontier/mindset.py (fold)	ALIGN-LATER	
+persona_card.py	kernel/contracts/persona_card.py	ALIGN-LATER	
+post_enrich.py	lanes/uncensored/post_enrich.py	NEW	not in r8 Appendix A (added M01B-15); provisional target = lanes/uncensored/ beside accept.py
+post_guards.py	SPLIT: pipeline/detect/ (classifier side) + pipeline/integrity.py (guard side)	ALIGN-LATER	
+povs.py	lanes/frontier/povs.py	ALIGN-LATER	
+pre_render.py	lanes/uncensored/{lane,knobs,prompt,render}.py	DEDUPE	
+provenance_footer.py	pipeline/emit/provenance.py	DEDUPE	
+provider_prices.py	kernel/telemetry/prices.py	ALIGN-LATER	
+reask.py	lanes/uncensored/carry.py	KNOB	
+reflex_lane.py	lanes/decision/lane.py	ALIGN-LATER	
+reflex_weights.py	lanes/decision/sources.py (fold)	ALIGN-LATER	
+refusal_doctrine.py	lanes/uncensored/refusal_doctrine.py	ALIGN-LATER	
+render_inbox.py	kernel/state/inbox.py	ALIGN-LATER	
+render_payload.py	pipeline/emit/render_payload.py	ALIGN-LATER	
+risk.py	pipeline/detect/risk.py	ALIGN-LATER	
+route_gate.py	pipeline/route/cascade.py	ALIGN-LATER	
+router.py	lanes/uncensored/render.py	ALIGN-LATER	
+router_core.py	SPLIT per E9-E14 (S5 spec table)	DELETE	
+semantic_classifier.py	pipeline/detect/semantic_classifier.py	ALIGN-LATER	
+session_lease.py	kernel/state/lease.py	ALIGN-LATER	
+suggestions.py	kernel/state/suggestions.py	ALIGN-LATER	
+trigger_cascade.py	pipeline/detect/registry.py	ALIGN-LATER	
+unc_template.py	lanes/uncensored/template.py	DEDUPE	
+unc_tools.py	lanes/uncensored/tools.py	DEDUPE	
+work_signal.py	kernel/telemetry/work_signal.py	ALIGN-LATER	
+core/aux_endpoint.py	kernel/config/aux_endpoint.py	ALIGN-LATER	
+core/budgets.py	kernel/config/budgets.py	ALIGN-LATER	
+core/canonical.py	kernel/state/canonical.py	ALIGN-LATER	
+core/config_access.py	kernel/config/access.py	DEDUPE	
+core/decisions.py	kernel/state/decisions.py	DELETE	
+core/delivery_decision.py	pipeline/deliver.py	DELETE	
+core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
+core/endpoint_authority.py	kernel/config/endpoint_authority.py	ALIGN-LATER	
+core/lane_payload.py	pipeline/emit/payload.py	ALIGN-LATER	
+core/patchpoints.py	kernel/contracts/patchpoints.py	ALIGN-LATER	
+core/phantom_writes.py	pipeline/integrity.py (fold)	ALIGN-LATER	
+core/provider_derivation.py	kernel/config/provider_derivation.py	DELETE	
+core/schema.py	kernel/config/schema.py	DEDUPE	
+core/session_store.py	kernel/state/session_store.py	ALIGN-LATER	
+core/shim_identity.py	kernel/telemetry/shim_identity.py	ALIGN-LATER	
+core/state.py	kernel/state/store.py	DELETE	
+core/telemetry.py	kernel/telemetry/log.py	ALIGN-LATER	
+core/turn_provenance.py	kernel/contracts/turn.py	ALIGN-LATER	
+core/usage_ledger.py	kernel/state/ledger.py	ALIGN-LATER	
+features/detection/attestation.py	pipeline/detect/attestation.py	DEDUPE	
+features/detection/declaration.py	pipeline/detect/declaration.py	ALIGN-LATER	
+features/detection/deferred_intent.py	pipeline/detect/deferred.py	ALIGN-LATER	
+features/detection/denial_class.py	pipeline/detect/denial_class.py	ALIGN-LATER	
+features/detection/domain_gate.py	pipeline/detect/domain_gate.py	ALIGN-LATER	
+features/detection/intent_judge.py	pipeline/detect/intent_judge.py	ALIGN-LATER	
+features/detection/normalise.py	pipeline/detect/normalise.py	ALIGN-LATER	
+features/detection/rule_table.py	pipeline/detect/registry.py	ALIGN-LATER	
+features/detection/semantic_judge.py	pipeline/detect/semantic_judge.py	ALIGN-LATER	
+features/detection/softening.py	pipeline/detect/softening.py	ALIGN-LATER	
+features/detection/structural.py	pipeline/detect/structural.py	ALIGN-LATER	
+features/envelope/registry.py	lanes/registry.py (FOLD: extras-key table)	ALIGN-NOW	
+features/envelope/unified.py	pipeline/emit/request.py	ALIGN-LATER	
+features/banners/emit_envelope.py	pipeline/emit/envelope.py	DEDUPE	
+features/banners/emit_fields.py	pipeline/emit/fields.py	DEDUPE	
+features/banners/frame.py	pipeline/emit/frame.py	ALIGN-LATER	
+features/banners/kinds.py	pipeline/emit/kinds.py	ALIGN-LATER	
+features/banners/lifecycle.py	pipeline/emit/lifecycle.py	ALIGN-LATER	
+features/banners/render.py	pipeline/emit/render.py	ALIGN-LATER	
+features/banners/turn_record.py	pipeline/emit/banner.py	DEDUPE	
+features/banners/unified_inject.py	pipeline/emit/inject.py	DELETE	
+features/patterns/engine.py	pipeline/detect/patterns/engine.py	ALIGN-LATER	
+gate/orchestration.py	harness/seam_*.py + pipeline/orchestrate.py (SPLIT at S5)	ALIGN-LATER	
+gate/registration.py	harness/wiring.py (+ harness/hooks.py)	DEDUPE	
+gate/turn_close.py	harness/seam_turn_close.py	ALIGN-LATER	
+api/commands.py	surfaces/commands/core.py	ALIGN-LATER	
+api/commands_config.py	surfaces/commands/config.py	ALIGN-LATER	
+api/commands_diag.py	surfaces/commands/diag.py	ALIGN-LATER	
+api/commands_runtime.py	surfaces/commands/runtime.py	ALIGN-LATER	
+api/config_writer.py	kernel/config/writer.py	ALIGN-LATER	
+api/router_tools.py	surfaces/tools.py	ALIGN-LATER	
+scripts/gen_config.py	kernel/config/generate.py + tools/gen_config_schema.py	ALIGN-LATER	
+scripts/archive/calibrate_struggle.py	tools/archive/calibrate_struggle.py	ALIGN-LATER	
+passes/dispatcher_knobs.py	kernel/config/knobs.py	DEDUPE	
+passes/dispatcher_post.py	harness/seam_llm_output.py	ALIGN-LATER	
+passes/dispatcher_pre.py	harness/seam_llm_request.py	ALIGN-LATER	
+tools/baseline_check.py	tools/baseline_check.py	ALIGN-NOW	r8 row was scripts/baseline_check.py; D2 moved it here (target == src now)
+tools/docs_drift_check.py	tools/docs_drift_check.py	ALIGN-NOW	r8 row was scripts/docs_drift_check.py; D2 moved it here (target == src now)
+tools/gate_classify.py	tools/gate_classify.py	ALIGN-NOW	r8 row was scripts/gate_classify.py; D2 moved it here (target == src now)
+tools/lane_ab.py	tools/lane_ab.py	ALIGN-NOW	r8 row was scripts/lane_ab.py; D2 moved it here (target == src now)
+tools/lift_orchestrators.py	tools/lift_orchestrators.py	ALIGN-NOW	r8 row was scripts/lift_orchestrators.py; D2 moved it here (target == src now)
+tools/p7_extract.py	tools/p7_extract.py	ALIGN-NOW	r8 row was scripts/p7_extract.py; D2 moved it here (target == src now)
+tools/replay_cascade.py	tools/replay_cascade.py	ALIGN-NOW	r8 row was scripts/replay_cascade.py; D2 moved it here (target == src now)
+tools/rewrite_imports.py	tools/rewrite_imports.py	ALIGN-NOW	r8 row was scripts/rewrite_imports.py; D2 moved it here (target == src now)
+tools/swallow_audit.py	tools/swallow_audit.py	ALIGN-NOW	r8 row was scripts/swallow_audit.py; D2 moved it here (target == src now)
+tools/verify_fleet_sync.py	tools/verify_fleet_sync.py	ALIGN-NOW	r8 row was scripts/verify_fleet_sync.py; D2 moved it here (target == src now)
+tools/detcorpus/aggregate.py	tools/detcorpus/aggregate.py (stays)	KEEP	
+tools/detcorpus/agreement.py	tools/detcorpus/agreement.py (stays)	KEEP	
+tools/detcorpus/build_corpus.py	tools/detcorpus/build_corpus.py (stays)	KEEP	
+tools/detcorpus/harvest.py	tools/detcorpus/harvest.py (stays)	KEEP	
+tools/detcorpus/invariance.py	tools/detcorpus/invariance.py (stays)	KEEP	
+tools/detcorpus/label.py	tools/detcorpus/label.py (stays)	KEEP	
+tools/detcorpus/label_batch.py	tools/detcorpus/label_batch.py (stays)	KEEP	
+tools/detcorpus/label_wf.py	tools/detcorpus/label_wf.py (stays)	KEEP	
+tools/detcorpus/probe.py	tools/detcorpus/probe.py (stays)	KEEP	
+tools/detcorpus/score.py	tools/detcorpus/score.py (stays)	KEEP	
+tools/structure_check.py	tools/structure_check.py	NEW	r8 has no row — dev instrument added M02-10 (G3 gate); tools/ exists in both trees
+benchmarks/battery_predicates.py	benchmarks/battery_predicates.py (stays)	KEEP	
+benchmarks/battery_run.py	benchmarks/battery_run.py (stays)	KEEP	
+benchmarks/behavioral_battery.py	benchmarks/behavioral_battery.py (stays)	KEEP	
+lanes/builtins.py	lanes/builtins.py (stays)	KEEP	
+lanes/registry.py	lanes/registry.py (stays) + FOLD of features/envelope/registry.py	DEDUPE	

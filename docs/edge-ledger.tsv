@@ -1,0 +1,52 @@
+# docs/edge-ledger.tsv — the upward-edge ledger of .importlinter's ignore_imports.
+#
+# Consumed by tests/test_m02_10_edge_ledger.py (G4, M02-10). Every ignore line in
+# .importlinter carries an edge id (`# edge: <ID>` on the comment line above it —
+# import-linter 2.15 reads the file with configparser's default, so a trailing
+# inline comment is a parse error) and every id must exist here WITH a named
+# owner: the ledger may not grow without one.
+#
+# Columns, tab-separated:
+#   id          E<n> — r7/r8 upward-edge ledger row; C<n> — P1/R76 carry-set
+#               exemption that predates both ledgers and has no E-number
+#   edge        the import edge the exemption covers
+#   disposition what the restructure does with it
+#   step        r7/r8 restructure step (— = none)
+#   owner       who is accountable for the row (never empty)
+#   source      r8-appb | r7-appb | carry-set
+#
+# E1..E15 are r7's ledger (docs/RESTRUCTURE-PROPOSAL.md Appendix B); E16/E17 are
+# the two rows r8 added (ARCH_STRUCTURE_r8.md Appendix B, measured at 5d8fe70).
+# Rows E4/E8/E10/E12/E13 are restated by r8 and the r8 wording is used verbatim.
+# The direct-upward-edge count the gate prints is the number of ignore entries on
+# the five ladder contracts (7 at 03b0a36: 6 gate.registration -> api.*, 1
+# passes.dispatcher_pre -> api.router_tools).
+id	edge	disposition	step	owner	source
+E1	core/delivery_decision.py:349 -> features.detection	both become pipeline/ — same layer, edge legal	S2	r8-architect	r8-appb
+E2	core/delivery_decision.py:818 -> features.detection	as E1	S2	r8-architect	r8-appb
+E3	core/delivery_integrity.py:292 -> gate.registration	constant to kernel/contracts/ (see r7 E3)	S2	r8-architect	r8-appb
+E4	core/delivery_integrity.py:320 -> provenance_footer	call must invert — the kernel side takes the footer as an argument	S2	r8-architect	r8-appb
+E5	5 modules -> lanes (11 sites: rule_table, domain_gate, patterns/engine, turn_record, envelope/unified)	lane contract data to kernel/contracts/lane.py	S3	r8-architect	r8-appb
+E6	lanes/builtins.py:17 -> lanes/registry.py	same layer: keep (registry is the bottom of the lanes layer)	—	r7-architect	r7-appb
+E7	lanes/builtins.py:37 reads features/patterns/packs/lane-phrases.json at import	move the pack to pipeline/detect/patterns/packs/ and load it lazily	S3	r7-architect	r7-appb
+E8	gate/registration.py:39 -> 6 api/*; passes/dispatcher_pre.py:35 -> api	invert through the composition root (surfaces registers itself)	S5	r8-architect	r8-appb
+E9	router_core.py -> lanes.registry	closed by E5	S3	r7-architect	r7-appb
+E10	router_core.py -> passes	passes/* becomes harness/seam_*.py; handle arrives as a SeamContext port	S5	r8-architect	r8-appb
+E11	router_core.py -> route_gate	both pipeline/: allowed intra-layer	S2	r7-architect	r7-appb
+E12	router_core.py -> frames (frontier)	frame text moves to prompts/frames.py	S3	r8-architect	r8-appb
+E13	lanes -> pipeline/harness (completion_audit.py, anchor_exec.py -> router_core, gate.orchestration)	the lane calls a pipeline entry handed in as a port argument	S5	r8-architect	r8-appb
+E14	router_core.py itself	split along E9-E12 per the S5 spec table	S5	r7-architect	r7-appb
+E15	core/turn_provenance.py:74 -> delivery_decision.REASON_MAIN_COMPLIED	reason tokens to kernel/contracts/decision.py	S2	r7-architect	r7-appb
+E16	features/banners/unified_inject.py:602 -> gate.registration (also :603 -> pre_render)	port kernel/contracts/ports.py::shown_sha, threaded from harness/wiring	S2b	r8-architect	r8-appb
+E17	shape, not an edge: features/envelope/registry.py:209 register_lane vs lanes/registry.py:244 register_lane	fold the extras key table into lanes/registry.py, rename the entry point register_lane_extras	S2b	r8-architect	r8-appb
+C1	hermes_router.core.canonical -> hermes_router.persona_card	P1 function-local late-bind moved into core; carry set, must only shrink	—	coder (R76-P4-S1 carry set)	carry-set
+C2	hermes_router.core.usage_ledger -> hermes_router.anchor_chain	as C1	—	coder (R76-P4-S1 carry set)	carry-set
+C3	hermes_router.core.usage_ledger -> hermes_router.provider_prices	as C1	—	coder (R76-P4-S1 carry set)	carry-set
+C4	hermes_router.core.decisions -> hermes_router.suggestions	as C1	—	coder (R76-P4-S1 carry set)	carry-set
+C5	hermes_router.core.telemetry -> hermes_router (root)	`from .core import config_access` resolves to no module and is dead at runtime; honest fix enables a dead read path — out of a guard slice	—	coder (R76-P4-S1 carry set)	carry-set
+C6	hermes_router.core.config_access -> hermes_cli	config_access is the ONE adapter allowed to read config	—	coder (R76-P4-S1 carry set)	carry-set
+C7	hermes_router.features.banners.lifecycle -> hermes_router.debug_banner	root facility module, S4b retires debug_banner	—	coder (R76-P4-S2b carry set)	carry-set
+C8	hermes_router.features.banners.lifecycle -> hermes_router.render_inbox	root facility module (becomes kernel/state/inbox.py)	—	coder (R76-P4-S2b carry set)	carry-set
+C9	hermes_router.features.banners.lifecycle -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set
+C10	hermes_router.features.detection.semantic_judge -> hermes_router.dispatcher_knobs	root re-export shim of passes/dispatcher_knobs (becomes kernel/config/knobs.py)	—	coder (R76-P4-S2b carry set)	carry-set
+C11	hermes_router.features.detection.semantic_judge -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set

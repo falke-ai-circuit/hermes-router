@@ -30,11 +30,19 @@ else
     echo "SKIP: import-linter not installed"
 fi
 
-step "docs-drift check (architecture.md module table vs tree)"
+step "docs-drift check (architecture.md module table vs tree + mechanisms.md anchors)"
 python3 tools/docs_drift_check.py || FAILED=1
+python3 tools/docs_drift_check.py --anchors || FAILED=1
+
+step "structure_check (docs/structure-map.tsv: every prod .py mapped, at-target ratchet)"
+python3 tools/structure_check.py || FAILED=1
 
 step "gen_config check (config.example.yaml in sync with core/schema.py)"
 python3 scripts/gen_config.py --check || FAILED=1
+
+step "knob gate (M25-02 undeclared key reads + G4 edge ledger ratchet)"
+python3 -m pytest tests/config/test_m25_02_no_undeclared_key_reads.py \
+    tests/test_m02_10_edge_ledger.py -q -p no:cacheprovider || FAILED=1
 
 step "battery pointer"
 echo "NOTE: the behavioral battery runs orchestrator-side against a live"
