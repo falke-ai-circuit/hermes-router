@@ -1,4 +1,4 @@
-# Module map (measured at 80c580f, M108; rows for emit_fields, decision_midturn, pre_render and registration refreshed at af170cd, M115)
+# Module map (measured at 80c580f, M108; rows for emit_fields, decision_midturn, pre_render and registration refreshed at af170cd, M115; kernel/schema rows for fields/envelope added by M02B-03 S2a)
 
 Every non-test module in the repository, with size/AST columns generated from
 the tree and a one-sentence responsibility verified against the code. The
@@ -11,7 +11,7 @@ with this command from the repo root:
 ```bash
 python3 - <<'PY'
 import ast, glob, os
-files = sorted(p for pkg in ("core","features","passes","gate","api","lanes")
+files = sorted(p for pkg in ("core","features","passes","gate","api","lanes","kernel")
                for p in glob.glob(f"{pkg}/**/*.py", recursive=True)
                if "__pycache__" not in p)
 for p in files:
@@ -54,8 +54,8 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
-| `features/banners/emit_envelope.py` | 12.5 | 328 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks; `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
-| `features/banners/emit_fields.py` | 19.2 | 476 | 11/0 | EMIT-FIELDS/2 field schema, `normalise()`, `validate()` (`:144`), the one builder `compose()` (`:392`) + `strip_envelope()` (`:363`). |
+| `features/banners/emit_envelope.py` | 1.2 | 34 | 0/1 | Re-export shim (M02B-03 S2a): body moved to `kernel/schema/envelope.py`; delegates reads/writes. |
+| `features/banners/emit_fields.py` | 1.2 | 34 | 0/1 | Re-export shim (M02B-03 S2a): body moved to `kernel/schema/fields.py`; delegates reads/writes. |
 | `features/banners/frame.py` | 5.8 | 155 | 8/0 | The one emit frame: `FRAME_BAR = "> "` first byte of every line, `header_line`, `lane_block`. |
 | `features/banners/turn_record.py` | 45.7 | 1093 | 38/0 | Banner record/compose; `_render_cells:760` is the only banner-text producer, `compose_line:910`, `lane_banner_line:889`. |
 | `features/banners/lifecycle.py` | 39.4 | 801 | 5/2 | BannerLifecycle park/consume and the delivery chokepoint. |
@@ -76,6 +76,17 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 | `features/envelope/unified.py` | 25.8 | 639 | 23/0 | Unified envelope (`lane-request/1`, `lane-assimilation/1`), deterministic truncation, never raises. |
 | `features/envelope/registry.py` | 8.8 | 226 | 3/2 | Closed envelope kind/extra vocabulary. |
 | `features/patterns/engine.py` | 4.6 | 117 | 4/0 | Pattern-pack compiler + matcher; packs live in `features/patterns/packs/*.json`. |
+
+### `kernel/` — L0 schema pack (imports nothing from the router)
+
+| Path | KB | Lines | Fns/Cls | Responsibility |
+|---|---:|---:|---:|---|
+| `kernel/schema/fields.py` | 27.8 | 646 | 12/0 | EMIT-FIELDS/2 field schema (moved from features/banners/emit_fields.py, M02B-03 S2a): `normalise()`, `validate()`, the one builder `compose()` + `strip_envelope()`. |
+| `kernel/schema/envelope.py` | 12.6 | 329 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks (moved from features/banners/emit_envelope.py, M02B-03 S2a); `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
+
+Pending in `kernel/schema/` (ARCH_SPEC_FIT §1, no source on disk yet; M03-02): the
+family registry in `__init__.py`, `declaration.py`, `declarations.py`, `context.py`,
+and absorption of `features/envelope/unified.py` into `envelope.py`.
 
 ### `passes/` — L2 PRE/POST middleware bodies
 

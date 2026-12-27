@@ -2161,7 +2161,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     _pe_ratio = float((_pt_out or {}).get("ratio") or 0.0)
                     if _pe_acc or _pe_ratio:
                         from .. import completion_audit as _ca_pe
-                        from ..features.banners import emit_fields as _ef_pe
+                        from ..kernel.schema import fields as _ef_pe
 
                         _pe_block = "\n".join(x for x in (
                             "[ROUTER POST ASSIMILATION \u2014 uncensored lane; "
@@ -5209,7 +5209,10 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _adv_emit = advisory
             _ef_hs = None
             try:
-                from ..features.banners import emit_fields as _ef_hs
+                # G3a probe (tests/test_v6345_frontier_schema.py) keys on the
+                # `emit_fields` name; kernel/schema exports it as an alias of
+                # fields.py (canonical path) so the failure path stays testable.
+                from ..kernel.schema import emit_fields as _ef_hs
             except Exception:  # noqa: BLE001 — the schema never costs a block
                 # v6.34.5 G3a: a silent except hid a wrong-depth import
                 # (`.features` inside the `gate` package) and the advisory

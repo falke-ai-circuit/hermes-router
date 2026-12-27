@@ -44,7 +44,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import emit_envelope as _ee
+from ...kernel.schema import envelope as _ee
 
 #: Config knobs (plugin.yaml config_schema).
 KNOB_ENABLED = "emit_inject_enabled"

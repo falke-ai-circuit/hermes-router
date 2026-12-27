@@ -2471,7 +2471,7 @@ def build_orientation_frame(ask: str, self_reflect_block: str = "",
     """
     try:
         try:
-            from .features.banners import emit_fields as _ef
+            from .kernel.schema import fields as _ef
             _fields = _ef.frontier_fields_instruction()
         except Exception:  # noqa: BLE001 — contract block is best-effort
             _fields = ""
@@ -3335,7 +3335,7 @@ def frontier_pre_block(ask: str = "", trigger: str = "") -> str:
         trig = str(trigger or "").strip()
         if not trig:
             return ""
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         take = ("frontier orientation (%s): the higher-self statement for "
                 "this ask is staged and executes on this turn's execution "

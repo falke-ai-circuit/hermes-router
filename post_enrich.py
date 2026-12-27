@@ -167,7 +167,7 @@ def frontier_post_block(render_text: str, ask: str = "") -> str:
         txt = str(render_text or "")
         if not txt.strip():
             return ""
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         f: Dict[str, Any] = {}
         try:
@@ -410,7 +410,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
                           acceptance=str(acceptance or ""), enriched_sha8="")
                 return None
             try:
-                from .features.banners import emit_envelope as _ee
+                from .kernel.schema import envelope as _ee
 
                 sha8 = _ee.sha8(out)
             except Exception:  # noqa: BLE001

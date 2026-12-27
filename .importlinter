@@ -32,7 +32,14 @@ include_external_packages = True
 [importlinter:contract:core-purity]
 name = core/ must not import other hermes_router modules (L0)
 type = forbidden
-source_modules = hermes_router.core
+# M02B-03 (S2a): kernel/ is the new L0 schema pack (kernel/schema/fields.py,
+# envelope.py moved here). ARCH_SPEC_FIT §6 trap 2: kernel/schema is a rename OUT
+# of core/, never a subdirectory of it, so kernel/ is a second L0 source and is
+# added to the forbidden list beside every other router module. When the
+# core/ -> kernel/ rename lands (S2) this contract becomes §6's `kernel-purity`.
+source_modules =
+    hermes_router.core
+    hermes_router.kernel
 # M02-14: this contract was the only one of the six WITHOUT
 # `allow_indirect_imports = True`, so it graded transitive routes too — and a
 # transitive route through the hub (hermes_router/__init__.py) reaches every
@@ -77,6 +84,7 @@ forbidden_modules =
     hermes_router.instinct_frame
     hermes_router.instinct_triggers
     hermes_router.intent_classifier
+    hermes_router.kernel
     hermes_router.lane_certify
     hermes_router.lanes
     hermes_router.method_card
@@ -167,11 +175,26 @@ ignore_imports =
     hermes_router.core.delivery_integrity -> hermes_router.gate.registration
     # edge: E4
     hermes_router.core.delivery_integrity -> hermes_router.provenance_footer
+    # --- M02B-03 (S2a): kernel/schema late-binds carried by the pure move ---
+    # The emit-schema pack was moved into kernel/schema/ WITHOUT a behaviour
+    # edit. Three function-local try/except imports already lived in the two
+    # moved modules; they are debt with an owner (S2b ports / M03-02), not a
+    # licence — the L0 boundary stands for every new kernel edge.
+    # edge: C16
+    hermes_router.kernel.schema.envelope -> hermes_router.frames
+    # edge: C17
+    hermes_router.kernel.schema.fields -> hermes_router.povs
+    # edge: C18
+    hermes_router.kernel.schema.fields -> hermes_router.unc_template
 
 [importlinter:contract:core-no-cli]
 name = core/ must not import hermes_cli (except the config_access adapter)
 type = forbidden
-source_modules = hermes_router.core
+# M02B-03 (S2a): the same no-CLI rule now grades the new L0 kernel/ package
+# (ARCH_SPEC_FIT §6: kernel-no-cli keeps the core-no-cli rule verbatim).
+source_modules =
+    hermes_router.core
+    hermes_router.kernel
 forbidden_modules = hermes_cli
 # R76-P4-S1: grimp records external imports at the top-level package it can
 # resolve (`hermes_cli`), not the submodule the code spells (`hermes_cli.config`),

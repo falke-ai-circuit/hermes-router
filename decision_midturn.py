@@ -2110,7 +2110,7 @@ def _decision_spine_fields(verdict: Dict[str, Any],
     invented). Never raises.
     """
     try:
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         out: List[str] = []
         ask = str((envelope or {}).get("ask") or "").strip()
@@ -2158,7 +2158,7 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
     continue-the-task instruction stay. Never raises.
     """
     try:
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         choice = str((verdict or {}).get("choice") or "")
         try:
@@ -2229,7 +2229,7 @@ def _render_collapsed_route(verdict: Dict[str, Any],
             label = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "…"
         # M104: the advisory is an EMIT-FIELDS block — the same schema the
         # render edge parses, so inject == render byte for byte.
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         conf = float((verdict or {}).get("confidence") or 0.0)
         fork = str((envelope or {}).get("fork_class") or "").strip()

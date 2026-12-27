@@ -2476,7 +2476,7 @@ def _pov_active(ask: str) -> bool:
 def _frontier_field_contract() -> str:
     """M121 A1: the shared spine field grammar block (same bytes as PRE)."""
     try:
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
         return _ef.frontier_fields_instruction()
     except Exception:  # noqa: BLE001 — contract block is best-effort
         return ""

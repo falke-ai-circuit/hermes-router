@@ -105,8 +105,8 @@ features/detection/softening.py	pipeline/detect/softening.py	ALIGN-LATER
 features/detection/structural.py	pipeline/detect/structural.py	ALIGN-LATER	
 features/envelope/registry.py	lanes/registry.py (FOLD: extras-key table)	ALIGN-NOW	
 features/envelope/unified.py	pipeline/emit/request.py	ALIGN-LATER	
-features/banners/emit_envelope.py	pipeline/emit/envelope.py	DEDUPE	
-features/banners/emit_fields.py	pipeline/emit/fields.py	DEDUPE	
+features/banners/emit_envelope.py	DELETE (re-export shim; body is kernel/schema/envelope.py)	ALIGN-LATER	M02B-03 S2a moved the body to kernel/schema/envelope.py; this path is a shim
+features/banners/emit_fields.py	DELETE (re-export shim; body is kernel/schema/fields.py)	ALIGN-LATER	M02B-03 S2a moved the body to kernel/schema/fields.py; this path is a shim
 features/banners/frame.py	pipeline/emit/frame.py	ALIGN-LATER	
 features/banners/kinds.py	pipeline/emit/kinds.py	ALIGN-LATER	
 features/banners/lifecycle.py	pipeline/emit/lifecycle.py	ALIGN-LATER	
@@ -114,6 +114,8 @@ features/banners/render.py	pipeline/emit/render.py	ALIGN-LATER
 features/banners/turn_record.py	pipeline/emit/banner.py	DEDUPE	
 features/banners/unified_inject.py	pipeline/emit/inject.py	DELETE	
 features/patterns/engine.py	pipeline/detect/patterns/engine.py	ALIGN-LATER	
+kernel/schema/envelope.py	kernel/schema/envelope.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_envelope.py); r9' home per ARCH_SPEC_FIT §1
+kernel/schema/fields.py	kernel/schema/fields.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_fields.py); r9' home per ARCH_SPEC_FIT §1
 gate/orchestration.py	harness/seam_*.py + pipeline/orchestrate.py (SPLIT at S5)	ALIGN-LATER	
 gate/registration.py	harness/wiring.py (+ harness/hooks.py)	DEDUPE	
 gate/turn_close.py	harness/seam_turn_close.py	ALIGN-LATER	

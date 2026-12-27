@@ -160,7 +160,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   `_lane_section_text:1508` (composes each block with
   `emit_fields.compose`, joins multi-block turns with `\n\n`).
 - **Where:** `pre_render.py`, `gate/registration.py`,
-  `features/banners/emit_fields.py`.
+  `kernel/schema/fields.py` (moved from features/banners/emit_fields.py, M02B-03 S2a).
 - **Invariant:** the render value is what was actually injected this turn —
   never a re-ask or log read.
 - **Failure mode:** no turn-matched material -> `no_material` skip.
@@ -171,7 +171,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   - **RENDER/1** — the uncensored model's *input* prompt contract
     (`unc_template.py`).
   - **EMIT-FIELDS/2** — the delivered *field schema*
-    (`features/banners/emit_fields.py:27`, validator `validate:209`,
+    (`kernel/schema/fields.py:27`, validator `validate:209`,
     the one builder `compose:529` / `strip_envelope:500`).
   - **BANNER/1** — the delivered banner line, produced only by
     `features/banners/turn_record.py::_render_cells:765`.

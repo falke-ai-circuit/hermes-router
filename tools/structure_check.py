@@ -17,7 +17,8 @@ Every run prints `at_target N/M (x%)` — the alignment number is a printed
 number, not a diff a reviewer has to reconstruct.
 
 Production modules are the non-`__init__` `.py` files under the repo root and
-the nine AREAS directories — the same census r8 used (tests/ excluded).
+the ten AREAS directories — r8's census (tests/ excluded) plus `kernel/` (the
+L0 schema pack seeded by M02B-03 S2a; a new area must be mapped like the rest).
 """
 import os
 import sys
@@ -27,7 +28,7 @@ MAP_FILE = os.path.join("docs", "structure-map.tsv")
 
 # The r8 census areas (tests/ is not a production area).
 AREAS = ("core", "features", "gate", "api", "scripts", "passes", "tools",
-         "benchmarks", "lanes")
+         "benchmarks", "lanes", "kernel")
 
 # Rows whose target path == src, measured at M02-10 (25/139 = 18.0%): the 25
 # that r8's Appendix A already puts at their destination, of which ten are the

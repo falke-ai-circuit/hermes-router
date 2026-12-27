@@ -1492,7 +1492,7 @@ def _lane_display_material(lane: str, material: str, session_id: str = "",
     cannot be built (caller falls back to its own compose).
     """
     try:
-        from ..features.banners import emit_envelope as _ee
+        from ..kernel.schema import envelope as _ee
         _emit_lane = {"uncensored": "pre_render",
                       "decision": "midturn"}.get(
                           str(lane or "").strip().lower(),
@@ -1528,7 +1528,7 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
         _rendered_env = False
     if not _rendered_env:
         try:
-            from ..features.banners import emit_fields as _ef
+            from ..kernel.schema import fields as _ef
             # M113 D2: the displayed block is the COMPOSED field block — frame
             # prose stripped, shared spine first, lane group next, body last.
             # M114: a turn that produced several blocks composes EACH block on its

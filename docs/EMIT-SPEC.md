@@ -12,7 +12,7 @@ One emit: `features/banners/frame.py`.
 Vocabulary disambiguation (three different objects, three names — do not
 conflate): **RENDER/1** = the uncensored model's *input* prompt contract
 (`unc_template.py`); **EMIT-FIELDS/2** = the delivered *field schema*
-(`features/banners/emit_fields.py:27`); **BANNER/1** = the delivered banner
+(`kernel/schema/fields.py:27`); **BANNER/1** = the delivered banner
 line (`features/banners/turn_record.py::_render_cells`).
 
 ## 1. Levels (per lane, set in plugin.yaml)
@@ -89,7 +89,7 @@ message, split into up to 8 messages, overflow becomes one `.md` file.
 
 ## 3.1 EMIT-FIELDS/2 — the field schema (one grammar, lane groups)
 
-`features/banners/emit_fields.py`. Layer 2 of the block: the field lines.
+`kernel/schema/fields.py` (moved from features/banners/emit_fields.py, M02B-03 S2a). Layer 2 of the block: the field lines.
 
 ```
 ▌**LABEL** value
@@ -302,7 +302,7 @@ lane material (`pre_render.read_lane_material`).
 One envelope object per lane per turn carries BOTH deliveries: the block the
 reader is SHOWN and the block main is INJECTED with.
 
-`features/banners/emit_envelope.py`:
+`kernel/schema/envelope.py` (moved from features/banners/emit_envelope.py, M02B-03 S2a):
 
 - `schema` = `"EMIT-ENVELOPE/1"`, `lane_version` = `"1"`.
 - Shared fields (required, every lane): `schema`, `lane`, `lane_version`,

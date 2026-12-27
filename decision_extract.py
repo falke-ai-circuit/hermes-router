@@ -548,7 +548,7 @@ def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
         # which is also when the model most needed the dials.
         if len(opts) < (1 if soft else 2):
             return ""
-        from .features.banners import emit_fields as _ef
+        from .kernel.schema import fields as _ef
 
         reg = "  register: board"
         # R72: the block says how decided the reading is, because the two regimes want
