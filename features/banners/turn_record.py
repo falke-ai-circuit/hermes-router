@@ -45,6 +45,15 @@ _LANE_LABELS = (
     ("higher-self (frontier)", "frontier"),
     ("shadow-self (uncensored)", "uncensored"),
 )
+# M02-08 C2: shim role (core.shim_identity.role_for_lane) -> this module's LANE
+# key. The role vocabulary says `unc`; `_lane_parts` keys and lane_banner_line
+# lookups use the lane key `uncensored`, so the bridge stays here. Tuple rows,
+# not a dict: the test-isolation guard sweeps module-level dicts as state.
+_LANE_KEY_BY_ROLE = (
+    ("frontier", "frontier"),
+    ("unc", "uncensored"),
+    ("decision", "decision"),
+)
 _ROW_RE = re.compile(r"row=(\d+)")
 
 #: Session-scoped last composed line per lane. `_record()` rebuilds the turn
@@ -520,18 +529,15 @@ def _group_of_label(label: str) -> str:
     claude-sonnet-5.5 ... tok 1751/1022 | $0.0138` for one $0.0137 call).
     The label cell is authoritative: it is produced by lane_label() from the
     lane key and cannot contain another lane's identity.
+
+    C2: the label -> shim role step is _shim_role, which delegates to
+    core/shim_identity.role_for_lane (the ONE role function); the role ->
+    lane-key bridge is _LANE_KEY_BY_ROLE.
     """
-    s = str(label or "").lower()
-    # frontier/uncensored first: 'higher-self (frontier)' and
-    # 'shadow-self (uncensored)' never carry decision words, but ordering
-    # them ahead of the decision family keeps a future label that mentions
-    # both (e.g. 'decision | higher-self') from being stolen by decision.
-    if "higher-self" in s or "frontier" in s:
-        return "frontier"
-    if "shadow-self" in s or "uncensored" in s:
-        return "uncensored"
-    if "impulse" in s or "decision" in s or "reflex" in s:
-        return "decision"
+    role = _shim_role(label)
+    for _role, _lane_key in _LANE_KEY_BY_ROLE:
+        if role == _role:
+            return _lane_key
     return ""
 
 
