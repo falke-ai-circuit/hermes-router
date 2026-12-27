@@ -89,11 +89,13 @@ def test_unknown_model_clamps_to_the_conservative_default(monkeypatch):
     assert p["max_tokens"] <= ax.DEFAULT_MODEL_OUTPUT_LIMIT
 
 
-def test_ceiling_is_configurable(monkeypatch):
+def test_retired_ceiling_override_is_not_consulted(monkeypatch):
+    """M02-06 B1: `advisory_max_tokens_ceiling` was read by 0/11 profiles and
+    its read is DROPPED — the family table is the only ceiling source."""
     from hermes_router import config_access as ca
     monkeypatch.setattr(ca, "router_section",
                         lambda: {"advisory_max_tokens_ceiling": 6000})
-    assert ax.model_output_limit("anthropic/claude-sonnet-5.5") == 6000
+    assert ax.model_output_limit("anthropic/claude-sonnet-5.5") == ax.MODEL_OUTPUT_LIMIT["claude"]
 
 
 def test_tiny_probe_exemption_is_untouched(monkeypatch):

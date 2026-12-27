@@ -1399,9 +1399,9 @@ EFFORT_HEADROOM_FLOOR: Dict[str, int] = {
 ADVISORY_TOKEN_FLOOR = 48000
 # Conservative advertised output ceilings per model family. Conservative on
 # purpose: sending a number the endpoint rejects is worse than under-buying,
-# and every anchor in this fleet is well above the 32768 default. Override the
-# real ceiling per deployment with `advisory_max_tokens_ceiling` (router
-# section) rather than editing this table.
+# and every anchor in this fleet is well above the 32768 default. This table is
+# the only ceiling source — the retired `advisory_max_tokens_ceiling` override
+# was read by no profile and is no longer consulted (M02-06 B1).
 MODEL_OUTPUT_LIMIT: Dict[str, int] = {
     "claude": 64000,
     "gpt-5": 64000,
@@ -1499,16 +1499,8 @@ def reasoning_headroom(base: int, effort: Any) -> int:
 
 
 def model_output_limit(model: Any = None) -> int:
-    """Largest max_tokens this model can accept. Config override wins
-    (`advisory_max_tokens_ceiling`), then the family table, then the
+    """Largest max_tokens this model can accept. Family table first, then the
     conservative default. Never raises, never returns <= 0."""
-    try:
-        from . import config_access
-        raw = (config_access.router_section() or {}).get("advisory_max_tokens_ceiling")
-        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-            return raw
-    except Exception:  # noqa: BLE001
-        pass
     name = str(model or "").strip().lower()
     if name:
         for family, limit in MODEL_OUTPUT_LIMIT.items():
