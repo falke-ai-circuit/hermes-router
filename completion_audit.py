@@ -194,20 +194,13 @@ def _one_consult_per_ask() -> bool:
 
     "limit frontier consults to max post or pre for an ask ... it should either
     trigger post or pre consult not both". Default ON: a paired POST stands down
-    when a PRE consult already staged for this turn. `false` restores R34-19
-    pairing (POST becomes the PRE's confirmation) per profile. Never raises.
-    """
-    try:
-        from . import config_access as _ca
+    when a PRE consult already staged for this turn.
 
-        raw = (_ca.router_section() or {}).get("one_consult_per_ask", True)
-    except Exception:  # noqa: BLE001 — a missing config read is not a disable
-        return True
-    if isinstance(raw, bool):
-        return raw
-    if isinstance(raw, (int, float)):
-        return bool(int(raw))
-    return str(raw).strip().lower() not in ("0", "false", "off", "no", "disabled")
+    M02-06 B4: the `one_consult_per_ask` config read is DROPPED — 0/11 profiles
+    set it. Always True (hardcoded default); the function stays so callers and
+    the M47-20 pins that monkeypatch it keep working. Never raises.
+    """
+    return True
 
 
 def post_pair_mode() -> str:
@@ -1113,8 +1106,9 @@ def eligible(session_id: str, ask: str, response_text: str, model: str = "",
     # an ask ... it should either trigger post or pre consult not both". R34-19's
     # pairing was paying for TWO frontier calls per ask: measured 39 PRE + 28 POST
     # fires in one day, 7 sessions carrying both legs, one session 7 PRE + 6 POST.
-    # The exclusion is now unconditional for the same ask (`one_consult_per_ask`,
-    # default ON). `false` restores R34-19 pairing behaviour per profile.
+    # The exclusion is unconditional for the same ask (M02-06 B4: the
+    # `one_consult_per_ask` knob was DROPPED — 0/11 profiles set it; the read
+    # returned the ON default, so the hardcoded behaviour is identical).
     # Turn-scoped (09-10 battery fix): a PRE flag from an EARLIER turn does
     # NOT exclude — its exclusion right expired with that turn; otherwise a
     # turn-1 PRE suppresses the turn-2 closure audit forever.
