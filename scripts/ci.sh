@@ -33,6 +33,9 @@ fi
 step "docs-drift check (architecture.md module table vs tree)"
 python3 tools/docs_drift_check.py || FAILED=1
 
+step "gen_config check (config.example.yaml in sync with core/schema.py)"
+python3 scripts/gen_config.py --check || FAILED=1
+
 step "battery pointer"
 echo "NOTE: the behavioral battery runs orchestrator-side against a live"
 echo "canary profile (benchmarks/behavioral_battery.py) — it is NOT part"

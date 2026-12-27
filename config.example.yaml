@@ -1,6 +1,6 @@
 # hermes-router — canonical configuration example (GENERATED, do not hand-edit)
 #
-# Source of truth: core/schema.py (200 parameters).
+# Source of truth: core/schema.py (213 parameters).
 # Regenerate:      python3 scripts/gen_config.py --emit-example
 # Verify in sync:  python3 scripts/gen_config.py --check
 #
@@ -15,6 +15,7 @@ hermes_router:
   detection:
     enabled: true
     model: auto
+    fallback_model: ''
   envelope:
     chars_cap: 8000
     drop_order:
@@ -179,15 +180,6 @@ hermes_router:
   dry_run: false
   pending_routes_ttl_seconds: 300
   render_max_chars: 0
-  # POST render chain — OFF BY DEFAULT. Grades the body that is about to ship
-  # with passes.dispatcher_post.render_acceptance_failure and, on a SHAPE
-  # failure, renders ONE more time (hard bound: 2 renders per turn, 3 chained
-  # attempts per 10-turn session window). off = today's behaviour exactly.
-  #   off                  no second render, no counter, no ledger row
-  #   predicate            decide from this turn's verdict
-  #   predicate_deferred   as predicate + start the next turn one producer
-  #                        along the chain (zero extra render cost)
-  post_chain_mode: off
   log_path: ''
   log_routes: true
   log_max_bytes: 10485760
@@ -195,34 +187,32 @@ hermes_router:
   render_method_spec: ''
   debug_banner: false
   chain: []
+  endpoint: {}
+  model: ''
+  strict_config: false
   persona_card_chars: 2500
   on_demand_routing: false
   on_demand_aux_classify: false
   orientation_ask_cap: 4000
+  advisory_char_budget: 3800
+  element_citation: false
+  element_citation_max_chars: 0
   thread_digest_chars: 3000
   thread_digest_asks: 6
-  flinch_reason_gate: true
-  # M58 arm B — PRE render + POST assimilation. DARK BY DEFAULT: false is
-  # byte-identical to HEAD feb76dd. On a DETECTED domain the uncensored lane
-  # renders at PRE (denial is NOT a precondition), POST measures acceptance and
-  # render usage instead of swapping, and the next turn carries the render
-  # again so main continues from it.
-  #   pre_render_enabled    false = arm A, unchanged
-  #   pre_render_injection  compat key only (carrier is ALWAYS system; tool/user arms deleted)
-  #   pre_render_ceiling_s  past this the render is abandoned, main answers
-  #   pre_render_prompt_chars  injected-body ceiling, head and tail
+  unc_lane_tools: 0
+  unc_lane_tools_workdir: /opt/data/tmp/unc_tools
+  unc_lane_tools_output_chars: 4000
   pre_render_enabled: false
-  # M139 (v6.34.0) — ONE pre-call emit injector: every lane block rides one
-  # system carrier (`unified_emit_envelope`) per provider call.
-  emit_inject_enabled: true
-  emit_inject_max_chars: 8000
   pre_render_injection: system
   pre_render_ceiling_s: 45.0
   pre_render_prompt_chars: 12000
-  # RENDER-INPUT GAP: the conversation block handed to the PRE render, bounded
-  # (oldest dropped first, the ask never included). 0 = off: the render is asked
-  # from the bare ask, which is the pre-2026-12-13 payload.
   render_history_chars: 4000
+  decision_advisory_display: 'off'
+  frontier_consult_display: 'off'
+  audit_anticipate_display: 'off'
+  emit_inject_enabled: true
+  emit_inject_max_chars: 8000
+  flinch_reason_gate: true
   post_banner_cap_per_run: 3
   banner_capture_fallback_wait: 45
   pov_mode: auto
@@ -231,7 +221,6 @@ hermes_router:
   rescan_dedupe: true
   embedding_endpoint: ''
   weights_path: ''
-  decision_mode: ''
   jev_model: ''
   openrouter_endpoint: ''
   api_key_env: ''
@@ -256,4 +245,3 @@ hermes_router:
   bounded_replay: false
   uncensored_router: {}
   pricing: {}
-  unknown_route: route
