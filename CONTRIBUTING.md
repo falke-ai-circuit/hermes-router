@@ -88,6 +88,29 @@ import-linter layer check → docs-drift check (the module/layer tables in
 docs/architecture.md must not reference missing files) → battery pointer
 (the behavioral battery runs orchestrator-side, not in CI).
 
+### Where scripts/ci.sh runs
+
+`scripts/ci.sh` runs on the operator/host shell, from the repo root, against
+whatever `python3` is on PATH. It is NOT hermetic about its interpreter, so the
+image must provide:
+
+- `pytest` + `pyyaml` — the `pytest` step and the knob-gate step
+  (`tests/config/test_m25_02_no_undeclared_key_reads.py` + `tests/test_m02_10_edge_ledger.py`)
+  need both. The knob-gate step checks `import pytest, yaml` and fails with an
+  explicit ERROR line naming the interpreter when either is missing (M02-16) —
+  a missing image dependency must not read as a gate failure.
+- `ruff` and `lint-imports` (import-linter 2.15) — the two steps SKIP with a
+  printed line when absent, so a machine without them reports neither PASS nor
+  FAIL for those contracts.
+- `pyyaml` is also required by `scripts/gen_config.py --check` and the manifest
+  tests under `tests/config/`.
+
+The unit venv used for the M02 series is
+`/opt/data/tmp/router/m0210/venv` (pytest 9.2.0, ruff 0.17.8, import-linter,
+pyyaml 6.0.4); `PYTHONPATH` must hold the directory that CONTAINS the
+`hermes_router` package for `lint-imports` (`grimp` locates the package through
+`sys.path`).
+
 ## PR checklist
 
 - [ ] Suite green (`scripts/ci.sh` or `pytest tests -q`) — no NEW reds vs

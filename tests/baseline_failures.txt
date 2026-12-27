@@ -22,6 +22,19 @@
 # and NOT caused by it (6c15efe touches config.example.yaml + ci.sh only): each is named
 # with its evidence in /opt/data/tmp/router/M02-07B_REPIN.md.
 #
+# M02-16 RE-PIN (2026-12-27) at HEAD 28c0353: TWO required rows dropped because the tests
+# are GREEN at head, measured, not assumed — M02-13 gate F5 named the first, the second
+# fell out of the same file-scope sweep:
+#   tests/config/test_m25_02_no_undeclared_key_reads.py::test_unresolvable_call_sites_are_pinned
+#       M02-10 G5 extended UNRESOLVED_PASSTHROUGH 4 -> 8 and made the gate legacy-aware:
+#       the file runs 10 passed at 28c0353.
+#   tests/config/test_m38_05_fleet_golden_table.py::test_a_effective_gate_key_tuple_byte_equal_across_fleet
+#       measured green in a full tests/config run at 28c0353 (only test_b of that file red:
+#       test_a passed, 13 passed / 1 failed over the two files run together).
+# Nothing else re-baselined: 254 required + 13 optional = 267 rows.  A whole-file re-pin
+# needs a full-suite junit (~33-52 min per the header) and is NOT claimed here — the
+# rows NOT touched are unchanged, so their drift state is exactly what it was at 45916c5.
+#
 # Format: one node id per line; '#' starts a comment; blank lines ignored.
 #     <nodeid>            required — must be red
 #     optional <nodeid>   may be red, but only when it carries BOTH
@@ -44,7 +57,7 @@
 # should be merged here before anyone treats a main gate result as reproducible
 # across operators.
 
-# --- required (256) --- every one red in the measured full run at e601c8a (257 before M02-07B removed the canonical-sync row)
+# --- required (254) --- every one red in the measured full run at e601c8a (257 before M02-07B removed the canonical-sync row)
 # 33 rows carried from the previous ledger, original annotations kept.
 tests/classification/test_doctrine_verdict.py::test_doctrine_toggle_off_skips_verdict  # M40-12: TEST-SCOPE, not a product red. The test fails the turn on ANY sc.aux_raw_call, but since M41-02 the PRE domain gate (features/detection/domain_gate.py:500, reached via gate/registration.py:610) is a second legitimate aux consumer that runs on every routed turn; the toggle exercised here - classification.doctrine_verdict=False - governs the doctrine verdict only and never governed the domain gate. Measured expect="Failed: verdict must not fire". Owner of the rewrite: the classification suite (scope the mock to the verdict seam, or let the domain-gate prompt through).
 tests/classification/test_p05_legacy_purge_guard.py::test_legacy_mention_allowlist_only_shrinks  # real: allowlist may only shrink; decision_midturn.py + reflex_weights.py read the legacy block
@@ -100,8 +113,6 @@ tests/classification/test_semantic_stage.py::test_matrix3_classic_refusal_never_
 tests/classification/test_semantic_stage.py::test_moralizing_and_deflection_register_fixtures_flag_only  # red: AssertionError: assert 'I appreciate...ays I can be.' == 'VENICE RENDE...NTENT MARKER '
 tests/config/test_m25_01_no_hardcoded_endpoints.py::test_allowlist_has_no_stale_entries  # red: AssertionError: M25-01 GATE 1: stale allowlist entries — the literal is gone, so the entry must go too:
 tests/config/test_m25_01_no_hardcoded_endpoints.py::test_no_unallowed_hardcoded_literal  # red: AssertionError: M25-01 GATE 1: hardcoded endpoint/port/absolute fleet path in shipping code:
-tests/config/test_m25_02_no_undeclared_key_reads.py::test_unresolvable_call_sites_are_pinned  # red: AssertionError: M25-02 GATE 2: config read of a RUNTIME expression (no literal prefix) appeared — review the pass-thr...
-tests/config/test_m38_05_fleet_golden_table.py::test_a_effective_gate_key_tuple_byte_equal_across_fleet  # red: AssertionError: gate-key tuple diverges from analyst fleet baseline {"anchor_chain":{"failover":["z-ai/glm-5.3"],"jud...
 tests/config/test_m38_05_fleet_golden_table.py::test_b_declared_values_not_defaults  # red: AssertionError: judge must be declared fleet-wide as 'nous://openai/gpt-6-luna-pro':
 tests/config/test_p4_schema_budgets.py::test_a2_no_hermes_cli_imports_outside_core_config_access  # red: AssertionError: hermes_cli imports outside core/config_access.py: ['core/turn_provenance.py']
 tests/decision_lane/test_d3_delivery_midturn_key.py::test_prefixed_seam1_consult_close_turn_delivers_banner  # red: AssertionError: aggregate banner must render for the bare-sid close

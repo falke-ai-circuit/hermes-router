@@ -41,8 +41,19 @@ step "gen_config check (config.example.yaml in sync with core/schema.py)"
 python3 scripts/gen_config.py --check || FAILED=1
 
 step "knob gate (M25-02 undeclared key reads + G4 edge ledger ratchet)"
-python3 -m pytest tests/config/test_m25_02_no_undeclared_key_reads.py \
-    tests/test_m02_10_edge_ledger.py -q -p no:cacheprovider || FAILED=1
+# M02-16: this step needs an interpreter with pytest + pyyaml. Fail with a
+# legible message instead of a bare ModuleNotFoundError traceback; the step's
+# logic is unchanged. Where ci.sh is expected to run: CONTRIBUTING.md §
+# "Where scripts/ci.sh runs".
+if ! python3 -c "import pytest, yaml" >/dev/null 2>&1; then
+    echo "ERROR: knob-gate step cannot run: $(command -v python3 || echo python3) lacks pytest and/or pyyaml."
+    echo "       install both (pip install pytest pyyaml) or point PATH at a venv that has them;"
+    echo "       see CONTRIBUTING.md 'Where scripts/ci.sh runs'. The gate was NOT evaluated."
+    FAILED=1
+else
+    python3 -m pytest tests/config/test_m25_02_no_undeclared_key_reads.py \
+        tests/test_m02_10_edge_ledger.py -q -p no:cacheprovider || FAILED=1
+fi
 
 step "battery pointer"
 echo "NOTE: the behavioral battery runs orchestrator-side against a live"
