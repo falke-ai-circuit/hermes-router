@@ -246,6 +246,7 @@ hermes_router:
   orientation_ask_cap: 4000        # int | default 4000 | char cap on the orientation ask frame; unset = 4000
   advisory_char_budget: 3800       # int | default 3800 | char budget for one injected advisory, clamped 400-8000; unset = 3800
   element_citation: false          # bool | default false | cite a render's fenced code as an attached element (opt-in); unset = off
+  element_citation_max_chars: 0    # int | default 0 | cap on cited element chars, 0 = module default; unset = 0
   thread_digest_chars: 3000        # int | default 3000 | char cap on the injected thread digest; unset = 3000
   thread_digest_asks: 6            # int | default 6 | number of asks summarised into the digest; unset = 6
   bounded_replay: false            # bool | default false | replay the bounded recent window into the anchor; unset = off

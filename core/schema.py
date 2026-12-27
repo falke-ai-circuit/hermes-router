@@ -106,6 +106,8 @@ _V1_KEYS: Tuple[Key, ...] = (
     # M02-06 B5: read by element_citation.enabled() via _section().get() —
     # declared in plugin.yaml only until now, invisible to the typed schema.
     _k("element_citation", bool, False),
+    # M02-06 B6: read by element_citation.max_chars() (0 = module default).
+    _k("element_citation_max_chars", int, 0),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
     # M87 — unc lane bounded tool loop. `unc_lane_tools` is the max loop STEPS;
