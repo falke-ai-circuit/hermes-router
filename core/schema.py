@@ -103,6 +103,9 @@ _V1_KEYS: Tuple[Key, ...] = (
     # ADVISORY_CHAR_BUDGET_DEFAULT (anchor_exec.py:1353 — 3800, NOT 1800 as the
     # stale plan line said) and the reader clamps to [400, 8000].
     _k("advisory_char_budget", int, 3800),
+    # M02-06 B5: read by element_citation.enabled() via _section().get() —
+    # declared in plugin.yaml only until now, invisible to the typed schema.
+    _k("element_citation", bool, False),
     _k("thread_digest_chars", int, 3000),
     _k("thread_digest_asks", int, 6),
     # M87 — unc lane bounded tool loop. `unc_lane_tools` is the max loop STEPS;
