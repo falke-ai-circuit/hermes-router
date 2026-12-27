@@ -18,7 +18,6 @@
 # E1..E15 are r7's ledger (docs/RESTRUCTURE-PROPOSAL.md Appendix B); E16/E17 are
 # the two rows r8 added (ARCH_STRUCTURE_r8.md Appendix B, measured at 5d8fe70).
 # Rows E4/E8/E10/E12/E13 are restated by r8 and the r8 wording is used verbatim.
-# The direct-upward-edge count the gate prints is the number of ignore entries on
 # the five ladder contracts (7 at 03b0a36: 6 gate.registration -> api.*, 1
 # passes.dispatcher_pre -> api.router_tools).
 id	edge	disposition	step	owner	source
@@ -43,10 +42,13 @@ C1	hermes_router.core.canonical -> hermes_router.persona_card	P1 function-local 
 C2	hermes_router.core.usage_ledger -> hermes_router.anchor_chain	as C1	—	coder (R76-P4-S1 carry set)	carry-set
 C3	hermes_router.core.usage_ledger -> hermes_router.provider_prices	as C1	—	coder (R76-P4-S1 carry set)	carry-set
 C4	hermes_router.core.decisions -> hermes_router.suggestions	as C1	—	coder (R76-P4-S1 carry set)	carry-set
-C5	hermes_router.core.telemetry -> hermes_router (root)	`from .core import config_access` resolves to no module and is dead at runtime; honest fix enables a dead read path — out of a guard slice	—	coder (R76-P4-S1 carry set)	carry-set
 C6	hermes_router.core.config_access -> hermes_cli	config_access is the ONE adapter allowed to read config	—	coder (R76-P4-S1 carry set)	carry-set
 C7	hermes_router.features.banners.lifecycle -> hermes_router.debug_banner	root facility module, S4b retires debug_banner	—	coder (R76-P4-S2b carry set)	carry-set
 C8	hermes_router.features.banners.lifecycle -> hermes_router.render_inbox	root facility module (becomes kernel/state/inbox.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C9	hermes_router.features.banners.lifecycle -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C10	hermes_router.features.detection.semantic_judge -> hermes_router.dispatcher_knobs	root re-export shim of passes/dispatcher_knobs (becomes kernel/config/knobs.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C11	hermes_router.features.detection.semantic_judge -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set
+C12	hermes_router.core.aux_endpoint -> hermes_router.anchor_chain (core/aux_endpoint.py:206)	function-local late-bind in try/except; L0 boundary stands, debt with owner	—	coder (M02-14 config repair)	carry-set
+C13	hermes_router.core.delivery_decision -> hermes_router.post_guards (core/delivery_decision.py:808)	function-local late-bind in try/except; L0 boundary stands, debt with owner	—	coder (M02-14 config repair)	carry-set
+C14	hermes_router.core.turn_provenance -> hermes_cli (core/turn_provenance.py:179)	function-local read of the host hook-callback cap via hermes_cli.plugins, numeric fallback	—	coder (M02-14 config repair)	carry-set
+C15	hermes_router.features.banners.turn_record -> hermes_router (root) (features/banners/turn_record.py:492)	`from ... import config_access as _ca` — hub-spelling edge the enumerated source list hid	—	coder (M02-14 config repair)	carry-set

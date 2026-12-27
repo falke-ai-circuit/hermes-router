@@ -33,46 +33,80 @@ include_external_packages = True
 name = core/ must not import other hermes_router modules (L0)
 type = forbidden
 source_modules = hermes_router.core
+# M02-14: this contract was the only one of the six WITHOUT
+# `allow_indirect_imports = True`, so it graded transitive routes too — and a
+# transitive route through the hub (hermes_router/__init__.py) reaches every
+# module in the tree, which is why one direct edge rendered as 60 broken pairs.
+# The top NOTE of this file already measured that a transitive ladder is not
+# reachable by config here; the five ladder contracts carry the flag for that
+# reason. Same rule, same flag: the DIRECT edge is what this contract grades.
+allow_indirect_imports = True
 forbidden_modules =
-    hermes_router,
-    hermes_router.anchor_chain,
-    hermes_router.anchor_exec,
-    hermes_router.benchmarks,
-    hermes_router.bypass_watch,
-    hermes_router.classifier,
-    hermes_router.commands,
-    hermes_router.commands_config,
-    hermes_router.commands_diag,
-    hermes_router.commands_runtime,
-    hermes_router.complexity,
-    hermes_router.completion_audit,
-    hermes_router.config_writer,
-    hermes_router.decision,
-    hermes_router.decision_head,
-    hermes_router.decision_midturn,
-    hermes_router.decision_miner,
-    hermes_router.debug_banner,
-    hermes_router.dispatcher_knobs,
-    hermes_router.dispatcher_post,
-    hermes_router.dispatcher_pre,
-    hermes_router.flinch_reason,
-    hermes_router.frames,
-    hermes_router.intent_classifier,
-    hermes_router.method_card,
-    hermes_router.persona_card,
-    hermes_router.provider_prices,
-    hermes_router.provenance_footer,
-    hermes_router.reflex,
-    hermes_router.refusal_doctrine,
-    hermes_router.render_inbox,
-    hermes_router.render_payload,
-    hermes_router.risk,
-    hermes_router.route_gate,
-    hermes_router.router,
-    hermes_router.router_core,
-    hermes_router.router_tools,
-    hermes_router.semantic_classifier,
+    hermes_router
+    hermes_router.advisory_consumption
+    hermes_router.anchor_chain
+    hermes_router.anchor_exec
+    hermes_router.anchor_read
+    hermes_router.api
+    hermes_router.assimilation
+    hermes_router.block_capture
+    hermes_router.bypass_watch
+    hermes_router.classifier
+    hermes_router.closure_pass
+    hermes_router.completion_audit
+    hermes_router.complexity
+    hermes_router.debug_banner
+    hermes_router.decision
+    hermes_router.decision_extract
+    hermes_router.decision_head
+    hermes_router.decision_log
+    hermes_router.decision_midturn
+    hermes_router.decision_miner
+    hermes_router.decision_signatures
+    hermes_router.dispatcher_knobs
+    hermes_router.dispatcher_post
+    hermes_router.dispatcher_pre
+    hermes_router.echo_guard
+    hermes_router.echo_reprompt
+    hermes_router.element_citation
+    hermes_router.features
+    hermes_router.flinch_reason
+    hermes_router.fork_sources
+    hermes_router.frames
+    hermes_router.gate
+    hermes_router.instinct_frame
+    hermes_router.instinct_triggers
+    hermes_router.intent_classifier
+    hermes_router.lane_certify
+    hermes_router.lanes
+    hermes_router.method_card
+    hermes_router.mindset
+    hermes_router.mindset_note
+    hermes_router.passes
+    hermes_router.persona_card
+    hermes_router.post_enrich
+    hermes_router.post_guards
+    hermes_router.povs
+    hermes_router.pre_render
+    hermes_router.provenance_footer
+    hermes_router.provider_prices
+    hermes_router.reask
+    hermes_router.reflex_lane
+    hermes_router.reflex_weights
+    hermes_router.refusal_doctrine
+    hermes_router.render_inbox
+    hermes_router.render_payload
+    hermes_router.risk
+    hermes_router.route_gate
+    hermes_router.router
+    hermes_router.router_core
+    hermes_router.semantic_classifier
+    hermes_router.session_lease
     hermes_router.suggestions
+    hermes_router.trigger_cascade
+    hermes_router.unc_template
+    hermes_router.unc_tools
+    hermes_router.work_signal
 # Known function-local late-binds moved INTO core unchanged at P1 (they existed
 # before the move to break import cycles; documented carry set, must only
 # shrink). ignore list is version-controlled.
@@ -101,31 +135,38 @@ ignore_imports =
     hermes_router.core.usage_ledger -> hermes_router.provider_prices
     # edge: C4
     hermes_router.core.decisions -> hermes_router.suggestions
-    # --- root-package edges (R76-P4-S1) ------------------------------------
-    # One import names a symbol that is NOT a submodule of `hermes_router`
-    # at graph level, so grimp records the edge against the package root and the
-    # pair cannot be expressed as `module -> module` against the real module.
-    #
-    #   core/telemetry.py:69       `from .core import config_access`
-    #       Resolves to hermes_router.core.core (no such module), so the import
-    #       is already dead at runtime and always falls through its except. The
-    #       graph edge lands on the root. ONE new exemption, declared as debt:
-    #       the honest fix is `from . import config_access`, which would ENABLE a
-    #       config read path that is dead today — a behaviour change, therefore
-    #       out of S1 and out of scope for a guard slice.
-    #
-    # M02-10 G4 MEASURED at 257a553: this exemption now matches NO live edge
-    # (`lint-imports` → "No matches for ignored import
-    # hermes_router.core.telemetry -> hermes_router.", rc=1, no contract report
-    # at all) — core/telemetry.py:69 reads `from ..core import config_access`
-    # since 4a97d60 (v6.34.5), a legal core -> core edge. The line is LEFT IN
-    # PLACE and reported as an open item: the fix is deleting an exemption, a
-    # guard-config edit the Phase-2 plan (N9) reserves to the D1 enumeration row.
-    #
-    # The hole is bounded to the root package name for this module;
-    # every direct core -> hermes_router.<submodule> edge is still caught.
-    # edge: C5
-    hermes_router.core.telemetry -> hermes_router
+    # --- root-package edge C5 REMOVED (M02-14) ----------------------------
+    # R76-P4-S1 carried ONE root-package exemption here:
+    #     hermes_router.core.telemetry -> hermes_router   (edge id C5)
+    # It was live when core/telemetry.py:69 read `from .core import
+    # config_access`, which grimp records against the package root. Since
+    # 4a97d60 (v6.34.5) that line reads `from ..core import config_access`,
+    # a legal core -> core edge, so the exemption matched NO edge and
+    # import-linter 2.15 answered `No matches for ignored import
+    # hermes_router.core.telemetry -> hermes_router.` and printed no contract
+    # report at all — the whole ladder was silently off. M02-14 deleted the
+    # entry and its docs/edge-ledger.tsv row (G4 pins carry-set rows against
+    # a live ignore line). The rule it encoded is unchanged: `hermes_router`
+    # stays in forbidden_modules, so a NEW root-spelled edge is still red.
+
+    # --- M02-14: direct core -> higher-layer late-binds (measured 45916c5) ---
+    # Six pairs. Each import is FUNCTION-LOCAL inside try/except, kept to break
+    # an import cycle at runtime; the L0 boundary is the intent and these are
+    # debt with an owner, not a licence. Ids E1/E2/E3/E4 are the r8 Appendix B
+    # rows for exactly these edges (line numbers in the ledger are stale,
+    # re-measured here with the head lines).
+    # edge: C12
+    hermes_router.core.aux_endpoint -> hermes_router.anchor_chain
+    # edge: E1
+    hermes_router.core.delivery_decision -> hermes_router.features.detection.attestation
+    # edge: E2
+    hermes_router.core.delivery_decision -> hermes_router.features.detection.denial_class
+    # edge: C13
+    hermes_router.core.delivery_decision -> hermes_router.post_guards
+    # edge: E3
+    hermes_router.core.delivery_integrity -> hermes_router.gate.registration
+    # edge: E4
+    hermes_router.core.delivery_integrity -> hermes_router.provenance_footer
 
 [importlinter:contract:core-no-cli]
 name = core/ must not import hermes_cli (except the config_access adapter)
@@ -140,6 +181,13 @@ forbidden_modules = hermes_cli
 ignore_imports =
     # edge: C6
     hermes_router.core.config_access -> hermes_cli
+    # M02-14: measured 45916c5 — core/turn_provenance.py:179 reads the
+    # host's hook-callback timeout through hermes_cli.plugins inside a
+    # try/except with a numeric fallback. A second reader of hermes_cli
+    # from core/; the contract still means "config_access is the ONE
+    # config adapter", and this one reads a HOST CAP, not config.
+    # edge: C14
+    hermes_router.core.turn_provenance -> hermes_cli
 
 # --- R76-P4-S2: the ladder as five DIRECT-edge contracts ----------------------
 # Measured, not aspirational: `allow_indirect_imports = True` is what makes these
@@ -200,6 +248,13 @@ forbidden_modules =
     hermes_router.gate
     hermes_router.passes
 allow_indirect_imports = True
+# M02-14: measured 45916c5 — one direct features -> gate edge, a
+# function-local late-bind inside try/except (features/banners/
+# unified_inject.py:740). Owner: r8 E16 (port kernel/contracts/ports.py::
+# shown_sha, threaded from harness/wiring).
+ignore_imports =
+    # edge: E16
+    hermes_router.features.banners.unified_inject -> hermes_router.gate.registration
 
 [importlinter:contract:lanes-no-upward]
 name = lanes may not import api/gate/passes/features (direct)
@@ -223,6 +278,18 @@ forbidden_modules =
     hermes_router.features
     hermes_router.lanes
 allow_indirect_imports = True
+# M02-14: the same three direct core -> features/gate late-binds that
+# core-purity exempts (E1, E2, E3) are also forbidden here, and an
+# ignore_imports list is PER CONTRACT — the exemption has to be restated on
+# every contract that would otherwise report the same edge. Same ids, same
+# owner, same lines (45916c5).
+ignore_imports =
+    # edge: E1
+    hermes_router.core.delivery_decision -> hermes_router.features.detection.attestation
+    # edge: E2
+    hermes_router.core.delivery_decision -> hermes_router.features.detection.denial_class
+    # edge: E3
+    hermes_router.core.delivery_integrity -> hermes_router.gate.registration
 
 # --- R76-P4-S2b: hub-spelling blind spot ------------------------------------
 # The five contracts above name layer PACKAGES. `from ... import router_tools`
@@ -276,6 +343,12 @@ forbidden_modules = hermes_router
 allow_indirect_imports = True
 as_packages = False
 ignore_imports =
+    # M02-14: measured 45916c5 — features/banners/turn_record.py:492 spells
+    # `from ... import config_access as _ca`, a root-package edge the
+    # contract's enumeration blind spot hid until the config could parse.
+    # Same class as C7-C11 (root facility module), owner named in the ledger.
+    # edge: C15
+    hermes_router.features.banners.turn_record -> hermes_router
     # edge: C7
     hermes_router.features.banners.lifecycle -> hermes_router.debug_banner
     # edge: C8

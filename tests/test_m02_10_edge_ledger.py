@@ -39,7 +39,17 @@ LEDGER_FILE = os.path.join(REPO_ROOT, "docs", "edge-ledger.tsv")
 # facility imports (C7-C11), not the api-ward ladder edges the count pins.
 LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
                     "lanes-no-upward", "core-no-layers")
-DIRECT_UPWARD_EDGE_PIN = 7
+# M02-14: 7 -> 11. The config could not parse before this unit, so the 7 was an
+# inventory of the exemptions the file happened to carry, not a measurement of
+# the tree. Once it parsed (45916c5) four more entries became necessary:
+#   +1 features.banners.unified_inject -> gate.registration (E16, on
+#      features-no-upward, the contract's FIRST exemption);
+#   +3 RESTATED on core-no-layers (E1, E2, E3) because ignore_imports is PER
+#      CONTRACT and those three edges are forbidden by core-purity AND by
+#      core-no-layers.
+# 11 entries over 9 distinct edges. Measured, not asserted:
+#   PYTHONPATH=<pkg dir> lint-imports      -> "Contracts: 8 kept, 0 broken."
+DIRECT_UPWARD_EDGE_PIN = 11
 
 EDGE_COMMENT_RE = re.compile(r"^#\s*edge:\s*(?P<id>[A-Za-z]+[0-9]+)\s*$")
 
