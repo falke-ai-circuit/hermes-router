@@ -77,6 +77,20 @@ VALID_ROUTE_LANES order.
   answer enters at MID as a provenance-stamped advisory rule / tool result.
   Advisory only, never a user rewrite. Display per
   `frontier_consult_display`.
+- Consult tools (M02C-01): with `anchor_chain.consult_tools_enabled: true`
+  the PRE consult and the POST audit consult may call a closed set of THREE
+  read-only tools (`read_file`, `grep`, `list_dir`, `anchor_read.py`) inside
+  one `anchored_call` — paths limited to `anchor_chain.consult_tools_roots`,
+  deny list first (configs/.env/keys/memories/sessions), every refusal a JSON
+  tool result (`{"error":"path_not_allowed"}`) so the consult always
+  completes. Ceilings: `consult_tools_max_rounds` (default 3, 0-6),
+  `consult_tools_max_bytes_per_call` (16384), `consult_tools_deadline_s`
+  (180), `consult_tools_max_usd` (0.25); at cap the next call is tools-off
+  with an explicit exhaust line. Off by default: False keeps the payload
+  byte-identical to the single-shot shape (tools stripped, neutral frame).
+  Retry, ping probes, render/flash, aux, decision and reflex lanes stay
+  single-shot. Usage is summed across rounds and recorded once by the
+  caller.
 
 ## higher-post — completion-audit lane
 

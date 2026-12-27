@@ -3416,10 +3416,13 @@ def _consult_meta(session_id: str, ask: str, response_text: str,
         est_cost = anchor_chain.estimate_call_cost(ep, est_in, est_out, chain.pricing)
         try:
             # M02C-01 E6: the POST audit consult is the second (and last) site
-            # allowed the read-only tools; knob OFF => single-shot as before.
-            content, cost, pt, ct = anchor_exec.anchored_call(
-                ep, api_kwargs, timeout=socket_timeout,
-                tools_enabled=anchor_exec.anchor_read.enabled())
+            # allowed the read-only tools; knob OFF keeps today's call verbatim.
+            if anchor_exec.anchor_read.enabled():
+                content, cost, pt, ct = anchor_exec.anchored_call(
+                    ep, api_kwargs, timeout=socket_timeout, tools_enabled=True)
+            else:
+                content, cost, pt, ct = anchor_exec.anchored_call(
+                    ep, api_kwargs, timeout=socket_timeout)
         except Exception as _ac_err:  # noqa: BLE001 — audit never breaks delivery
             _log("completion_audit_skipped", reason="anchored_call_raised",
                  error=type(_ac_err).__name__, detail=str(_ac_err)[:160],

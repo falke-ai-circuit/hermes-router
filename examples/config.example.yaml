@@ -311,6 +311,12 @@ hermes_router:
     endpoint: ""                   # str|null | default "" | pre-M23 flat endpoint; the chain/anchor endpoints win
     api_key_env: ""                # str|null | default "" | pre-M23 ENV_VAR_NAME for the anchor key; unset = none
     caps: {}                       # dict | default {} | per-call caps for the anchor; unset = none
+    consult_tools_enabled: false   # bool | default false | M02C-01 off-switch: consult may call read_file/grep/list_dir; false = single-shot payload
+    consult_tools_roots: []        # list|null | default [] = the four code consult roots | extra allowed dirs (absolute, existing)
+    consult_tools_max_rounds: 3    # int | default 3 (clamp 0-6) | tool rounds per consult; 0 = off
+    consult_tools_max_bytes_per_call: 16384  # int | default 16384 (clamp 1024-65536) | per tool result byte cap
+    consult_tools_deadline_s: 180  # int | default 180 (clamp 30-600) | read-phase wall clock
+    consult_tools_max_usd: 0.25    # float | default 0.25 (clamp 0.0-5.0) | per-consult spend ceiling; 0.0 = no ceiling
 
   decision_head:                   # dict | default {} | pre-M23 decision gate block; decision.* wins
     mode: ""                       # str|null | default "" | pre-M23 decision mode; decision.mode wins

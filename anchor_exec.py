@@ -2933,10 +2933,13 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
                     _bounded.get("max_tokens"), advisory_char_budget(),
                     api_kwargs.get("max_tokens"))
         # M02C-01 E6: the PRE higher-self consult is one of the two sites that
-        # may use the read-only tools (knob OFF => anchor_read.enabled() False
-        # => byte-identical single-shot payload).
-        content, cost, pt, ct = anchored_call(
-            endpoint, _bounded, tools_enabled=anchor_read.enabled())
+        # may use the read-only tools. Knob OFF keeps TODAY'S CALL VERBATIM
+        # (no kwarg at all) — the off-switch must not even move a stub's arity.
+        if anchor_read.enabled():
+            content, cost, pt, ct = anchored_call(
+                endpoint, _bounded, tools_enabled=True)
+        else:
+            content, cost, pt, ct = anchored_call(endpoint, _bounded)
         if content is None or not str(content).strip():
             # R16-4 (rider 16): anchored consult timed out / failed. The old
             # path just returned None — the flash call passed through and the
