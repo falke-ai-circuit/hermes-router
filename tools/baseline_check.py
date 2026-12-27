@@ -9,8 +9,8 @@ failing/erroring node ids against ``tests/baseline_failures.txt``.
 
 Usage
 -----
-    python3 scripts/baseline_check.py                    # run + compare, exit 0/1
-    python3 scripts/baseline_check.py --junit out.xml    # keep the junit file
+    python3 tools/baseline_check.py                    # run + compare, exit 0/1
+    python3 tools/baseline_check.py --junit out.xml    # keep the junit file
 
 Exit codes: 0 = failure set equals the pinned baseline; 1 = drift (including a
 stale or unexplained exemption); 2 = the junit run itself could not be parsed

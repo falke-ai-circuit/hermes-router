@@ -165,7 +165,7 @@ VERDICT=EQUALS_BASELINE|REGRESSION|DRIFT
 Commit only on `VERDICT=EQUALS_BASELINE`. The run is bounded by
 `GATE_TIMEOUT` (default 1800s) and writes under `GATE_DIR` (default
 `/opt/data/tmp/gate`); `--status` exits 0/1/3 for equal/regression/drift, so
-a shell can gate on it directly. `scripts/baseline_check.py` remains the
+a shell can gate on it directly. `tools/baseline_check.py` remains the
 authoritative gate for the full pin semantics (reason= / expect= signature
 matching); `gate.sh` is the pollable set-equality view of the same file.
 

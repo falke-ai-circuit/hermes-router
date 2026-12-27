@@ -13,7 +13,7 @@ if _P not in sys.path:
     sys.path.insert(0, _P)
 
 _SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "scripts", "lane_ab.py")
+    os.path.abspath(__file__)))), "tools", "lane_ab.py")
 
 
 def _mod():

@@ -8,7 +8,7 @@ any lane display is appended after it (see `docs/EMIT-SPEC.md`). Every seam
 fails open.
 
 Generated on `80c580f` (M108 truth pass; measurements taken from the tree at
-that commit). Drift guards: `scripts/docs_drift_check.py` and
+that commit). Drift guards: `tools/docs_drift_check.py` and
 `tests/test_architecture_doc_contract.py`.
 
 ## Current architecture (measured at 80c580f, M108)

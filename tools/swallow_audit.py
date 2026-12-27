@@ -9,7 +9,7 @@ module's silent count EXCEEDS its baseline (regression-only — §2.5:
 "only regressions fail"; migrated sites lower counts, never raise them).
 
 Usage:
-    python3 scripts/swallow_audit.py [--update-baseline]
+    python3 tools/swallow_audit.py [--update-baseline]
 """
 from __future__ import annotations
 

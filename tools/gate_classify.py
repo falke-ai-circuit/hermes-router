@@ -12,7 +12,7 @@ Verdict (three-way, exactly as the gate contract states it):
     EQUALS_BASELINE  = both empty
 
 Grammar is ``tests/baseline_failures.txt``'s REAL grammar, delegated to
-``scripts/baseline_check.py`` so there is exactly one parser in the repo:
+``tools/baseline_check.py`` so there is exactly one parser in the repo:
 
     tests/a.py::test_b           required — a bare node id
     optional tests/a.py::test_b  reason=...  expect="..."   exempt

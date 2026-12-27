@@ -13,17 +13,17 @@ label the arm, runs one prompt through that profile, and reports:
 Usage (conductor flips config BETWEEN the two runs):
 
     # arm A — lanes off (complexity.level=0, decision.midturn=off)
-    python scripts/lane_ab.py --arm off --prompt-file p.txt \
+    python tools/lane_ab.py --arm off --prompt-file p.txt \
         --hermes-home /opt/data/profiles/coder --workdir /tmp/ab \
         --out /tmp/ab_off.json
 
     # arm B — lanes live
-    python scripts/lane_ab.py --arm on --prompt-file p.txt \
+    python tools/lane_ab.py --arm on --prompt-file p.txt \
         --hermes-home /opt/data/profiles/coder --workdir /tmp/ab \
         --out /tmp/ab_on.json
 
     # comparison line
-    python scripts/lane_ab.py --compare /tmp/ab_off.json /tmp/ab_on.json
+    python tools/lane_ab.py --compare /tmp/ab_off.json /tmp/ab_on.json
 
 PASS/FAIL rule (Goran): lanes-on WINS if it yields >= the artifact of
 lanes-off with fewer or equal turns.

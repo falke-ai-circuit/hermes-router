@@ -3,7 +3,7 @@
 hermes_router runtime files against the canonical repo. Run after any
 `uncensored-router-update-all.sh` deployment. Exits non-zero on drift.
 
-Usage: python3 scripts/verify_fleet_sync.py [--roots R1,R2,...]
+Usage: python3 tools/verify_fleet_sync.py [--roots R1,R2,...]
 """
 import hashlib
 import os

@@ -35,7 +35,7 @@ def install_legacy_aliases(root_name: str) -> None:
     discipline). Registered at hub import, not lazily, so even attribute
     access before first use resolves identically. This is the back-compat
     shim; direct `hermes_router.core.X` imports are the new canonical
-    spelling (see scripts/rewrite_imports.py)."""
+    spelling (see tools/rewrite_imports.py)."""
     from ..api import (commands, commands_config, commands_diag,
                        commands_runtime, config_writer, router_tools)
     from ..core import (canonical, config_access, decisions,

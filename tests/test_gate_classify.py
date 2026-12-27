@@ -22,11 +22,11 @@ import xml.etree.ElementTree as ET
 import pytest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-CLASSIFIER = os.path.join(REPO_ROOT, "scripts", "gate_classify.py")
+CLASSIFIER = os.path.join(REPO_ROOT, "tools", "gate_classify.py")
 
 
 def _load_classifier():
-    """Import scripts/gate_classify.py by path (scripts/ is not a package)."""
+    """Import tools/gate_classify.py by path (tools/ is not a package)."""
     spec = importlib.util.spec_from_file_location("gate_classify_under_test", CLASSIFIER)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

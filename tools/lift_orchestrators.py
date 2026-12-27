@@ -12,7 +12,7 @@ byte-for-byte:
 - locals/params/import-bindings inside each def are never rewritten
   (AST shadowing analysis, not regex)
 
-Run from the repo root: python scripts/lift_orchestrators.py [--dry-run]
+Run from the repo root: python tools/lift_orchestrators.py [--dry-run]
 """
 from __future__ import annotations
 

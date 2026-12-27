@@ -5,7 +5,7 @@
 # therefore graded DRIFT on every run: 226 measured reds were unpinned and 7 pinned rows
 # were green or gone.  This file is that re-pin, measured, not asserted:
 #
-#     python3 scripts/baseline_check.py
+#     python3 tools/baseline_check.py
 #     HEAD e601c8a -> 254 failed, 4168 passed, 6 skipped, 1 deselected, 1 xfailed, 6 errors in 3113.52s = 260 test outcomes, 259 distinct red node ids
 #
 # 259 red = 257 required + 2 optional-of-9.  Every one of

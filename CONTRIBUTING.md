@@ -23,7 +23,7 @@
   max_tokens 16, key-gated skip) — never part of the default run.
 - **Baseline reds are pinned.** `tests/baseline_failures.txt` pins known-reds;
   `bash scripts/ci.sh` must show no NEW reds (`scripts/gate.sh` must verdict
-  `EQUALS_BASELINE`; `scripts/baseline_check.py` carries the full pin
+  `EQUALS_BASELINE`; `tools/baseline_check.py` carries the full pin
   semantics). Do not delete a pinned red without removing its pin and naming
   the reason in the commit.
 
@@ -74,7 +74,7 @@ False`) — `tests/test_import_guard_liveness.py` fails if one is missing.
 
 ## Swallow-audit contract
 
-`scripts/swallow_audit.py` compares current-source swallow sites against
+`tools/swallow_audit.py` compares current-source swallow sites against
 `tests/swallow_baseline.json` (recorded at P6). The audit FAILS when any
 non-registered swallow appears or a baseline row disappears without a
 recorded justification. Any new `except: pass`-shaped handler must either
@@ -95,7 +95,7 @@ docs/architecture.md must not reference missing files) → battery pointer
 - [ ] CHANGELOG.md entry for the next version
 - [ ] New knobs documented in `docs/operator-guide.md` + present in
       `core/schema.py` SCHEMA
-- [ ] Docs gates green: `python3 scripts/docs_drift_check.py`;
+- [ ] Docs gates green: `python3 tools/docs_drift_check.py`;
       `pytest tests/test_architecture_doc_contract.py -q`;
       `pytest tests/test_import_guard_liveness.py -q`
 - [ ] New lane outputs registered in the sentinel firewall

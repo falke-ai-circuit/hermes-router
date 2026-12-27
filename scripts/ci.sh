@@ -21,7 +21,7 @@ step "pytest (mock suite, hermetic)"
 python3 -m pytest tests -q -p no:cacheprovider -m "not live" || FAILED=1
 
 step "swallow_audit (regression-only)"
-python3 scripts/swallow_audit.py || FAILED=1
+python3 tools/swallow_audit.py || FAILED=1
 
 step "import-linter (layer check L0<-L1<-L2<-L3<-L4)"
 if command -v lint-imports >/dev/null 2>&1; then
@@ -31,7 +31,7 @@ else
 fi
 
 step "docs-drift check (architecture.md module table vs tree)"
-python3 scripts/docs_drift_check.py || FAILED=1
+python3 tools/docs_drift_check.py || FAILED=1
 
 step "battery pointer"
 echo "NOTE: the behavioral battery runs orchestrator-side against a live"

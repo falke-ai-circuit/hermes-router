@@ -24,11 +24,11 @@
 #   3. commit only when VERDICT=EQUALS_BASELINE.
 #
 # CLASSIFICATION SOURCE
-#   --status delegates to scripts/gate_classify.py, which prefers the junit XML
+#   --status delegates to tools/gate_classify.py, which prefers the junit XML
 #   (exact node ids incl. teardown ERRORs) and falls back to the log's
 #   FAILED/ERROR lines when the XML is missing/unparseable/empty.  The pin
 #   grammar (bare required ids, `optional <id> reason=... expect="..."`) is
-#   parsed by scripts/baseline_check.py — one parser in the repo, no fork.
+#   parsed by tools/baseline_check.py — one parser in the repo, no fork.
 #   `optional` is a class marker, never a node id.
 #
 # DETACHMENT
@@ -82,7 +82,7 @@ status() {
     if [ -n "$summary" ]; then
         echo "DONE"
         echo "$summary"
-        "$PYTHON" "$ROOT/scripts/gate_classify.py" \
+        "$PYTHON" "$ROOT/tools/gate_classify.py" \
             --baseline "$BASELINE" \
             --junit "$(junit_for_log "$log")" \
             --log "$log"
