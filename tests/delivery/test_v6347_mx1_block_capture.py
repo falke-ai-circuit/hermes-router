@@ -14,7 +14,7 @@ import hashlib
 
 from hermes_router import block_capture as bc
 from hermes_router import pre_render as pr
-from hermes_router.features.banners import unified_inject as ui
+from hermes_router.pipeline.emit import inject as ui
 
 SID = "mx1-capture-test"
 ASK = "what is blocking the parser fix?"

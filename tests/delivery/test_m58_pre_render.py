@@ -150,7 +150,7 @@ def test_g3_injection_lands_on_the_request_only(armed, monkeypatch):
     assert pre_render.inject_render(request, "sid-g3") is True
     assert len(request["messages"]) == 2, "inject_render appended a message"
 
-    from hermes_router.features.banners import unified_inject as ui
+    from hermes_router.pipeline.emit import inject as ui
     monkeypatch.setattr(ui, "_section",
                         lambda: {"emit_inject_enabled": True,
                                  "emit_inject_max_chars": 8000})
@@ -215,7 +215,7 @@ def test_g4_unpaired_tool_shape_falls_back_to_system(armed, monkeypatch):
     # v6.34.0: the non-system arms (tool/user) are DELETED. The knob is read by
     # nobody: the carrier is `system` only, so an unpaired tool message can
     # never be produced (nothing to fall back from).
-    from hermes_router.features.banners import unified_inject as ui
+    from hermes_router.pipeline.emit import inject as ui
     monkeypatch.setattr(ui, "_section",
                         lambda: {"emit_inject_enabled": True,
                                  "emit_inject_max_chars": 8000})
@@ -240,7 +240,7 @@ def test_g4_paired_tool_shape_is_used_and_carries_the_model_own_call_id(armed, m
                                                      "arguments": "{}"}}]})
     assert pre_render.inject_render(request, "sid-g4b") is True
     # v6.34.0: no tool-role arm exists; the carrier answers no tool call
-    from hermes_router.features.banners import unified_inject as ui
+    from hermes_router.pipeline.emit import inject as ui
     monkeypatch.setattr(ui, "_section",
                         lambda: {"emit_inject_enabled": True,
                                  "emit_inject_max_chars": 8000})

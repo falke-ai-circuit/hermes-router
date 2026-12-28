@@ -1149,7 +1149,7 @@ def stash_verdict(session_id: str, verdict: str, *, lane: str = "audit",
     with _PENDING_LOCK:
         _PENDING[session_id] = (time.time(), verdict, str(lane or "audit"))
     try:
-        from .features.banners import unified_inject as _ui
+        from .pipeline.emit import inject as _ui
 
         _blk = str(block or "") or _ui.audit_verdict_block(verdict, "post")
         _turn = 0
@@ -1212,7 +1212,7 @@ def emit_post_edge_row(session_id: str, block: str,
                 t = int(_ctid(sid) or 0)
             except Exception:  # noqa: BLE001
                 t = 0
-        from .features.banners import unified_inject as _ui
+        from .pipeline.emit import inject as _ui
 
         _ui.emit_block_row(_mxe_row_log, sid, "audit", blk,
                            seam="post", trigger="post", turn_id=t,

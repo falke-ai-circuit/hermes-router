@@ -14,8 +14,8 @@ from hermes_router import decision_extract as dx
 from hermes_router import frames
 from hermes_router import pre_render as pr
 from hermes_router import reflex_lane as rl
-from hermes_router.features.banners import emit_fields as ef
-from hermes_router.features.banners import unified_inject as ui
+from hermes_router.kernel.schema import fields as ef
+from hermes_router.pipeline.emit import inject as ui
 
 SID = "v6344-emit-fields2"
 

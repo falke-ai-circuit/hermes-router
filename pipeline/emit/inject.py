@@ -1,4 +1,4 @@
-"""features/banners/unified_inject.py — the ONE pre-call emit injector.
+"""pipeline/emit/inject.py — the ONE pre-call emit injector (moved from features/banners/unified_inject.py, M03-02).
 
 SPEC v6.34.0 D2 / v6.34.1 B1-C6. Every lane that emits (PRE render /
 uncensored, the frontier advisory, the frontier audit anticipate, the decision

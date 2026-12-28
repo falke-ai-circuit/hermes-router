@@ -105,14 +105,14 @@ features/detection/softening.py	pipeline/detect/softening.py	ALIGN-LATER
 features/detection/structural.py	pipeline/detect/structural.py	ALIGN-LATER	
 features/envelope/registry.py	lanes/registry.py (FOLD: extras-key table)	ALIGN-NOW	
 features/envelope/unified.py	pipeline/emit/request.py	ALIGN-LATER	
-features/banners/emit_envelope.py	DELETE (re-export shim; body is kernel/schema/envelope.py)	ALIGN-LATER	M02B-03 S2a moved the body to kernel/schema/envelope.py; this path is a shim
-features/banners/emit_fields.py	DELETE (re-export shim; body is kernel/schema/fields.py)	ALIGN-LATER	M02B-03 S2a moved the body to kernel/schema/fields.py; this path is a shim
+features/banners/emit_envelope.py	DELETE (re-export shim; body is kernel/schema/envelope.py)	DELETED	M03-02 removed the shim (zero importers re-pointed to kernel/schema/envelope.py)
+features/banners/emit_fields.py	DELETE (re-export shim; body is kernel/schema/fields.py)	DELETED	M03-02 removed the shim (zero importers re-pointed to kernel/schema/fields.py)
 features/banners/frame.py	pipeline/emit/frame.py	ALIGN-LATER	
 features/banners/kinds.py	pipeline/emit/kinds.py	ALIGN-LATER	
 features/banners/lifecycle.py	pipeline/emit/lifecycle.py	ALIGN-LATER	
 features/banners/render.py	pipeline/emit/render.py	ALIGN-LATER	
 features/banners/turn_record.py	pipeline/emit/banner.py	DEDUPE	
-features/banners/unified_inject.py	pipeline/emit/inject.py	DELETE	
+features/banners/unified_inject.py	pipeline/emit/inject.py	DELETED	M03-02 moved the carrier to pipeline/emit/inject.py (one move)
 features/patterns/engine.py	pipeline/detect/patterns/engine.py	ALIGN-LATER	
 kernel/schema/envelope.py	kernel/schema/envelope.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_envelope.py); r9' home per ARCH_SPEC_FIT §1
 kernel/schema/fields.py	kernel/schema/fields.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_fields.py); r9' home per ARCH_SPEC_FIT §1
@@ -159,3 +159,7 @@ benchmarks/battery_run.py	benchmarks/battery_run.py (stays)	KEEP
 benchmarks/behavioral_battery.py	benchmarks/behavioral_battery.py (stays)	KEEP	
 lanes/builtins.py	lanes/builtins.py (stays)	KEEP	
 lanes/registry.py	lanes/registry.py (stays) + FOLD of features/envelope/registry.py	DEDUPE	
+pipeline/emit/inject.py	pipeline/emit/inject.py	NEW	M03-02 moved the emit carrier from features/banners/unified_inject.py (spec §13 placement); unchanged body
+kernel/schema/declaration.py	kernel/schema/declaration.py	NEW	M03-02 r9' declaration types (FieldSpec / LaneDeclaration)
+kernel/schema/declarations.py	kernel/schema/declarations.py	NEW	M03-02 frozen lane/field DATA literals (§4.7, §5 inputs, per-lane aliases)
+kernel/schema/context.py	kernel/schema/context.py	NEW	M03-02 9-slot context table + caps (§3); builder is M03-08

@@ -55,6 +55,8 @@ PROBES = [
      "lanes/registry.py", "from hermes_router.passes import dispatcher_pre"),
     ("core may not import api/gate/passes/features/lanes (direct)",
      "core/state.py", "from ..lanes import registry"),
+    ("pipeline may not import api/gate/passes/features/lanes (direct)",
+     "pipeline/emit/inject.py", "from ...gate import registration"),
     ("features/lanes may not import the root package hermes_router (direct)",
      "features/banners/lifecycle.py", "from ... import router_tools"),
 ]

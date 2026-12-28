@@ -315,7 +315,7 @@ reader is SHOWN and the block main is INJECTED with.
   rendered).
 - `render_envelope(env)` returns `env["block"]` — the ONE rendered form. The
   display edge (`gate/registration.py::_lane_section_text`) and the unified
-  injector (`features/banners/unified_inject.py`) both call it, so shown bytes
+  injector (`pipeline/emit/inject.py`) both call it, so shown bytes
   == injected bytes BY CONSTRUCTION (M104 invariant).
 
 ### Adapter contract (the only thing a new lane writes)
@@ -340,7 +340,7 @@ EMIT-FIELDS/2 or is not added.
 
 ### One carrier per call
 
-`features/banners/unified_inject.py::inject_turn_emit(request, session_id,
+`pipeline/emit/inject.py::inject_turn_emit(request, session_id,
 turn_id=, seam=)` collects every lane's material for the turn, orders it by the
 declared `EMIT_LANE_ORDER = ("pre_render", "audit", "decision", "frontier",
 "midturn")` (then registry order), and appends ONE `system` message under ONE

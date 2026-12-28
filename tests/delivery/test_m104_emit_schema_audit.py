@@ -13,7 +13,7 @@ import pytest
 
 from hermes_router import decision_midturn as dmt
 from hermes_router import unc_template as uct
-from hermes_router.features.banners import emit_fields as ef
+from hermes_router.kernel.schema import fields as ef
 
 ENV = {
     "options": [{"id": "opt-1", "label": "ship the narrow fix"},

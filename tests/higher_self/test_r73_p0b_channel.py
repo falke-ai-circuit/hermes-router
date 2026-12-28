@@ -32,7 +32,7 @@ def delivered(monkeypatch):
     inside the ONE unified carrier (`system`) — never a lane-owned append."""
     monkeypatch.setattr(ca, "consume_verdict", lambda sid: NOTE)
     from hermes_router import pre_render as _pr
-    from hermes_router.features.banners import unified_inject as _ui
+    from hermes_router.pipeline.emit import inject as _ui
 
     _ui.reset_state()
     _pr.clear_state()

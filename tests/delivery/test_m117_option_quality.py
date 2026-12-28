@@ -26,7 +26,7 @@ import pytest  # noqa: E402
 
 from hermes_router import decision as dec  # noqa: E402
 from hermes_router import decision_midturn as dmt  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
 
 
 def _opts(labels):

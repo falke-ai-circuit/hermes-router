@@ -21,7 +21,7 @@ import pytest  # noqa: E402
 from hermes_router import completion_audit as ca  # noqa: E402
 from hermes_router import frames  # noqa: E402
 from hermes_router import pre_render as pr  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 
 SID = "v700-post-precall"
 

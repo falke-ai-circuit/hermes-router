@@ -53,7 +53,7 @@ Lane reference: `docs/lanes.md`.
 Every lane emit — PRE render (uncensored), frontier advisory, frontier audit
 anticipate, midturn/decision advisory, and any lane that registers later — is
 lane MATERIAL (`pre_render.note_lane_material`). The ONE injector
-(`features/banners/unified_inject.py::inject_turn_emit`) turns that material
+(`pipeline/emit/inject.py::inject_turn_emit`) turns that material
 into context:
 
 - **Two seams, one carrier.** `on_llm_request` (seam `llm_request`, the turn's
@@ -171,8 +171,8 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   - **RENDER/1** — the uncensored model's *input* prompt contract
     (`unc_template.py`).
   - **EMIT-FIELDS/2** — the delivered *field schema*
-    (`kernel/schema/fields.py:27`, validator `validate:209`,
-    the one builder `compose:529` / `strip_envelope:500`).
+    (`kernel/schema/fields.py:27`, validator `validate:164`,
+    the one builder `compose:545` / `strip_envelope:516`).
   - **BANNER/1** — the delivered banner line, produced only by
     `features/banners/turn_record.py::_render_cells:765`.
   Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every

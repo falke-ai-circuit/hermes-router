@@ -30,8 +30,8 @@ from hermes_router import frames  # noqa: E402
 from hermes_router import pre_render as pr  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router.core import state  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 
 SID = "v6345-frontier-schema"
 ASK = "R34-12 dispatch: implement item 8 and commit."

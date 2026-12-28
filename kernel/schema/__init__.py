@@ -10,7 +10,7 @@ gate), ``declaration.py``, ``declarations.py`` (lane rows + SPINE + input
 sets), ``context.py`` (9-slot table + caps), and the absorption of
 features/envelope/unified.py into ``envelope.py``.
 """
-from . import fields, envelope  # noqa: F401 — S2a package re-exports
+from . import context, declaration, declarations, fields, envelope  # noqa: F401 — M03-02 pack
 
 # S2a (M02B-03): the frontier seam's G3a fault-injection probe in
 # tests/decision_lane/test_v6345_frontier_schema.py keys on the imported name

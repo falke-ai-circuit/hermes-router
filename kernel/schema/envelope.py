@@ -27,29 +27,11 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import fields as _ef
-
-SCHEMA = "EMIT-ENVELOPE/1"
-#: Bumped only when a lane's envelope SHAPE changes (not when its text does).
-LANE_VERSION = "1"
-
-#: ONE declared lane order, consumed by BOTH the injector and the display
-#: edge (gate/registration.py). Future lanes append after these, in registry
-#: order (see `lane_order`).
-EMIT_LANE_ORDER: Tuple[str, ...] = (
-    "pre_render", "audit", "decision", "frontier", "midturn")
-
-#: emit-lane id -> the EMIT-FIELDS/2 compose lane whose vocabulary it speaks.
-EMIT_LANE_COMPOSE: Dict[str, str] = {
-    "pre_render": "uncensored",
-    "audit": "audit",
-    "decision": "decision",
-    "frontier": "frontier",
-    "midturn": "decision",
-}
-
-#: Envelope kinds. `anticipate` is the pre-call POST block: it speaks in
-#: imperatives about what is known and is NEVER labelled a verdict.
-KINDS: Tuple[str, ...] = ("render", "verdict", "anticipate", "advisory")
+#: M03-02 §4.7: the frozen literals live in declarations.py and are imported
+#: here (one declaration, no second copy).
+from .declarations import (
+    EMIT_LANE_COMPOSE, EMIT_LANE_ORDER, KINDS, LANE_VERSION,
+    SCHEMA_ENVELOPE_LEGACY as SCHEMA)
 
 #: Fields every envelope carries (required).
 SHARED_ENVELOPE_FIELDS: Tuple[str, ...] = (

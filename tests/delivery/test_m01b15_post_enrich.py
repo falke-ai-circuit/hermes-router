@@ -32,9 +32,9 @@ from hermes_router import router_core  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router import unc_template  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
-from hermes_router.features.banners import emit_envelope as ee  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.kernel.schema import envelope as ee  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 from hermes_router.gate import orchestration as orch  # noqa: E402
 
 ASK = "write the assimilation block for the uncensored lane"
@@ -386,7 +386,7 @@ def test_leverage_canonical():
     assert "\u258c**EXPLOIT**" not in blk
     assert unc_template.FIELDS == ("READ", "SHADOW", "LEVERAGE",
                                    "ASSIMILATION", "LIMITS", "DIALS")
-    assert ef.FIELD_ALIASES["LEVERAGE"] == "EXPLOIT"
+    assert ef.FIELD_ALIASES["uncensored"]["EXPLOIT"] == "LEVERAGE"
     assert ef.LANE_FIELDS["uncensored"][0] == "LEVERAGE"
     assert ef.validate("uncensored", "\u258c**LEVERAGE** x") == []
     assert ef.validate("uncensored", "\u258c**EXPLOIT** x") == []  # alias

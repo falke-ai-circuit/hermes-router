@@ -54,14 +54,11 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
-| `features/banners/emit_envelope.py` | 1.2 | 34 | 0/1 | Re-export shim (M02B-03 S2a): body moved to `kernel/schema/envelope.py`; delegates reads/writes. |
-| `features/banners/emit_fields.py` | 1.2 | 34 | 0/1 | Re-export shim (M02B-03 S2a): body moved to `kernel/schema/fields.py`; delegates reads/writes. |
 | `features/banners/frame.py` | 5.8 | 155 | 8/0 | The one emit frame: `FRAME_BAR = "> "` first byte of every line, `header_line`, `lane_block`. |
 | `features/banners/turn_record.py` | 45.7 | 1093 | 38/0 | Banner record/compose; `_render_cells:760` is the only banner-text producer, `compose_line:910`, `lane_banner_line:889`. |
 | `features/banners/lifecycle.py` | 39.4 | 801 | 5/2 | BannerLifecycle park/consume and the delivery chokepoint. |
 | `features/banners/kinds.py` | 2.9 | 78 | 2/2 | Registered BannerKind data rows. |
 | `features/banners/render.py` | 2.7 | 72 | 3/0 | Render-block helpers. |
-| `features/banners/unified_inject.py` | 32.1 | 826 | 30/0 | The ONE pre-call emit injector: `inject_turn_emit` merges every lane's material into one `system` carrier (rule `unified_emit_envelope`) per provider call; per-block dedupe, merge-not-rebuild, cap fair-share trim, `finalize_turn` late_emit rows. |
 | `features/detection/domain_gate.py` | 64.7 | 1301 | 21/0 | Synchronous domain-gate cue layer. |
 | `features/detection/intent_judge.py` | 31.3 | 724 | 30/0 | Intent-level judgement. |
 | `features/detection/semantic_judge.py` | 31.7 | 701 | 18/0 | Stage-2 semantic judge (aux model). |
@@ -81,6 +78,9 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
+| `kernel/schema/declaration.py` | 2.0 | 46 | 0/2 | M03-02 declaration types: `FieldSpec` (one emit-table row) and `LaneDeclaration` (per-lane fields, body, aliases, inputs, compose). DATA only. |
+| `kernel/schema/declarations.py` | 7.0 | 180 | 2/0 | M03-02 frozen lane/field DATA (§4.7): SCHEMA tokens, `EMIT_LANE_ORDER`, `EMIT_LANE_COMPOSE`, `SHARED_FIELDS`, `LANE_FIELDS`, per-lane `FIELD_ALIASES`, `REQUIRED_BY_LANE`, §5 `LANE_INPUTS`; all module-level literals. |
+| `kernel/schema/context.py` | 2.5 | 66 | 0/0 | M03-02 context table + caps (§3): 9 leaf slots over 7 top keys, char caps (400/400/1500/900/4000/1200/1200/80/4000) and name caps (40, 60); builder is M03-08. |
 | `kernel/schema/fields.py` | 27.8 | 646 | 12/0 | EMIT-FIELDS/2 field schema (moved from features/banners/emit_fields.py, M02B-03 S2a): `normalise()`, `validate()`, the one builder `compose()` + `strip_envelope()`. |
 | `kernel/schema/envelope.py` | 12.6 | 329 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks (moved from features/banners/emit_envelope.py, M02B-03 S2a); `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
 | `kernel/contracts/ports.py` | 1.9 | 41 | 0/1 | L0 port protocol `ShownSha` (r8 E16, M02B-05 S2b): typed display-edge reader the emit injector's parity oracle takes from the composition root (`gate/registration._wire_shown_sha_port`); the injector never imports gate. |
@@ -90,9 +90,9 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 Pending in `kernel/contracts/ports.py` (r9 §1; no call site yet, not invented):
 `Clock` and `Hub` land with their first real cross-layer caller.
 
-Pending in `kernel/schema/` (ARCH_SPEC_FIT §1, no source on disk yet; M03-02): the
-family registry in `__init__.py`, `declaration.py`, `declarations.py`, `context.py`,
-and absorption of `features/envelope/unified.py` into `envelope.py`.
+M03-02 landed `declaration.py`, `declarations.py`, `context.py` (table only) and the
+family re-exports in `__init__.py`. Pending: absorption of `features/envelope/unified.py`
+into `envelope.py` (later unit) and the context builder (M03-08, `pipeline/emit/context.py`).
 
 ### `passes/` — L2 PRE/POST middleware bodies
 

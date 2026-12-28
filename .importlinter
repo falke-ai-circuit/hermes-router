@@ -92,6 +92,7 @@ forbidden_modules =
     hermes_router.mindset_note
     hermes_router.passes
     hermes_router.persona_card
+    hermes_router.pipeline
     hermes_router.post_enrich
     hermes_router.post_guards
     hermes_router.povs
@@ -271,10 +272,10 @@ forbidden_modules =
     hermes_router.gate
     hermes_router.passes
 allow_indirect_imports = True
-# M02B-05 (S2b): E16 burned — features/banners/unified_inject.py no longer
-# imports gate.registration; the display-edge reader arrives through the
-# kernel port `kernel/contracts/ports.py::ShownSha`, wired by gate/registration
-# (`_wire_shown_sha_port`). No ignore_imports left on this contract.
+# M02B-05 (S2b): E16 burned — the carrier (now pipeline/emit/inject.py, moved
+# by M03-02) no longer imports gate.registration; the display-edge reader
+# arrives through the kernel port `kernel/contracts/ports.py::ShownSha`, wired
+# by gate/registration (`_wire_shown_sha_port`). No ignore_imports left here.
 
 [importlinter:contract:lanes-no-upward]
 name = lanes may not import api/gate/passes/features (direct)
@@ -285,6 +286,19 @@ forbidden_modules =
     hermes_router.gate
     hermes_router.passes
     hermes_router.features
+    hermes_router.pipeline
+allow_indirect_imports = True
+
+[importlinter:contract:pipeline-no-upward]
+name = pipeline may not import api/gate/passes/features/lanes (direct)
+type = forbidden
+source_modules = hermes_router.pipeline
+forbidden_modules =
+    hermes_router.api
+    hermes_router.gate
+    hermes_router.passes
+    hermes_router.features
+    hermes_router.lanes
 allow_indirect_imports = True
 
 [importlinter:contract:core-no-layers]
@@ -297,6 +311,7 @@ forbidden_modules =
     hermes_router.passes
     hermes_router.features
     hermes_router.lanes
+    hermes_router.pipeline
 allow_indirect_imports = True
 # M02-14: the same three direct core -> features/gate late-binds that
 # core-purity exempts (E1, E2, E3) are also forbidden here, and an
@@ -333,7 +348,6 @@ type = forbidden
 source_modules =
     hermes_router.features
     hermes_router.features.banners
-    hermes_router.features.banners.emit_fields
     hermes_router.features.banners.frame
     hermes_router.features.banners.kinds
     hermes_router.features.banners.lifecycle

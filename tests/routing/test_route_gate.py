@@ -304,7 +304,7 @@ def test_audit_delivery_is_gate_branch_not_bypass(monkeypatch):
     """
     from hermes_router import completion_audit as _ca
     from hermes_router import pre_render as _pr
-    from hermes_router.features.banners import unified_inject as _ui
+    from hermes_router.pipeline.emit import inject as _ui
     from hermes_router.passes import dispatcher_pre as _dp
 
     assert not hasattr(_dp, "_audit_delivery_pass"), \

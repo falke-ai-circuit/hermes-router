@@ -16,7 +16,7 @@ import sqlite3
 
 from hermes_router import decision as d
 from hermes_router import decision_extract as dx
-from hermes_router.features.banners import emit_fields as ef
+from hermes_router.kernel.schema import fields as ef
 
 PARSED = {
     "options": [
@@ -92,7 +92,7 @@ def test_3_empty_anchor_emits_no_goal_or_task():
 # ---------------------------------------------------------------------------
 
 def test_4_milestone_alias_still_validates():
-    assert ef.FIELD_ALIASES["MILESTONE"] == "TASK"
+    assert ef.FIELD_ALIASES["decision"]["DECISION.MILESTONE"] == "DECISION.TASK"
     old_block = (
         "%s**READ** the ask\n"
         "%s**DECISION.GOAL** the original goal\n"

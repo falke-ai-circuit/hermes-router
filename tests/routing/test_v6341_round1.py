@@ -35,9 +35,9 @@ from hermes_router import pre_render as pr  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import debug_banner as DB  # noqa: E402
 from hermes_router import route_gate  # noqa: E402
-from hermes_router.features.banners import emit_envelope as ee  # noqa: E402
+from hermes_router.kernel.schema import envelope as ee  # noqa: E402
 from hermes_router.features.banners import turn_record as TR  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 SID = "v6341-r1"

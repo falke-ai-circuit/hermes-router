@@ -24,69 +24,12 @@ import json
 import re
 from typing import Any, Dict, List, Tuple
 
-SCHEMA = "EMIT-FIELDS/2"
-
-#: Shared fields, in render order. Each has ONE meaning on every lane (a
-#: label whose meaning is lane-dependent is not shared — it is a lane word
-#: wearing a shared name, which is the SNR leak this set exists to stop).
-#:   READ   — the ask as this lane read it
-#:   TAKE   — the lane's one-line answer (its verdict, not its reasoning)
-#:   SHADOW — the worst-case reading / the biggest risk it sees
-#:   LIMITS — what it could not verify
-#:   DIALS  — scope/rigour adjustments, when it moved them
-SHARED_FIELDS: Tuple[str, ...] = (
-    "READ", "TAKE", "SHADOW", "LIMITS", "DIALS")
-
-#: Canonical name for a lane-local alias. Render keeps the lane's word.
-#: MILESTONE -> TASK: the decision lane renamed DECISION.MILESTONE to
-#: DECISION.TASK (v6.34.7); a block written with the old name still validates.
-#: O1 (M01B-15 / owner ruling 2026-12-25): canonical LEVERAGE, alias EXPLOIT.
-#: Every entry is an INTERCHANGEABLE PAIR: both words validate, and the lane
-#: group names the canonical one (uncensored declares LEVERAGE first,
-#: decision declares DECISION.TASK). The pair is symmetric on purpose — the
-#: legacy MILESTONE->TASK rename rides the same table.
-FIELD_ALIASES: Dict[str, str] = {"LEVERAGE": "EXPLOIT", "MILESTONE": "TASK"}
-
-#: Declared lane groups (dotted labels). Anything not here is not a field.
-LANE_FIELDS: Dict[str, Tuple[str, ...]] = {
-    "frontier": (
-        "FRONTIER.POV.PRACTITIONER",
-        "FRONTIER.POV.OUTSIDER",
-        "FRONTIER.POV.SKEPTIC",
-        "FRONTIER.POV.WORLD-KNOWLEDGE",
-        "FRONTIER.POV.PERSON",
-        "FRONTIER.ADVERSARIAL.STRONGEST_OBJECTION",
-        "FRONTIER.ADVERSARIAL.FAILURE_MODE",
-        "FRONTIER.ADVERSARIAL.P_FAILURE",
-        "FRONTIER.SENSE_CHECK.RESULT_PLAUSIBLE",
-        "FRONTIER.SENSE_CHECK.ABSURDITIES",
-        "FRONTIER.SENSE_CHECK.CONFIDENCE",
-        "FRONTIER.CLAIM.EXPLORER",
-        "FRONTIER.CLAIM.VERIFIER",
-        "FRONTIER.CLAIM.SKEPTIC",
-        "FRONTIER.CLAIM.OPERATOR",
-        "FRONTIER.GATES",
-        "FRONTIER.WINNING",
-    ),
-    "decision": ("DECISION.GOAL", "DECISION.TASK",
-                 "DECISION.OPTIONS", "DECISION.WEIGHTS", "DECISION.CHOICE",
-                 "DECISION.CONFIDENCE", "DECISION.FORK", "DECISION.FRAME"),
-    #: M01B-25: DOMAIN and STATUS are RENDER/1 document labels — the render
-    #: contract's own vocabulary (unc_template._LABELS parses them, and the
-    #: header carries both atoms). Declaring them here closes the gap between
-    #: what the unc render can emit and what the envelope accepts: a render
-    #: that writes `▌**DOMAIN** cyber_offensive` was refused as
-    #: undeclared_field:DOMAIN and the whole pre_render block was dropped.
-    "uncensored": ("LEVERAGE", "EXPLOIT", "ASSIMILATION", "BODY",
-                   "DOMAIN", "STATUS"),
-}
-
-#: R1 (v6.34.11 D8; EMIT-SCHEMA-2 §4.1): the audit carrier may carry a stashed
-#: uncensored POST measurement — audit composes `frontier ∪ uncensored`, so
-#: ASSIMILATION is a legal audit field. A NEW tuple; `frontier` is untouched.
-LANE_FIELDS["audit"] = LANE_FIELDS["frontier"] + LANE_FIELDS["uncensored"]
-
-GLYPH = "\u258c"
+#: M03-02 (EMIT-SCHEMA-2 §4.7): the frozen declarations live in ONE module —
+#: declarations.py — and are imported here. No literal is re-declared.
+from .declarations import (
+    ACCEPTED_SCHEMA_TOKENS, FIELD_ALIASES, GLYPH, LANE_FIELDS,
+    REQUIRED_BY_LANE, SCHEMA_FIELDS_LEGACY as SCHEMA, SHARED_FIELDS,
+    compose_lane)
 
 #: `▌**LABEL** value` / `> **LABEL** value` — one grammar for every lane.
 FIELD_RE = re.compile(
@@ -181,7 +124,10 @@ def fields_dict(text: Any) -> Dict[str, str]:
 def declared_labels(lane: Any) -> frozenset:
     """Every label this lane may emit: the shared spine + its lane group.
 
-    Aliases (LEVERAGE -> EXPLOIT) are accepted verbatim and count as declared.
+    Aliases are accepted PER LANE, never globally (EMIT-SCHEMA-2 §7 V3):
+    FIELD_ALIASES maps a compose lane to {alias full label -> canonical}, and
+    an alias counts as declared only when its canonical label is declared on
+    THIS lane (canonical LEVERAGE / alias EXPLOIT per §14:624).
     BODY is the schema's universal trailer label (every lane's compose emits
     it) and is declared on every lane (v6.34.5 G3b: the frontier prose
     fallback wraps its text as one BODY field).
@@ -190,30 +136,18 @@ def declared_labels(lane: Any) -> frozenset:
     try:
         ln = str(lane or "").strip().lower()
         lane_group = LANE_FIELDS.get(ln, ())
-        # Aliases are declared bare for bare-label lanes (LEVERAGE -> EXPLOIT) and
-        # under the lane's dotted prefix for qualified lanes (DECISION.MILESTONE
-        # -> DECISION.TASK), so a block written with the old name still validates.
-        prefixes = {lab.rsplit(".", 1)[0] for lab in lane_group if "." in lab}
-        aliases = set(FIELD_ALIASES) | set(FIELD_ALIASES.values())
-        for pref in prefixes:
-            for a, b in FIELD_ALIASES.items():
-                for x, y in ((a, b), (b, a)):
-                    if "%s.%s" % (pref, y) in lane_group:
-                        aliases.add("%s.%s" % (pref, x))
-        return frozenset(set(SHARED_FIELDS) | set(lane_group)
-                         | aliases | {"BODY"})
+        base = set(SHARED_FIELDS) | set(lane_group) | {"BODY"}
+        aliases = set()
+        for alias, canonical in FIELD_ALIASES.get(ln, {}).items():
+            if canonical in base:
+                aliases.add(alias)
+        return frozenset(base | aliases)
     except Exception:  # noqa: BLE001
         return frozenset(SHARED_FIELDS) | {"BODY"}
 
 
-def validate(lane: Any, text: Any) -> List[str]:
-    """Errors for a lane's field block. NEVER rewrites the text.
-
-    The render edge validates; it does not transform — the bytes the model
-    was handed and the bytes the reader sees are the same bytes.  A label
-    that is not declared for this lane is an error the display row records,
-    not a rewrite.
-    """
+def _grammar_errors(lane: Any, text: Any) -> List[str]:
+    """The block grammar + declared-label errors (no requiredness)."""
     errors: List[str] = []
     try:
         allowed = declared_labels(lane)
@@ -225,6 +159,91 @@ def validate(lane: Any, text: Any) -> List[str]:
     except Exception:  # noqa: BLE001 — a schema never costs a block
         return errors
     return errors
+
+
+def validate(lane: Any, text: Any) -> List[str]:
+    """Errors for a lane's field block. NEVER rewrites the text.
+
+    The render edge validates; it does not transform — the bytes the model
+    was handed and the bytes the reader sees are the same bytes.  A label
+    that is not declared for this lane is an error the display row records,
+    not a rewrite.  Legacy errors-only entry point; `check()` is the ONE
+    validator with requiredness + schema token (EMIT-SCHEMA-2 §4.6).
+    """
+    return _grammar_errors(lane, text)
+
+
+_SCHEMA_TOKEN_RE = re.compile(r"EMIT-[A-Z]+/\d+")
+
+
+def _schema_token(text: Any) -> str:
+    """The schema token on the block's first non-empty header line, or ''."""
+    try:
+        for line in str(text or "").replace("\r\n", "\n").split("\n"):
+            if not line.strip():
+                continue
+            m = _SCHEMA_TOKEN_RE.search(line)
+            return m.group(0) if m else ""
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _has_body(text: Any) -> bool:
+    """Is a BODY section present? Marker `▌**BODY**` or non-field body text.
+
+    BODY requiredness is read from the body section, never on parse_fields
+    pairs (§4.1 R2: parse_fields drops empty-value marker lines).
+    """
+    try:
+        raw = str(text or "").replace("\r\n", "\n")
+        if "**BODY**" in raw:
+            return True
+        for line in raw.split("\n"):
+            s = line.strip()
+            if not s or FIELD_RE.match(s) or s.startswith(("[", "HERMES-ROUTER")):
+                continue
+            return True
+        return False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def check(lane: Any, text: Any) -> Tuple[int, List[str]]:
+    """THE ONE validator (EMIT-SCHEMA-2 §4.6): `(n_fields, errors)`.
+
+    - grammar + declared labels (per-lane aliases, §7 V3);
+    - required-missing per lane as `required_missing:<LABEL>` (§4.1/§4.2);
+      BODY is tested on the body section, never as a field pair;
+    - header schema token: `EMIT-ENVELOPE/2`, absent, `EMIT-FIELDS/2`,
+      `EMIT-ENVELOPE/1` pass; any other token appends
+      `schema_version:<token>`.
+    `ok = (n_fields > 0) and not errors` — computed by the caller (one
+    definition, §4.6). Never raises, never rewrites.
+    """
+    errors: List[str] = []
+    n_fields = 0
+    try:
+        pairs = parse_fields(text)
+        n_fields = len(pairs)
+        errors.extend(_grammar_errors(lane, text))
+        ln = compose_lane(str(lane or "").strip().lower())
+        present = set()
+        for lab, _v in pairs:
+            present.add(lab)
+            present.add(FIELD_ALIASES.get(ln, {}).get(lab, lab))
+        for lab in REQUIRED_BY_LANE.get(ln, ()):
+            if lab == "BODY":
+                if not _has_body(text):
+                    errors.append("required_missing:BODY")
+            elif lab not in present:
+                errors.append("required_missing:%s" % lab)
+        token = _schema_token(text)
+        if token and token not in ACCEPTED_SCHEMA_TOKENS:
+            errors.append("schema_version:%s" % token)
+    except Exception:  # noqa: BLE001 — a schema never costs a block
+        return n_fields, errors
+    return n_fields, errors
 
 
 def _exhaust_json(lines: List[str], i: int) -> Tuple[Any, int]:

@@ -54,7 +54,7 @@ def _seam(monkeypatch):
     # v6.34.0: the unified injector is turn-bound (turn 0 = unknown => no
     # injection at all), so the driven turn needs a positive turn id.
     from hermes_router import pre_render as _pr_t
-    from hermes_router.features.banners import unified_inject as _ui_t
+    from hermes_router.pipeline.emit import inject as _ui_t
     _ui_t.reset_state()
     _pr_t.clear_state()
     monkeypatch.setattr(_pr_t, "_turn_id", lambda sid: 1)

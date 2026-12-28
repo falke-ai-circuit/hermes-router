@@ -43,7 +43,7 @@ from hermes_router import router_core  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
 from hermes_router.core import turn_provenance as prov  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 from hermes_router.gate import orchestration as orch  # noqa: E402
 
 ASK = "write the assimilation block for the uncensored lane"

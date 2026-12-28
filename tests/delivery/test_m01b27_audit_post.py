@@ -42,8 +42,8 @@ from hermes_router import reask  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import state  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 from hermes_router.gate import orchestration as orch  # noqa: E402
 
 SID = "m01b27-ap"

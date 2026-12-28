@@ -34,7 +34,7 @@ from hermes_router import pre_render as pr  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 try:  # 1de48ea (pre-6.34.0) has no unified injector: the pins below then FAIL
-    from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+    from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 except Exception:  # noqa: BLE001 — parent-bite: fail by assertion, not ImportError
     ui = None  # type: ignore[assignment]
 

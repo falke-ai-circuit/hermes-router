@@ -59,7 +59,7 @@ def test_provenance_is_absent_when_there_is_no_evidence_rather_than_fabricated()
 
 
 def test_dials_arrive_as_words_and_a_small_dial_reads_as_steady():
-    from hermes_router.features.banners import emit_fields as ef
+    from hermes_router.kernel.schema import fields as ef
     block = dx.render(PARSED, basis="  from: run pytest -> 1 failed")
     dials = ef.fields_dict(block).get("DIALS") or ""
     assert "scope=narrow" in dials, block

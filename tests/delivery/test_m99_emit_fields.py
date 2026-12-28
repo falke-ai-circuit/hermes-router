@@ -1,7 +1,7 @@
 """M99 — EMIT-FIELDS/1: one field schema for every lane's render block."""
 import pytest
 
-from features.banners import emit_fields as ef
+from kernel.schema import fields as ef
 
 SAMPLE = """[HIGHER-SELF ORIENTATION TURN | FRONTIER-DERIVED | PROVENANCE-LOGGED]
 [MESSAGE FROM YOUR HIGHER SELF - the part of you]
@@ -74,7 +74,7 @@ def test_shared_names_are_declared():
     assert ef.SCHEMA == "EMIT-FIELDS/2"
     for name in ("READ", "TAKE", "SHADOW", "LIMITS", "DIALS"):
         assert name in ef.SHARED_FIELDS
-    assert ef.FIELD_ALIASES["LEVERAGE"] == "EXPLOIT"
+    assert ef.FIELD_ALIASES["uncensored"]["EXPLOIT"] == "LEVERAGE"
     assert "FRONTIER.POV.SKEPTIC" in ef.LANE_FIELDS["frontier"]
     assert "DECISION.CONFIDENCE" in ef.LANE_FIELDS["decision"]
     assert "DECISION.CHOICE" in ef.LANE_FIELDS["decision"]
@@ -90,9 +90,18 @@ def test_validate_flags_undeclared_and_never_rewrites():
 
 
 def test_validate_accepts_the_lane_group_and_aliases():
+    # M03-02 (EMIT-SCHEMA-2 §7 V3): aliases are PER LANE — EXPLOIT is the
+    # uncensored/audit alias of LEVERAGE, DECISION.MILESTONE the decision
+    # alias of DECISION.TASK; neither is accepted on the other's lane.
     blk = ("\u258c**READ** x\n\u258c**DECISION.CHOICE** opt-2\n"
            "\u258c**DECISION.CONFIDENCE** 0.74\n\u258c**EXPLOIT** none")
-    assert ef.validate("decision", blk) == []
+    errs = ef.validate("decision", blk)
+    assert "undeclared_field:EXPLOIT" in errs
+    ok_dec = ("\u258c**READ** x\n\u258c**DECISION.CHOICE** opt-2\n"
+              "\u258c**DECISION.MILESTONE** ship")
+    assert ef.validate("decision", ok_dec) == []
+    ok_unc = "\u258c**READ** x\n\u258c**EXPLOIT** none"
+    assert ef.validate("uncensored", ok_unc) == []
 
 
 def test_sense_check_json_becomes_fields():

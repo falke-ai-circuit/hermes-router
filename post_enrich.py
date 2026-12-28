@@ -363,7 +363,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
             ]}
             n_inj = 0
             try:
-                from .features.banners import unified_inject as _ui
+                from .pipeline.emit import inject as _ui
 
                 n_inj = _ui._inject(request, sid, turn_id=turn_id,
                                     seam="llm_request", log=log,

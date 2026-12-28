@@ -156,7 +156,7 @@ def test_frame_index_measures_the_transcript_not_our_own_injection(monkeypatch):
     assert len(req["messages"]) == before + 1, "the standing contract only"
     assert rl._FENCE_HEAD not in str(req["messages"][-1].get("content") or "")
     from hermes_router import pre_render as pr
-    from hermes_router.features.banners import emit_fields as ef
+    from hermes_router.kernel.schema import fields as ef
     mat = pr.read_lane_material("g9", "decision", turn_bound=False).get("text") or ""
     assert rl._FENCE_HEAD not in mat, "lane material is unfenced; the carrier owns the fence"
     mf = ef.fields_dict(mat)
@@ -183,7 +183,7 @@ def test_delivery_log_carries_the_block_machine_readably(monkeypatch):
     rl.clear()
     rl.run_on_request(_req(), session_id="g7", cfg=ON)
     assert seen.get("top_kind") in ("edit", "read")
-    from hermes_router.features.banners import emit_fields as ef
+    from hermes_router.kernel.schema import fields as ef
     block = json.loads(seen["block"])
     # R71: the frame replaced the bare "adjust:" line. The block must still carry the
     # distribution and the dials in a form the log can be rebuilt from.
@@ -199,7 +199,7 @@ def test_mindset_dials_reach_the_block_in_signed_form(monkeypatch):
                                                     "scope": {"score": 0},
                                                     "rigour": {"score": 4}}})
     rl.clear()
-    from hermes_router.features.banners import emit_fields as ef
+    from hermes_router.kernel.schema import fields as ef
     block = rl.fire("m1", "terminal", BODY, ON, ask="fix it")
     # R71: dials ship as a word plus the signed value - the word so the model can act on
     # it, the value so the reading stays auditable.

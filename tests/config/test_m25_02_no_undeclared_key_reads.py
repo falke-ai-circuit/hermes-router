@@ -68,7 +68,7 @@ ACCESSOR_RECEIVERS = {"config_access", "_ca", "ca", "_schema"}
 WRAPPER_RECEIVERS = {
     # element_citation.enabled()/max_chars, pre_render knobs, unified_inject knobs
     "_section": {"element_citation.py", "pre_render.py",
-                 "features/banners/unified_inject.py"},
+                 "pipeline/emit/inject.py"},
     # debug_banner.level(), lifecycle banner-capture wait, router_core knobs
     "_banner_section": {"debug_banner.py", "features/banners/lifecycle.py",
                         "router_core.py"},
@@ -109,7 +109,7 @@ UNRESOLVED_PASSTHROUGH = {
     ("features/envelope/unified.py", "get"),
     ("decision.py", "get"),             # _cfg().get(<runtime key>)
     ("decision_midturn.py", "get"),     # same, mid-turn mirror
-    ("features/banners/unified_inject.py", "get"),
+    ("pipeline/emit/inject.py", "get"),
     ("pre_render.py", "get"),
 }
 

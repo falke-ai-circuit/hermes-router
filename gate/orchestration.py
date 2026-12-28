@@ -575,7 +575,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 return
             _unified_emit_done[0] = True
             try:
-                from ..features.banners import unified_inject as _ui
+                from ..pipeline.emit import inject as _ui
                 _sid_u = _hub()._session_id_from_context(**context)
                 _n_u = _ui.inject_turn_emit(
                     request, _sid_u, turn_id=_ui._turn_id(_sid_u),
@@ -1679,7 +1679,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
     # later call can be named as late — one `late_emit` row per such block,
     # excluded from any same-turn claim. Fail-open.
     try:
-        from ..features.banners import unified_inject as _ui_close
+        from ..pipeline.emit import inject as _ui_close
 
         _ui_close.finalize_turn(str(session_id or ""),
                                 log=lambda *a, **k: _hub()._log_route(*a, **k))
@@ -2192,7 +2192,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _pe_audit_edge = ""
                 try:
                     from .. import completion_audit as _ca_edge
-                    from ..features.banners import unified_inject as _ui_edge
+                    from ..pipeline.emit import inject as _ui_edge
                     _pe_wm_ctx = dict(context or {})
                     _pe_wm_ctx.setdefault("session_id", session_id)
                     _pe_edge_facts = _ca_edge.post_edge_facts(
@@ -5022,7 +5022,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 except Exception:  # noqa: BLE001 — telemetry only
                     pass
             try:
-                from ..features.banners import unified_inject as _ui_mt
+                from ..pipeline.emit import inject as _ui_mt
 
                 _tid_mt = _ui_mt._turn_id(str(session_id or ""))
                 modified = _hub().copy.deepcopy(request)
@@ -5399,7 +5399,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
         # v6.34.0 D2/D3: ONE carrier per provider call — every pending lane
         # block (frontier advisory, midturn advisory, audit anticipate) rides it.
         try:
-            from ..features.banners import unified_inject as _ui_an
+            from ..pipeline.emit import inject as _ui_an
 
             _tid_an = _ui_an._turn_id(str(session_id or ""))
             _n_an = _ui_an.inject_turn_emit(

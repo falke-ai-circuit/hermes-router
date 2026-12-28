@@ -40,7 +40,7 @@ from hermes_router import reflex_lane as rl  # noqa: E402
 from hermes_router import router_core  # noqa: E402
 from hermes_router import block_capture as bc  # noqa: E402
 from hermes_router import completion_audit as ca  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 
 TOOL_FORK = ("harness verdict — which one should we pick?\n"
              "a) redis\nb) memcached\nc) sqlite — weigh the tradeoffs")
@@ -76,7 +76,7 @@ def _clean(monkeypatch, tmp_path):
 def test_m1_decision_midturn_mid_row(monkeypatch):
     """The on_llm_execution flush path notes the advisory as lane material and
     the unified injector writes the midturn seam row with seam=llm_execution."""
-    from hermes_router.features.banners import emit_fields as ef
+    from hermes_router.kernel.schema import fields as ef
 
     sid = "mx2-midturn"
     dmt.reset_midturn()

@@ -1512,7 +1512,7 @@ def _wire_shown_sha_port() -> None:
     time, so a monkeypatch on it (tests/routing/test_v6341_round1.py) still
     reaches the injector's parity oracle. Import stays function-local.
     """
-    from ..features.banners import unified_inject as _ui
+    from ..pipeline.emit import inject as _ui
 
     def _shown_sha_port(lane: str, material: str, session_id: str = "",
                         blocks=None) -> str:

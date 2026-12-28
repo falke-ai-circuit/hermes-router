@@ -48,7 +48,7 @@ from hermes_router import decision  # noqa: E402
 from hermes_router import decision_midturn as dmt  # noqa: E402
 from hermes_router import pre_render as pr  # noqa: E402
 from hermes_router import router_core  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 
 SID = "m01b33-dm"
 ASK = ("Should we ship the router fix now or revert the merge? "

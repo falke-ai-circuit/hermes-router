@@ -28,7 +28,7 @@ MAP_FILE = os.path.join("docs", "structure-map.tsv")
 
 # The r8 census areas (tests/ is not a production area).
 AREAS = ("core", "features", "gate", "api", "scripts", "passes", "tools",
-         "benchmarks", "lanes", "kernel")
+         "benchmarks", "lanes", "kernel", "pipeline")
 
 # Rows whose target path == src, measured at M02-10 (25/139 = 18.0%): the 25
 # that r8's Appendix A already puts at their destination, of which ten are the

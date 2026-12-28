@@ -43,9 +43,9 @@ from hermes_router import block_capture as bc  # noqa: E402
 from hermes_router import completion_audit as ca  # noqa: E402
 from hermes_router import pre_render as pr  # noqa: E402
 from hermes_router import state  # noqa: E402
-from hermes_router.features.banners import emit_envelope as ee  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
-from hermes_router.features.banners import unified_inject as ui  # noqa: E402
+from hermes_router.kernel.schema import envelope as ee  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
+from hermes_router.pipeline.emit import inject as ui  # noqa: E402
 
 SID = "m01b25-pin"
 

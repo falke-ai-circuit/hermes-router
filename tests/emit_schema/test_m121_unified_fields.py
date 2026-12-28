@@ -33,7 +33,7 @@ from hermes_router import decision as dec  # noqa: E402
 from hermes_router import decision_midturn as dmt  # noqa: E402
 from hermes_router import povs  # noqa: E402
 from hermes_router import unc_template as uct  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
 
 FRONTIER_MATERIAL = (
     "▌**READ** normalize the emit blocks\n"
@@ -131,7 +131,7 @@ def test_d4_frontier_emit_carrier_carries_the_noted_bytes(monkeypatch):
     `inject_platform_rule` at the note site. The ONE unified carrier carries
     the SAME bytes the lane-material store recorded (one compose builder)."""
     from hermes_router import pre_render as _pr
-    from hermes_router.features.banners import unified_inject as _ui
+    from hermes_router.pipeline.emit import inject as _ui
 
     sid = "m121-d4"
     _ui.reset_state()

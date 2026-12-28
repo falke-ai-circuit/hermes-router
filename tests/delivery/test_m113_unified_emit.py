@@ -35,7 +35,7 @@ import pytest  # noqa: E402
 
 from hermes_router import decision_midturn as dmt  # noqa: E402
 from hermes_router import frames, pre_render  # noqa: E402
-from hermes_router.features.banners import emit_fields as ef  # noqa: E402
+from hermes_router.kernel.schema import fields as ef  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 SID = "m113-unified-emit"
