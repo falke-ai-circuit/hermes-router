@@ -1,4 +1,4 @@
-# Module map (measured at 80c580f, M108; rows for emit_fields, decision_midturn, pre_render and registration refreshed at af170cd, M115; kernel/schema rows for fields/envelope added by M02B-03 S2a; kernel/contracts/ports.py added by M02B-05 S2b; kernel/state/skills_index.py added by M02B-07 D1)
+# Module map (measured at 80c580f, M108; rows for emit_fields, decision_midturn, pre_render and registration refreshed at af170cd, M115; kernel/schema rows for fields/envelope added by M02B-03 S2a; kernel/contracts/ports.py added by M02B-05 S2b; kernel/state/skills_index.py added by M02B-07 D1; kernel/state/tools_index.py added by M02B-09 D2)
 
 Every non-test module in the repository, with size/AST columns generated from
 the tree and a one-sentence responsibility verified against the code. The
@@ -84,6 +84,7 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 | `kernel/schema/fields.py` | 27.8 | 646 | 12/0 | EMIT-FIELDS/2 field schema (moved from features/banners/emit_fields.py, M02B-03 S2a): `normalise()`, `validate()`, the one builder `compose()` + `strip_envelope()`. |
 | `kernel/schema/envelope.py` | 12.6 | 329 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks (moved from features/banners/emit_envelope.py, M02B-03 S2a); `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
 | `kernel/contracts/ports.py` | 1.9 | 41 | 0/1 | L0 port protocol `ShownSha` (r8 E16, M02B-05 S2b): typed display-edge reader the emit injector's parity oracle takes from the composition root (`gate/registration._wire_shown_sha_port`); the injector never imports gate. |
+| `kernel/state/tools_index.py` | 3.9 | 105 | 3/0 | Request tools index reader for `context.tools` (EMIT-SCHEMA-2 §3.2, D2, M02B-09): `tool_names()`, `tool_index()` — `tools[]` → `function.name` (flat `name` tolerated), sorted names one per line, deduped, capped 60 names / 1200 chars, absent/malformed → `[]` / `""`, never raises (§3 C4); names only, no descriptions/schemas. |
 | `kernel/state/skills_index.py` | 4.8 | 135 | 4/0 | Profile skills index reader for `context.card.procedures` (EMIT-SCHEMA-2 §3.1, D1, M02B-07): `skill_names()`, `skill_index()` — sorted names one per line, frontmatter `name:` else dir name, capped 40 names / 1200 chars, missing dir → `[]` / `""`, never raises (§3 C4). |
 
 Pending in `kernel/contracts/ports.py` (r9 §1; no call site yet, not invented):
