@@ -63,7 +63,7 @@ def test_p1b_block_requires_the_header_line_first():
     assert "no preamble" in blk
     assert blk.splitlines()[0] == (
         "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · "
-        "<domain> · <status>")
+        "<domain> · <status> · EMIT-ENVELOPE/2")
     assert "A render that does not start with the header line is invalid." not in blk
 
 

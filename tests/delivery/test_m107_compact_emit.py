@@ -86,7 +86,7 @@ def test_p2_compact_block_shape_and_caps():
         assert status in text, status
     assert text.splitlines()[0] == (
         "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · "
-        "<domain> · <status>")
+        "<domain> · <status> · EMIT-ENVELOPE/2")
     assert "≤120" in text  # READ
     assert "≤200" in text  # SHADOW
     assert "≤240" in text  # LEVERAGE

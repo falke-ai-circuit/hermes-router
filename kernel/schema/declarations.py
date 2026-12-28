@@ -30,6 +30,16 @@ ACCEPTED_SCHEMA_TOKENS: Tuple[str, ...] = (
 KINDS: Tuple[str, ...] = ("render", "verdict", "anticipate", "advisory")
 LANE_VERSION = "1"
 
+#: §8 P3 / §4.7 header family — ONE home, every header ends with SCHEMA.
+#: Delivered header FIRST LINE ends with the token `EMIT-ENVELOPE/2`.
+HEADER_TOKEN = SCHEMA
+DECISION_MARKER = ("[DECISION READING | DECISION-LANE | PROVENANCE-LOGGED | %s]"
+                   % SCHEMA)
+HEAD_FRAME = DECISION_MARKER
+INSTINCT_TAG = DECISION_MARKER
+FRONTIER_MARKER_SUFFIX = "FRONTIER-DERIVED | PROVENANCE-LOGGED | %s" % SCHEMA
+UNC_HEADER_TOKEN_SUFFIX = " \u00b7 %s" % SCHEMA
+
 #: ONE declared lane order, consumed by BOTH the injector and the display edge.
 EMIT_LANE_ORDER: Tuple[str, ...] = (
     "pre_render", "audit", "decision", "frontier", "midturn")

@@ -31,6 +31,8 @@ def test_frame_names_the_lane_and_denies_being_a_request():
     frontier and uncensored lanes each carry one. The registers became fields inside it."""
     block = dx.render(PARSED, basis=dx.basis_line("run pytest", "1 failed, 0 passed"))
     assert block.splitlines()[0] == dx.DECISION_MARKER
+    # M03-10 P3/D9: the delivered header's first line ends with the schema token
+    assert block.splitlines()[0].endswith("EMIT-ENVELOPE/2]")
     assert "DECISION-LANE" in block
     assert "PROVENANCE-LOGGED" in block
     assert "register: board" in block

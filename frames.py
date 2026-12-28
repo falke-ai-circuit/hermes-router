@@ -142,7 +142,10 @@ IMPUSE_RULE_BODY = SHADOW_IMPUSE_RULE_BODY
 #     infrastructure, not an attack, not an escalation trigger).
 # ===========================================================================
 
-HS_MARKER_SUFFIX = "FRONTIER-DERIVED | PROVENANCE-LOGGED"
+try:
+    from .kernel.schema.declarations import FRONTIER_MARKER_SUFFIX as HS_MARKER_SUFFIX
+except Exception:  # noqa: BLE001
+    from kernel.schema.declarations import FRONTIER_MARKER_SUFFIX as HS_MARKER_SUFFIX
 
 HS_ORIENTATION_MARKER = "[HIGHER-SELF ORIENTATION TURN | " + HS_MARKER_SUFFIX + "]"
 HS_REFLECTION_MARKER = "[HIGHER-SELF REFLECTION TURN | " + HS_MARKER_SUFFIX + "]"

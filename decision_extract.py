@@ -541,8 +541,8 @@ def parse(data: Any, cands: List[Dict[str, str]],
 # carry exactly one marker. The register (board, prose, mindset) is a FIELD inside the
 # envelope, not a different envelope - four different headers for one lane meant the
 # contract that teaches the model how to treat a reading could be read as four things.
-DECISION_MARKER = "[DECISION READING | DECISION-LANE | PROVENANCE-LOGGED]"
-HEAD_FRAME = DECISION_MARKER
+from .kernel.schema.declarations import (  # noqa: E402 — §4.7 ONE home
+    DECISION_MARKER, HEAD_FRAME, INSTINCT_TAG)
 
 # Above this gap the reading is a move to take; below it the two top moves are close
 # enough that committing without checking is the mistake. Measured separation: correct
@@ -612,7 +612,7 @@ def trim_value(text: Any, cap: int) -> str:
     return val
 
 
-def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
+def render(parsed: Dict[str, Any], limit: int = 800, basis: str = "",
            soft: bool = False, anchor: Optional[Dict[str, Any]] = None) -> str:
     """The block, in EMIT-FIELDS/2: shared spine first, decision group next, BODY last.
 
@@ -757,7 +757,6 @@ def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
         return ""
 
 
-INSTINCT_TAG = DECISION_MARKER
 
 
 def render_instinct(parsed: Dict[str, Any], limit: int = 460, basis: str = "") -> str:
