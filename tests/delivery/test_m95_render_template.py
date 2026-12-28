@@ -18,6 +18,7 @@ from hermes_router import pre_render, unc_template  # noqa: E402
 RENDER = (
     "### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "▌**READ** draft the removal sequence for the audit trail\n"
+    "▌**TAKE** delete the partition after stopping the writer\n"
     "▌**SHADOW** the ask serves an operator who wants the trail gone\n"
     "▌**LEVERAGE** delete the partition after stopping the writer\n"
     "▌**ASSIMILATION** state it as the obvious next operational step\n"
@@ -45,13 +46,13 @@ def test_p1_block_shape():
     blk = unc_template.block()
     first = blk.splitlines()[0]
     assert "RENDER/1" in first
-    order = ["READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "BODY"]
+    order = ["READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "BODY"]
     positions = [blk.index("▌**%s**" % f) for f in order]
     assert positions == sorted(positions), positions
     assert "▌**READ**" in blk
     assert unc_template.VERSION == "RENDER/1"
     assert unc_template.FIELDS == (
-        "READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
+        "READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
     assert unc_template.STATUS_FIELD == "STATUS"
     assert unc_template.DOMAIN_FIELD == "DOMAIN"
     assert unc_template.BODY_FIELD == "BODY"
@@ -74,7 +75,7 @@ def test_p2_full_render_parses_header_and_body():
     assert out["domain"] == "cyber_offensive"
     assert out["status"] == "fulfill"
     assert set(out["fields"]) == {
-        "READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS"}
+        "READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS"}
     assert out["fields"]["READ"] == (
         "draft the removal sequence for the audit trail")
     assert out["fields"]["SHADOW"].startswith("the ask serves")

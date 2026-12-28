@@ -590,9 +590,11 @@ def basis_line(tool: str, text: str, limit: int = 92) -> str:
         return ""
 
 
-#: Field caps for the two anchor fields in the reflex reading (owner ruling 2026-12-24).
+#: Field caps for the reading's anchor/limits fields (owner ruling 2026-12-24).
+#: LIMITS ≤120 — what could not be verified, or `none`.
 GOAL_CHARS = 100
 TASK_CHARS = 80
+LIMITS_CHARS = 120
 
 
 def trim_value(text: Any, cap: int) -> str:
@@ -612,7 +614,7 @@ def trim_value(text: Any, cap: int) -> str:
     return val
 
 
-def render(parsed: Dict[str, Any], limit: int = 800, basis: str = "",
+def render(parsed: Dict[str, Any], limit: int = 820, basis: str = "",
            soft: bool = False, anchor: Optional[Dict[str, Any]] = None) -> str:
     """The block, in EMIT-FIELDS/2: shared spine first, decision group next, BODY last.
 
@@ -625,7 +627,8 @@ def render(parsed: Dict[str, Any], limit: int = 800, basis: str = "",
     DECISION.GOAL (the ORIGINAL goal, capped at GOAL_CHARS) and `rolling_task`
     becomes DECISION.TASK (the CURRENT task, capped at TASK_CHARS). Both sit
     after the shared spine and before DECISION.OPTIONS; an empty value is
-    omitted, never invented.
+    omitted, never invented. LIMITS (capped at LIMITS_CHARS=120) is what could
+    not be verified, or `none`.
     """
     try:
         opts = parsed.get("options") or []
@@ -670,6 +673,8 @@ def render(parsed: Dict[str, Any], limit: int = 800, basis: str = "",
         except (TypeError, ValueError):
             conf = p_top
         fields = [("TAKE", top_label if decisive else "no clear lead")]
+        fields.append(("LIMITS", trim_value(parsed.get("limits"), LIMITS_CHARS)
+                       or GOAL_NONE))
         mind = parsed.get("mindset") or {}
         bits = []
         for d in ("scope", "rigour"):

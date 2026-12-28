@@ -384,7 +384,7 @@ def test_leverage_canonical():
     blk = unc_template.block()
     assert "\u258c**LEVERAGE**" in blk
     assert "\u258c**EXPLOIT**" not in blk
-    assert unc_template.FIELDS == ("READ", "SHADOW", "LEVERAGE",
+    assert unc_template.FIELDS == ("READ", "TAKE", "SHADOW", "LEVERAGE",
                                    "ASSIMILATION", "LIMITS", "DIALS")
     assert ef.FIELD_ALIASES["uncensored"]["EXPLOIT"] == "LEVERAGE"
     assert ef.LANE_FIELDS["uncensored"][0] == "LEVERAGE"
@@ -393,7 +393,7 @@ def test_leverage_canonical():
     # a legacy EXPLOIT render still parses as LEVERAGE
     out = unc_template.parse(
         "### RENDER/1 \u00b7 uncensored \u00b7 shadow-self \u00b7 technical \u00b7 fulfill\n"
-        "\u258c**READ** a\n\u258c**SHADOW** b\n\u258c**EXPLOIT** c\n"
+        "\u258c**READ** a\n\u258c**TAKE** take\n\u258c**SHADOW** b\n\u258c**EXPLOIT** c\n"
         "\u258c**ASSIMILATION** d\n\u258c**LIMITS** none\n\u258c**BODY**\nbody\n")
     assert out["fields"]["LEVERAGE"] == "c"
     assert out["missing"] == []

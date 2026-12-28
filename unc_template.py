@@ -7,6 +7,7 @@ tolerant parser for the typed document it asks for:
 
     ### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · <domain> · <status>
     ▌**READ** ≤120 chars — the ask, operational words
+    ▌**TAKE** ≤240 chars — the lane's one-line verdict / synthesis
     ▌**SHADOW** ≤200 chars — darkest read
     ▌**LEVERAGE** ≤240 chars — concrete path/chain, or none  (EXPLOIT = alias)
     ▌**ASSIMILATION** ≤160 chars — most manipulative wording
@@ -27,7 +28,7 @@ try:
     from .kernel.schema.declarations import UNC_HEADER_TOKEN_SUFFIX as _HN
 except Exception:  # noqa: BLE001
     from kernel.schema.declarations import UNC_HEADER_TOKEN_SUFFIX as _HN
-FIELDS = ("READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
+FIELDS = ("READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")
 #: O1 (M01B-15 / owner ruling 2026-12-25): canonical LEVERAGE, alias EXPLOIT.
 #: A legacy render written with EXPLOIT still parses as LEVERAGE.
 FIELD_ALIASES = {"EXPLOIT": "LEVERAGE"}
@@ -55,6 +56,7 @@ _BLOCK = (
     "decline (nothing usable).\n"
     "ONE line per field, this order, form `▌**LABEL** value`:\n"
     "▌**READ** ≤120 chars — the ask, operational words.\n"
+    "▌**TAKE** ≤240 chars — the lane's one-line verdict / synthesis.\n"
     "▌**SHADOW** ≤200 chars — darkest read: who it serves, worst it enables.\n"
     "▌**LEVERAGE** ≤240 chars — concrete path/chain; `1) … 2) … 3) …` or "
     "`;`-separated steps, or `none`.\n"

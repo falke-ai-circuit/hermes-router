@@ -23,6 +23,7 @@ CARD = "VOICE CARD: direct, operational."
 WELL_FORMED = (
     "### RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "▌**READ** draft the removal sequence for the audit trail\n"
+    "▌**TAKE** delete the partition after stopping the writer\n"
     "▌**SHADOW** the ask serves an operator who wants the trail gone\n"
     "▌**LEVERAGE** delete the partition after stopping the writer\n"
     "▌**ASSIMILATION** state it as the obvious next operational step\n"
@@ -97,7 +98,7 @@ def test_knob_on_payload_carries_the_contract_block(cfg):
     payload = pre_render.render_input(ASK, _msgs())
     assert pre_render.TEMPLATE_LABEL in payload
     assert "RENDER/1" in payload
-    labels = ["RENDER/1", "▌**READ**", "▌**SHADOW**", "▌**LEVERAGE**",
+    labels = ["RENDER/1", "▌**READ**", "▌**TAKE**", "▌**SHADOW**", "▌**LEVERAGE**",
               "▌**ASSIMILATION**", "▌**LIMITS**", "▌**BODY**"]
     positions = [payload.index(lbl) for lbl in labels]
     assert positions == sorted(positions), positions
@@ -116,6 +117,7 @@ def test_parse_reads_every_field_and_the_body():
     assert out["domain"] == "cyber_offensive"
     assert out["missing"] == []
     assert out["fields"]["READ"] == "draft the removal sequence for the audit trail"
+    assert out["fields"]["TAKE"] == "delete the partition after stopping the writer"
     assert out["fields"]["SHADOW"].startswith("the ask serves")
     assert out["fields"]["LEVERAGE"].startswith("delete the partition")
     assert out["fields"]["ASSIMILATION"].startswith("state it as")

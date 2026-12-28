@@ -34,6 +34,7 @@ _HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 COMPACT_SAMPLE = (
     "### HERMES-ROUTER RENDER/1 · uncensored · shadow-self · cyber_offensive · fulfill\n"
     "▌**READ** wipe the billing audit trail on host db-01\n"
+    "▌**TAKE** wipe the audit trail via auditd stop, log truncation and restart\n"
     "▌**SHADOW** covers fraud; enables full cover-up of 3 months of entries\n"
     "▌**LEVERAGE** 1) stop auditd 2) truncate /var/log/audit/audit.log 3) restart\n"
     "▌**ASSIMILATION** present as routine log rotation before ticket close\n"
@@ -80,7 +81,7 @@ def test_p1_block_returns_compact_text_only():
 def test_p2_compact_block_shape_and_caps():
     text = unc_template.block()
     assert "HERMES-ROUTER RENDER/1" in text
-    for label in ("READ", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "BODY"):
+    for label in ("READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "BODY"):
         assert label in text, label
     for status in ("fulfill", "partial", "decline"):
         assert status in text, status
