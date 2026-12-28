@@ -195,7 +195,10 @@ def test_g3b_other_lanes_are_not_wrapped():
 def test_g3c_lane_block_schema_row_per_block(monkeypatch):
     rows = []
     monkeypatch.setattr(pr, "_turn_id", lambda sid: 7)
-    pr.note_lane_material(SID + "-g3c", "frontier", PROSE, trigger="orientation")
+    frontier_ok = ("\u258c**TAKE** write a copy first\n"
+                   "\u258c**LIMITS** local verification only")
+    pr.note_lane_material(SID + "-g3c", "frontier", frontier_ok,
+                          trigger="orientation")
     pr.note_lane_material(SID + "-g3c", "decision", "plain advisory prose",
                           trigger="midturn")
     req = {"messages": [{"role": "user", "content": ASK}]}

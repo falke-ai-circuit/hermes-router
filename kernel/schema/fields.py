@@ -134,7 +134,7 @@ def declared_labels(lane: Any) -> frozenset:
     Unknown lane -> the shared spine only (never an exception, never 'all').
     """
     try:
-        ln = str(lane or "").strip().lower()
+        ln = compose_lane(str(lane or "").strip().lower())
         lane_group = LANE_FIELDS.get(ln, ())
         base = set(SHARED_FIELDS) | set(lane_group) | {"BODY"}
         aliases = set()

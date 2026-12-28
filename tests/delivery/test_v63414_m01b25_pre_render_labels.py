@@ -130,13 +130,26 @@ def test_p2_valmet_stray_labels_demoted_to_body():
 
 
 def test_p3_validator_not_widened():
-    """a label-only stray block still raises; validate still flags the raw."""
-    with pytest.raises(ValueError) as ei:
-        ee.build_lane("pre_render", ["\u258c**BOGUS** x"])
-    assert "undeclared_field:BOGUS" in str(ei.value)
+    """a label-only stray block is demoted, not widened; validate still flags
+    the raw (EMIT-SCHEMA-2 §7 V5: never raises, never drops; §8 P1: demote
+    before sha8)."""
+    env = ee.build_lane("pre_render", ["\u258c**BOGUS** x"])
+    assert env["delivery"]["schema_ok"] == 0, env["delivery"]
+    assert "undeclared:BOGUS" in env["delivery"]["violations"], env["delivery"]
+    assert "\u258c**BOGUS**" not in env["block"], env["block"]
+    assert "BOGUS: x" in env["block"], env["block"]
     errs = ef.validate("uncensored", VALMET_RAW)
     assert "undeclared_field:SUBJECT" in errs, errs
-    print("M01B25_P3", str(ei.value), errs)
+    print("M01B25_P3", env["delivery"], errs)
+
+
+def test_p6_pre_render_and_uncensored_check_equal():
+    """F1 pin: the emit lane and the display lane read the SAME bytes
+    (EMIT-SCHEMA-2 §4.6 one validator; §4.3 compose map)."""
+    assert ef.declared_labels("pre_render") == ef.declared_labels("uncensored")
+    assert ef.check("pre_render", CODER_RAW) == ef.check("uncensored", CODER_RAW)
+    assert ef.check("pre_render", VALMET_RAW) == ef.check("uncensored", VALMET_RAW)
+    print("M01B25_P6", ef.check("pre_render", CODER_RAW))
 
 
 def test_p4_pre_render_parity_equal_through_injector():

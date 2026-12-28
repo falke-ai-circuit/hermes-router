@@ -416,7 +416,7 @@ def test_blocks_kwarg_no_regression(monkeypatch):
     assert len(schema) == 1
     row = schema[0]
     base_keys = {"lane", "fields", "ok", "trigger", "sha8", "len", "session",
-                 "turn_id", "call_ordinal", "seam"}
+                 "turn_id", "call_ordinal", "seam", "schema"}
     assert base_keys <= set(row), row
     assert row["source"] == "post_enrich"
     assert row["sha8"] == ee.sha8(blk) and row["len"] == len(blk)
