@@ -959,6 +959,42 @@ def note_chain_break(session_id: str) -> int:
         return 0
 
 
+def build_pre_render_request(session_id: str, ask: str = "", *,
+                             messages: Any = None, trigger: str = "pre",
+                             skills_dir: Any = "", tools: Any = None,
+                             persona: Any = "") -> Dict[str, Any]:
+    """lane-request/1 record for the pre_render (PRE/uncensored) lane. {} on failure.
+
+    M03-08: pre_render had ZERO request rows before this builder. It goes
+    through the ONE builder (features.envelope.unified.build_request, lane
+    "uncensored", leg "pre") and carries the same shared-spine fields as
+    frontier_lane_request / lane_request: schema, lane, seam, trigger,
+    session_id and the 9-slot context (ask.text non-empty whenever an ask
+    exists). Emitted as the ``pre_render_lane_request`` route-log row in
+    run_pre_render, right after the render envelope is noted. Never raises.
+    """
+    try:
+        from .features.envelope import unified as _uenv
+        from .pipeline.emit import context as _ctxb
+
+        ask_text = str(ask or "")
+        if not ask_text.strip() and messages:
+            ask_text = _ctxb.ask_from_messages(messages)
+        lt, lr = _ctxb.last_action_from_messages(messages or [])
+        return _uenv.build_request(
+            lane="uncensored",
+            trigger=trigger if trigger in _uenv.TRIGGERS else "pre",
+            session_id=str(session_id or ""),
+            agent_card={"persona": str(persona or "")},
+            ask={"text": ask_text.strip(), "kind": "user"},
+            context={"ask": ask_text, "last_action_tool": lt,
+                     "last_action_result": lr},
+            extras={"uncensored": {"leg": "pre"}},
+            skills_dir=skills_dir, tools=tools) or {}
+    except Exception:  # noqa: BLE001 — an observability record never blocks PRE
+        return {}
+
+
 def note_envelope(session_id: str, render: str, *, shape: str = "",
                   fallback_reason: str = "",
                   prev_chars_in_prompt: int = 0,
@@ -1624,6 +1660,19 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         _trig = why if why in ("flagged", "continuation") else "flagged"
         env = note_envelope(sid, text, prev_chars_in_prompt=_prev_in_payload,
                             trigger=_trig)
+        try:
+            _pre_req = build_pre_render_request(sid, ask=ask, messages=messages,
+                                                trigger="pre")
+            if _pre_req:
+                _log("pre_render_lane_request",
+                     schema=str(_pre_req.get("schema") or ""),
+                     lane=str(_pre_req.get("lane") or ""),
+                     seam="pre_render",
+                     trigger=str(_pre_req.get("trigger") or ""),
+                     session_id=sid,
+                     ask_chars=len(str((_pre_req.get("ask") or {}).get("text") or "")))
+        except Exception:  # noqa: BLE001 — telemetry only
+            pass
         # M92 — the RENDER/1 contract, parsed from the render text.
         _tpl = {"template": False, "status": "", "domain": ""}
         try:

@@ -10,7 +10,7 @@ Lane reference: `docs/lanes.md`.
 
 - **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:416`,
   `pre_render_ceiling_s`, default 45.0s, clamped to 165s at
-  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1546`
+  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1582`
   runs order: knob -> gate -> shared slot -> render -> record. The slot is
   claimed BEFORE the call and spent even if the render is abandoned, so a
   ceiling-abandoned render cannot let POST buy a second one.

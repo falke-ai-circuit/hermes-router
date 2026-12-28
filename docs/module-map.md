@@ -94,6 +94,8 @@ M03-02 landed `declaration.py`, `declarations.py`, `context.py` (table only) and
 family re-exports in `__init__.py`. Pending: absorption of `features/envelope/unified.py`
 into `envelope.py` (later unit) and the context builder (M03-08, `pipeline/emit/context.py`).
 
+| `pipeline/emit/context.py` | — | — | — | M03-08 9-slot context builder (`build_context`, `empty_context`, `flatten`): fills CONTEXT_CAPS/CONTEXT_NAME_CAPS, records `trimmed[]`, wires D1/D2 (`skill_names`/`tool_names`), never raises; 7 top keys / 9 leaves, `""` for absent. |
+
 ### `passes/` — L2 PRE/POST middleware bodies
 
 | Path | KB | Lines | Fns/Cls | Responsibility |

@@ -56,12 +56,14 @@ except ImportError:  # bare-root import (tests import `features.*` directly)
     from lanes.registry import contract_kind as _contract_kind
     from lanes.registry import lane_id_for_value as _lane_id_for_value
 
+from ...pipeline.emit import context as _ctx_builder  # noqa: E402 — the 9-slot builder
+
 LANES = LANE_NAMES  # live sequence of lane names (both directions declared)
 
 TRIGGERS = ("pre", "midturn", "post", "manual", "declared_user")
 
 DEFAULT_CHARS_CAP = 8000
-DEFAULT_DROP_ORDER = ("slice", "agent_card.history", "context.session_context")
+DEFAULT_DROP_ORDER = ("slice", "agent_card.history", "context.history")
 
 OPTION_KEYS = frozenset({"id", "label", "causal_frame", "cost", "priors", "risk",
                          "probability", "probability_source"})
@@ -289,12 +291,34 @@ def _ask(ask: Any) -> Dict[str, str]:
             "kind": kind if kind in ("user", "system", "agent") else "user"}
 
 
-def _context(context: Any) -> Dict[str, str]:
+def _context(context: Any, agent_card: Any = None,
+             skills_dir: Any = "", tools: Any = None
+             ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """The 9-slot context (EMIT-SCHEMA-2 §3) + its trimmed[] records.
+
+    Legacy keys map 1:1 onto the new slots (final_objective -> objective,
+    rolling_task -> task, session_context -> history); card.persona and
+    card.procedures default from the agent card; skills_dir/tools feed the
+    D1/D2 readers inside pipeline.emit.context.build_context.
+    """
     src = context if isinstance(context, dict) else {}
-    out: Dict[str, str] = {}
-    for key in ("final_objective", "rolling_task", "session_context"):
-        out[key] = str(src.get(key) or "")
-    return out
+    card = agent_card if isinstance(agent_card, dict) else {}
+    built = _ctx_builder.build_context(
+        objective=src.get("objective", src.get("final_objective", "")),
+        task=src.get("task", src.get("rolling_task", "")),
+        ask=src.get("ask", ""),
+        history=src.get("history", src.get("session_context", "")),
+        persona=src.get("persona", card.get("persona", "")),
+        procedures=(src.get("procedures", card.get("procedures", ""))
+                    or None),
+        skills_dir=skills_dir or src.get("skills_dir", ""),
+        tools=tools if tools is not None else src.get("tools"),
+        tools_text=src.get("tools_text"),
+        last_action_tool=src.get("last_action_tool", ""),
+        last_action_result=src.get("last_action_result", ""),
+    )
+    return built.get("context", _ctx_builder.empty_context()), list(
+        built.get("trimmed") or [])
 
 
 def _stance(stance: Any) -> Dict[str, Any]:
@@ -446,7 +470,8 @@ def truncate(env: Dict[str, Any], cap: Optional[int] = None,
     try:
         limit = cap if isinstance(cap, int) and cap > 0 else chars_cap()
         path_order = [str(p) for p in (order or drop_order())]
-        env["trimmed"] = []
+        prior = env.get("trimmed")
+        env["trimmed"] = list(prior) if isinstance(prior, list) else []
         if _size(env) <= limit:
             return env
         for name in path_order:
@@ -475,7 +500,9 @@ def build_request(lane: Any, trigger: str = "pre", session_id: str = "",
                   stance: Optional[Dict[str, Any]] = None,
                   extras: Optional[Dict[str, Any]] = None,
                   budget: Optional[Dict[str, Any]] = None,
-                  cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  cfg: Optional[Dict[str, Any]] = None,
+                  skills_dir: Any = "",
+                  tools: Any = None) -> Dict[str, Any]:
     """Assemble one lane-request/1 envelope. {} on ANY refusal or failure.
 
     An unknown lane or an unknown extras key is a REFUSAL, not a best effort:
@@ -492,6 +519,11 @@ def build_request(lane: Any, trigger: str = "pre", session_id: str = "",
             lane_extras = dict(value) if isinstance(value, dict) else {}
         limit = chars_cap(cfg, budget)
         order = drop_order(cfg, budget)
+        card = _card(agent_card)
+        ctx, ctx_trimmed = _context(context, agent_card=card,
+                                    skills_dir=skills_dir, tools=tools)
+        ctx_trimmed = [dict(e, slot="context." + str(e.get("slot", "")))
+                       for e in ctx_trimmed]
         envelope: Dict[str, Any] = {
             "schema": SCHEMA_REQUEST,
             "lane": lane,
@@ -499,12 +531,13 @@ def build_request(lane: Any, trigger: str = "pre", session_id: str = "",
             "session_id": str(session_id or ""),
             "ts": float(ts) if isinstance(ts, (int, float)) and not isinstance(ts, bool)
                   else time.time(),
-            "agent_card": _card(agent_card),
+            "agent_card": card,
             "ask": _ask(ask),
-            "context": _context(context),
+            "context": ctx,
             "stance": _stance(stance),
             "extras": {lane: lane_extras},
             "budget": {"chars_cap": limit, "drop_order": list(order)},
+            "trimmed": ctx_trimmed,
         }
         return truncate(envelope, limit, order)
     except Exception:  # noqa: BLE001 — never raise

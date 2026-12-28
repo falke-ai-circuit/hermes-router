@@ -45,7 +45,9 @@ def test_all_three_lanes_produce_the_same_core_schema():
         assert set(env["extras"]) == {lane}
         assert env["agent_card"]["persona"] == "PERSONA"
         assert env["ask"] == {"text": "pick a cache layer", "kind": "user"}
-        assert env["context"]["session_context"] == "ctx"
+        assert env["context"]["history"] == "ctx"
+        assert tuple(env["context"]) == ("objective", "task", "ask", "history",
+                                         "card", "tools", "last_action")
         assert env["budget"]["chars_cap"] > 0
         assert U.validate_request(env) == []
         seen.add(lane)
@@ -180,13 +182,13 @@ def test_over_cap_input_drops_slice_first_and_records_it():
         }},
         budget={"chars_cap": 1500,
                 "drop_order": ["slice", "agent_card.history",
-                               "context.session_context"]},
+                               "context.history"]},
     )
     assert env["trimmed"] == ["extras.decision.slice"]
     assert env["extras"]["decision"]["slice"] == []
     assert env["extras"]["decision"]["fork_class"] == "generic"
     assert env["agent_card"]["persona"] == "P", "an untouched slot was dropped"
-    assert env["context"]["session_context"] == "c"
+    assert env["context"]["history"] == "c"
     assert len(json.dumps(env, sort_keys=True)) <= 1500
     assert env["budget"]["chars_cap"] == 1500
 

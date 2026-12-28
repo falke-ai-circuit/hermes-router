@@ -163,3 +163,4 @@ pipeline/emit/inject.py	pipeline/emit/inject.py	NEW	M03-02 moved the emit carrie
 kernel/schema/declaration.py	kernel/schema/declaration.py	NEW	M03-02 r9' declaration types (FieldSpec / LaneDeclaration)
 kernel/schema/declarations.py	kernel/schema/declarations.py	NEW	M03-02 frozen lane/field DATA literals (§4.7, §5 inputs, per-lane aliases)
 kernel/schema/context.py	kernel/schema/context.py	NEW	M03-02 9-slot context table + caps (§3); builder is M03-08
+pipeline/emit/context.py	pipeline/emit/context.py	NEW	M03-08: the 9-slot context builder (spec section 3: 7 keys / 9 leaves, caps + trimmed[], D1/D2 readers wired)
