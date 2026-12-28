@@ -905,19 +905,25 @@ def score(frame: Dict[str, Any], task_text: str,
 def render_envelope(verdict: Dict[str, Any], frame: Dict[str, Any]) -> str:
     """Advisory envelope: precedents as ids+timestamps ONLY (no snippet text
     re-emitted — injection-laundering guard), provenance-tagged for the
-    build_frame echo filter. Non-binding."""
+    build_frame echo filter. Non-binding.
+
+    M03-11 C4: the render is delegated to kernel.schema.envelope.render_envelope
+    — the ONE envelope emitter; this function only builds the advisory text.
+    """
     try:
         ids = {str(p["id"]): str(p.get("ts") or "")
                for p in frame.get("precedents", [])}
         cites = ", ".join(
             "%s@%s" % (c, ids.get(c, "?")) for c in verdict.get("precedents", [])
         ) or "(none)"
-        return (
+        _text = (
             "non-binding precedent advisory: decision=%s confidence=%.2f "
             "precedents=%s — low confidence means escalate to frontier consult."
             % (verdict.get("decision"),
                float(verdict.get("confidence") or 0.0), cites)
         )
+        from .kernel.schema import envelope as _ee
+        return str(_ee.render_envelope({"block": _text}) or "")
     except Exception:  # noqa: BLE001
         return ""
 

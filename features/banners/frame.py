@@ -23,8 +23,9 @@ Never raises: a frame failure returns the text un-framed.
 """
 from __future__ import annotations
 
+import json
 import re
-from typing import Iterable
+from typing import Any, Iterable, Optional
 
 #: Telegram blockquote line prefix — the frame bar, first on every line.
 FRAME_BAR = "> "
@@ -140,15 +141,112 @@ def lane_block(material: str, banner_line: str = "",
         return str(material or "")
 
 
+#: Operator-only section label for the E5 envelope object (never in carrier, N1).
+ENVELOPE_SECTION = "HERMES-ROUTER EMIT-ENVELOPE/2"
+#: Display lane key -> emit lane id (same map the injector uses).
+_EMIT_LANE = {"uncensored": "pre_render", "decision": "midturn",
+              "frontier": "frontier", "audit": "audit"}
+
+
+def envelope_object(lane: str, material: str = "", env: Optional[dict] = None,
+                    ctx: Optional[dict] = None) -> Optional[dict]:
+    """The EMIT-ENVELOPE/2 object for the operator display (E5, M03-11).
+
+    Carries context keys (9-slot table), input digest, emit table, answer and
+    delivery (incl. delivery.sha8 == the injected block's sha8 and provenance).
+    OPERATOR-ONLY: called from frame.emit("envelope") on the display edge, never
+    by the carrier (pipeline/emit/inject). Never raises; None on failure.
+    """
+    try:
+        from ...kernel.schema import envelope as _ee
+        from ...kernel.schema import fields as _ef
+        from ...kernel.schema import declarations as _dc
+        _ctx = dict(ctx or {})
+        ln = str(lane or "").strip().lower()
+        emit_lane = _EMIT_LANE.get(ln, ln or "pre_render")
+        e = env if isinstance(env, dict) else _ee.build_lane(
+            emit_lane, material,
+            {"session_id": str(_ctx.get("session_id") or ""),
+             "shown": True, "injected": bool(_ctx.get("injected", True))})
+        block = str(e.get("block") or "")
+        prov = dict(e.get("provenance") or {})
+        sha = str(prov.get("sha8") or _ee.sha8(block))
+        cl = _ee.compose_lane(emit_lane)
+        decl = _dc.LANE_DECLARATIONS.get(cl)
+        emit_tbl = {
+            "fields": ([{"label": f.label, "cap": int(f.cap),
+                         "required": bool(f.required), "hint": str(f.hint or "")}
+                        for f in decl.fields] if decl else []),
+            "body": {"required": bool(getattr(decl, "body_required", False)),
+                     "hint": "the reading preamble"},
+        }
+        context = {}
+        try:
+            from ...pipeline.emit import context as _cc
+            context = dict(_cc.build_context(
+                objective=_ctx.get("objective", ""),
+                task=_ctx.get("task", ""),
+                ask=_ctx.get("ask", ""),
+                history=_ctx.get("history", ""),
+                persona=_ctx.get("persona", "")) or {})
+            context = dict(context.get("context") or context)
+        except Exception:  # noqa: BLE001
+            context = {}
+        _deliv = dict(e.get("delivery") or {})
+        delivery = {
+            "provenance": prov,
+            "sha8": sha,
+            "shown": 1 if _ctx.get("shown", True) else 0,
+            "injected": 1 if _ctx.get("injected", bool(e.get("injected"))) else 0,
+            "late": 1 if e.get("late") else 0,
+            "schema_ok": int(_deliv.get("schema_ok", 1)),
+            "violations": list(_deliv.get("violations") or []),
+        }
+        answer = {
+            "fields": _ef.fields_dict(block),
+            "body": str(e.get("body") or ""),
+            "basis": dict(_ctx.get("basis") or {}),
+        }
+        return {
+            "schema": "EMIT-ENVELOPE/2",
+            "lane": str(e.get("lane") or emit_lane),
+            "lane_version": str(e.get("lane_version") or ""),
+            "trigger": str(e.get("trigger") or _ctx.get("trigger") or ""),
+            "kind": str(e.get("kind") or ""),
+            "session_id": str(e.get("session_id") or _ctx.get("session_id") or ""),
+            "turn_id": int(e.get("turn_id") or 0),
+            "ts": float(e.get("ts") or 0.0),
+            "context": context,
+            "input": {"digest": _ee.sha8(material),
+                      "options": list(_ctx.get("options") or []),
+                      "question": _ctx.get("question") or {},
+                      "guidance": _ctx.get("guidance") or {}},
+            "emit": emit_tbl,
+            "answer": answer,
+            "delivery": delivery,
+        }
+    except Exception:  # noqa: BLE001 — the object never costs a block
+        return None
+
+
 def emit(level: str, material: str = "", banner_line: str = "",
-         header: str = "") -> str:
-    """The ONE emit: off -> "", banner -> framed banner line, render -> block."""
+         header: str = "", lane: str = "", env: Optional[dict] = None,
+         ctx: Optional[dict] = None) -> str:
+    """The ONE emit: off -> "", banner -> banner line, render -> block,
+    envelope -> block + the operator-only EMIT-ENVELOPE/2 object."""
     lvl = str(level or "").strip().lower()
     try:
         if lvl == "banner":
             return banner_block([banner_line]) if str(banner_line or "").strip() else ""
         if lvl == "render":
             return lane_block(material, banner_line, header)
+        if lvl == "envelope":
+            block = lane_block(material, banner_line, header)
+            obj = envelope_object(lane, material, env=env, ctx=ctx)
+            if obj is None:
+                return block
+            return (block + "\n\n" + ENVELOPE_SECTION + "\n"
+                    + json.dumps(obj, ensure_ascii=False, sort_keys=True))
         return ""
     except Exception:  # noqa: BLE001
         return ""

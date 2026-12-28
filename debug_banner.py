@@ -126,12 +126,8 @@ def debug_banner_enabled() -> bool:
 # Tuple rows, not dicts: turn_record's test-isolation guard sweeps every dict in
 # this module's namespace as per-session state, so a dict label table would be
 # cleared mid-suite and `lane_label` would silently fall through to the split.
-_LANE_LABEL_ROWS = (
-    ("shadow", "shadow-self (uncensored)"),
-    ("higher-pre", "higher"),
-    ("higher-post", "higher"),
-    ("decision", "impulse (decision)"),
-)
+# M03-11 C1b: ONE display label table for banner + envelope levels.
+from .features.banners.lane_labels import LANE_LABEL_ROWS_BY_ID as _LANE_LABEL_ROWS  # noqa: E402
 
 # Display spellings that are NOT registry ids: (spelling, registered id, label).
 # Each names the registered lane it stands for (checked at call time) — kept

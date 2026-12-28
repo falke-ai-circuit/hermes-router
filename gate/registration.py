@@ -1522,7 +1522,8 @@ def _wire_shown_sha_port() -> None:
 
 
 def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
-                       session_id: str = "", blocks=None) -> str:
+                       session_id: str = "", blocks=None,
+                       display_mode: str = "") -> str:
     """The ONE render block for every lane (owner ruling 2026-12-19).
 
     Template: RENDER/1 header (the material's own when it carries one) + the
@@ -1592,6 +1593,14 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
                 banner_line)
     except Exception:  # noqa: BLE001 — a missing banner line never blocks a block
         banner_line = ""
+    if str(display_mode or "").strip().lower() == "envelope":
+        # M03-11 E5: the envelope level renders block + EMIT-ENVELOPE/2 object
+        # (operator-only; the carrier path never calls frame.emit).
+        return RENDER_SECTION_SEP + _frame.emit(
+            "envelope", material, banner_line, header, lane=str(lane or ""),
+            ctx={"session_id": str(session_id or ""), "shown": True,
+                 "injected": True,
+                 "trigger": str((spec or {}).get("event") or "")})
     return RENDER_SECTION_SEP + _frame.lane_block(material, banner_line, header)
 
 
@@ -1746,7 +1755,8 @@ def _lane_display_pick(body, decision, session_id: str,
         if not _blocks:
             _blocks = [material]
         picked["section"] = _lane_section_text(
-            lane, material, spec, str(session_id or ""), blocks=_blocks)
+            lane, material, spec, str(session_id or ""), blocks=_blocks,
+            display_mode=mode)
         picked["reason"] = "appended"
         picked["shown_mode"] = mode
         picked["render_shown"] = mode

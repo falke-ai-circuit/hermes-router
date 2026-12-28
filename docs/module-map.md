@@ -166,3 +166,4 @@ Other root modules (not individually measured above): `advisory_consumption.py`,
 `router_tools.py` (re-export shim), `semantic_classifier.py`,
 `session_lease.py`, `suggestions.py`, `trigger_cascade.py`, `work_signal.py`.
 These are root-tier legacy modules; new code belongs in a package.
+| `features/banners/lane_labels.py` | 1.6 | 36 | 0/0 | ONE display label table (M03-11 C1b): banner + envelope labels; read by debug_banner and turn_record. |

@@ -40,11 +40,8 @@ _MAX_RECORDS = 32
 _TTL_S = 900.0
 _LOCK = threading.Lock()
 
-_LANE_LABELS = (
-    ("impulse (decision)", "decision"),
-    ("higher-self (frontier)", "frontier"),
-    ("shadow-self (uncensored)", "uncensored"),
-)
+# M03-11 C1b: ONE display label table for banner + envelope levels.
+from .lane_labels import LANE_LABEL_ROWS_BY_TEXT as _LANE_LABELS  # noqa: E402
 # M02-08 C2: shim role (core.shim_identity.role_for_lane) -> this module's LANE
 # key. The role vocabulary says `unc`; `_lane_parts` keys and lane_banner_line
 # lookups use the lane key `uncensored`, so the bridge stays here. Tuple rows,
