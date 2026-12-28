@@ -1505,6 +1505,22 @@ def _lane_display_material(lane: str, material: str, session_id: str = "",
         return ""
 
 
+def _wire_shown_sha_port() -> None:
+    """Composition-root wiring (r8 E16): hand the display edge to the injector.
+
+    The adapter resolves this module's global `_lane_display_material` at call
+    time, so a monkeypatch on it (tests/routing/test_v6341_round1.py) still
+    reaches the injector's parity oracle. Import stays function-local.
+    """
+    from ..features.banners import unified_inject as _ui
+
+    def _shown_sha_port(lane: str, material: str, session_id: str = "",
+                        blocks=None) -> str:
+        return _lane_display_material(lane, material, session_id, blocks=blocks)
+
+    _ui.set_shown_sha_port(_shown_sha_port)
+
+
 def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
                        session_id: str = "", blocks=None) -> str:
     """The ONE render block for every lane (owner ruling 2026-12-19).
@@ -2309,3 +2325,10 @@ def register(ctx) -> None:
     # P6 §2.7: seam liveness probe — register the fire counters (no extra
     # middleware; the on_* entries increment via seam_probe_fire).
     _reg("register.seam_probe", lambda: _t.seam_probe_register(ctx))
+
+
+# r8 E16 (M02B-05 S2b): the composition root hands the display edge to the
+# injector through the kernel port, so features/banners/unified_inject.py
+# never imports gate. Runs at import so the parity oracle is wired before any
+# caller (tests import the package hub, not register()).
+_wire_shown_sha_port()

@@ -49,7 +49,11 @@ LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
 #      core-no-layers.
 # 11 entries over 9 distinct edges. Measured, not asserted:
 #   PYTHONPATH=<pkg dir> lint-imports      -> "Contracts: 8 kept, 0 broken."
-DIRECT_UPWARD_EDGE_PIN = 11
+# M02B-05 (S2b): 11 -> 10. The E16 exemption (features.banners.unified_inject
+# -> gate.registration, the features-no-upward contract's first entry) is
+# BURNED — the injector takes the display-edge reader through the kernel port
+# kernel/contracts/ports.py::ShownSha, wired by gate/registration.
+DIRECT_UPWARD_EDGE_PIN = 10
 
 EDGE_COMMENT_RE = re.compile(r"^#\s*edge:\s*(?P<id>[A-Za-z]+[0-9]+)\s*$")
 

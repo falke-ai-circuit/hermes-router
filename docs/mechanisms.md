@@ -155,9 +155,9 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   `read_lane_material:747`: the stored turn must equal the current turn).
   Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
   blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
-  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1615`,
-  `_lane_display_pick:1651`, `_lane_display_row:1755`,
-  `_lane_section_text:1508` (composes each block with
+  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1631`,
+  `_lane_display_pick:1667`, `_lane_display_row:1771`,
+  `_lane_section_text:1524` (composes each block with
   `emit_fields.compose`, joins multi-block turns with `\n\n`).
 - **Where:** `pre_render.py`, `gate/registration.py`,
   `kernel/schema/fields.py` (moved from features/banners/emit_fields.py, M02B-03 S2a).

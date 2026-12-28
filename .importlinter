@@ -271,13 +271,10 @@ forbidden_modules =
     hermes_router.gate
     hermes_router.passes
 allow_indirect_imports = True
-# M02-14: measured 45916c5 — one direct features -> gate edge, a
-# function-local late-bind inside try/except (features/banners/
-# unified_inject.py:740). Owner: r8 E16 (port kernel/contracts/ports.py::
-# shown_sha, threaded from harness/wiring).
-ignore_imports =
-    # edge: E16
-    hermes_router.features.banners.unified_inject -> hermes_router.gate.registration
+# M02B-05 (S2b): E16 burned — features/banners/unified_inject.py no longer
+# imports gate.registration; the display-edge reader arrives through the
+# kernel port `kernel/contracts/ports.py::ShownSha`, wired by gate/registration
+# (`_wire_shown_sha_port`). No ignore_imports left on this contract.
 
 [importlinter:contract:lanes-no-upward]
 name = lanes may not import api/gate/passes/features (direct)

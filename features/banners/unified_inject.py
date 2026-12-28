@@ -44,6 +44,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from ...kernel.contracts import ports as _ports
 from ...kernel.schema import envelope as _ee
 
 #: Config knobs (plugin.yaml config_schema).
@@ -78,6 +79,21 @@ _DISPLAY_LANE = {
 
 #: Legacy store lane -> emit lane (the two pre-v6.34 store names).
 _STORE_TO_EMIT = {"uncensored": "pre_render", "frontier": "frontier"}
+
+#: r8 E16 ShownSha port (kernel/contracts/ports.py): the display-edge reader
+#: the parity oracle hashes. Wired by the composition root
+#: (`gate.registration._wire_shown_sha_port`); this module never imports gate.
+_SHOWN_SHA: Optional[_ports.ShownSha] = None
+
+
+def set_shown_sha_port(port: Optional[_ports.ShownSha]) -> None:
+    """Wire (or clear with ``None``) the display-edge reader used by `_shown_sha`.
+
+    Called by the composition root (gate/registration) at import time. With no
+    port the parity oracle stays fail-open (`shown_sha` = "").
+    """
+    global _SHOWN_SHA
+    _SHOWN_SHA = port
 
 
 def _bound(store: Dict[Any, Any]) -> None:
@@ -733,11 +749,15 @@ def _display_groups(envs: List[Dict[str, Any]]) -> Dict[str, str]:
 def _shown_sha(display_lane: str, session_id: str) -> str:
     """sha8 of the bytes the DISPLAY edge renders for this lane (from the store).
 
-    Calls `gate.registration._lane_display_material` — the display edge's own
-    path — so a display-side byte flip makes parity 0 measurable.
+    Reads through the `kernel/contracts/ports.py::ShownSha` port wired by the
+    composition root (`gate.registration._wire_shown_sha_port`) — never
+    imports gate (r8 E16) — so a display-side byte flip makes parity 0
+    measurable. No port wired -> "" (fail-open).
     """
+    port = _SHOWN_SHA
+    if port is None:
+        return ""
     try:
-        from ...gate import registration as _reg
         from ... import pre_render as _pr
 
         rec = _pr.read_lane_material(str(session_id or ""),
@@ -757,8 +777,8 @@ def _shown_sha(display_lane: str, session_id: str) -> str:
             blocks = [material] if material.strip() else []
         if not blocks:
             return ""
-        shown = _reg._lane_display_material(str(display_lane or ""), material,
-                                            str(session_id or ""), blocks=blocks)
+        shown = port(str(display_lane or ""), material,
+                     str(session_id or ""), blocks=blocks)
         return _ee.sha8(shown) if str(shown or "") else ""
     except Exception:  # noqa: BLE001 — parity never breaks delivery
         return ""

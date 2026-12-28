@@ -36,8 +36,8 @@ E12	router_core.py -> frames (frontier)	frame text moves to prompts/frames.py	S3
 E13	lanes -> pipeline/harness (completion_audit.py, anchor_exec.py -> router_core, gate.orchestration)	the lane calls a pipeline entry handed in as a port argument	S5	r8-architect	r8-appb
 E14	router_core.py itself	split along E9-E12 per the S5 spec table	S5	r7-architect	r7-appb
 E15	core/turn_provenance.py:74 -> delivery_decision.REASON_MAIN_COMPLIED	reason tokens to kernel/contracts/decision.py	S2	r7-architect	r7-appb
-E16	features/banners/unified_inject.py:602 -> gate.registration (also :603 -> pre_render)	port kernel/contracts/ports.py::shown_sha, threaded from harness/wiring	S2b	r8-architect	r8-appb
-E17	shape, not an edge: features/envelope/registry.py:209 register_lane vs lanes/registry.py:244 register_lane	fold the extras key table into lanes/registry.py, rename the entry point register_lane_extras	S2b	r8-architect	r8-appb
+E16	features/banners/unified_inject.py:602 -> gate.registration (also :603 -> pre_render)	BURNED (M02B-05 S2b): injector takes kernel/contracts/ports.py::ShownSha wired by gate/registration (_wire_shown_sha_port); the features -> gate ignore entry is removed	done (S2b)	coder (M02B-05 S2b — burned)	r8-appb
+E17	shape, not an edge: features/envelope/registry.py:209 register_lane vs lanes/registry.py:244 register_lane	fold the extras key table into lanes/registry.py, rename the entry point register_lane_extras — deferred to M03 (ARCH_SPEC_FIT §4: S2b is the shown_sha port only)	M03	r8-architect	r8-appb
 C1	hermes_router.core.canonical -> hermes_router.persona_card	P1 function-local late-bind moved into core; carry set, must only shrink	—	coder (R76-P4-S1 carry set)	carry-set
 C2	hermes_router.core.usage_ledger -> hermes_router.anchor_chain	as C1	—	coder (R76-P4-S1 carry set)	carry-set
 C3	hermes_router.core.usage_ledger -> hermes_router.provider_prices	as C1	—	coder (R76-P4-S1 carry set)	carry-set
