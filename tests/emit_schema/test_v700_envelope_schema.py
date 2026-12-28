@@ -52,5 +52,13 @@ def test_envelope_schema_and_adapter():
     bad["fields"] = dict(env["fields"], BOGUS="1")
     assert any(e.startswith("undeclared_field:BOGUS")
                for e in ee.validate_envelope(bad, "pre_render"))
-    with pytest.raises(ValueError):
-        ee.build_lane("pre_render", ["\u258c**BOGUS** x"])
+    # M03-07 (V2/V5): an undeclared label is DEMOTED into BODY (block ships,
+    # delivery.schema_ok=0, violations=["undeclared:<LABEL>"]), never raised.
+    env_b = ee.build_lane("pre_render", ["\u258c**LIMITS** none",
+                                         "\u258c**BOGUS** x"])
+    assert env_b["delivery"] == {"schema_ok": 0,
+                                 "violations": ["undeclared:BOGUS"]}
+    assert "\u258c**BOGUS**" not in env_b["block"]
+    assert "BOGUS: x" in env_b["block"]
+    assert ef.check("pre_render", env_b["block"])[1] == []
+    assert env_b["provenance"]["sha8"] == ee.sha8(env_b["block"])

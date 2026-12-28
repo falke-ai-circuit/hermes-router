@@ -124,6 +124,73 @@ def compose_blocks(lane: str, material: Any) -> str:
     return "\n\n".join(p for p in parts if p.strip())
 
 
+def raw_undeclared(lane: Any, material: Any) -> List[str]:
+    """Undeclared field labels found in the RAW material BEFORE compose.
+
+    `fields.compose` already carries an undeclared `▌**LABEL**` line into the
+    body as `LABEL: value` (M01B-25); that means the label is gone from the
+    composed block by the time project_block sees it. Demotion is recorded on
+    the ANSWER read (this scan) — violations=["undeclared:<LABEL>"].
+    """
+    out: List[str] = []
+    try:
+        cl = compose_lane(lane)
+        allowed = _ef.declared_labels(cl)
+        for b in blocks_of(material):
+            for line in str(b or "").replace("\r\n", "\n").split("\n"):
+                m = _ef.FIELD_RE.match(line)
+                if not m:
+                    continue
+                lab = str(m.group(1) or "")
+                if lab and lab not in allowed and ("undeclared:%s" % lab) not in out:
+                    out.append("undeclared:%s" % lab)
+    except Exception:  # noqa: BLE001 — the scan never raises
+        return out
+    return out
+
+
+def project_block(lane: Any, block: Any) -> Tuple[str, List[str]]:
+    """EMIT-SCHEMA-2 §8 P1 / §7 V2 projection: demote undeclared labels into BODY.
+
+    Returns `(block_post_demotion, violations)` where each violation is
+    `"undeclared:<LABEL>"`. A line whose label is not declared for the lane's
+    compose group becomes plain body text `LABEL: value` (no glyph, no bold),
+    appended after the `▌**BODY**` line in encounter order; all other text is
+    unchanged. The grammars can never re-read a demoted line as a field.
+    """
+    violations: List[str] = []
+    try:
+        s = str(block or "")
+        cl = compose_lane(lane)
+        allowed = _ef.declared_labels(cl)
+        lines = s.split("\n")
+        kept: List[str] = []
+        demoted: List[str] = []
+        for line in lines:
+            m = _ef.FIELD_RE.match(line)
+            if m:
+                lab = str(m.group(1) or "")
+                if lab not in allowed:
+                    val = str(m.group(2) or "").strip()
+                    demoted.append(("%s: %s" % (lab, val)).rstrip())
+                    violations.append("undeclared:%s" % lab)
+                    continue
+            kept.append(line)
+        if demoted:
+            bi = None
+            for i, ln in enumerate(kept):
+                if ln.strip().endswith("**BODY**"):
+                    bi = i
+                    break
+            if bi is None:
+                kept.append("\u258c**BODY**")
+                bi = len(kept) - 1
+            kept = kept[:bi + 1] + demoted + kept[bi + 1:]
+        return "\n".join(kept), violations
+    except Exception:  # noqa: BLE001 — projection never raises
+        return str(block or ""), violations
+
+
 def render_envelope(env: Any) -> str:
     """The ONE rendered form of an envelope — called by display and injector."""
     try:
@@ -167,6 +234,7 @@ def validate_envelope(env: Any, lane: str = "",
             errs.append("render_envelope_mismatch")
         if material is not None:
             want = compose_blocks(ln, material)
+            want, _v = project_block(cl, want)
             if want != er:
                 errs.append("block_not_compose_bytes")
         prov = env.get("provenance")
@@ -186,7 +254,14 @@ def build_envelope(lane: str, material: Any, ctx: Optional[Dict[str, Any]] = Non
         raise ValueError("EMIT-ENVELOPE/1: empty lane")
     cl = compose_lane(ln)
     block = compose_blocks(ln, material)
+    # §8 P1: demotion is INSIDE the projection — before sha8 and the dedupe key.
+    violations = raw_undeclared(cl, material)
+    block, post_v = project_block(cl, block)
+    for _v in post_v:
+        if _v not in violations:
+            violations.append(_v)
     fields = _ef.fields_dict(block)
+    schema_ok = 1 if not violations else 0
     prov_sha = sha8(block)
     rid = rule_id()
     body_text = "\n\n".join(blocks_of(material))
@@ -204,7 +279,9 @@ def build_envelope(lane: str, material: Any, ctx: Optional[Dict[str, Any]] = Non
         "banner_cells": ctx.get("banner_cells") or {},
         "provenance": {"rule_id": rid,
                        "marker": sub_marker(ln, block),
-                       "sha8": prov_sha},
+                       "sha8": prov_sha,
+                       "seam": str(ctx.get("seam") or "")},
+        "delivery": {"schema_ok": schema_ok, "violations": list(violations)},
         "shown": bool(ctx.get("shown", False)),
         "injected": bool(ctx.get("injected", False)),
         "late": bool(ctx.get("late", False)),
@@ -213,13 +290,15 @@ def build_envelope(lane: str, material: Any, ctx: Optional[Dict[str, Any]] = Non
     if not env["kind"]:
         env["kind"] = "render" if ln == "pre_render" else "advisory"
     if env["kind"] not in KINDS:
-        raise ValueError("EMIT-ENVELOPE/1: bad kind %r" % env["kind"])
+        # V5: validation never raises and never drops a block.
+        env["kind"] = "render" if ln == "pre_render" else "advisory"
     # auto-filled lane_group: the lane's declared LANE_FIELDS names
     env["lane_group"] = tuple(_ef.LANE_FIELDS.get(cl, ()))
     env["adapter_payload"] = ctx.get("adapter_payload")
     errs = validate_envelope(env, ln, material)
     if errs:
-        raise ValueError("EMIT-ENVELOPE/1 invalid: %s" % "; ".join(errs))
+        # V5: the defect was raising here; record the read, still ship.
+        env["had_errors"] = list(errs)
     return env
 
 

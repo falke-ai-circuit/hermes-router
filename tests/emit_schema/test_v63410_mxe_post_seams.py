@@ -279,7 +279,13 @@ def test_e1_uncensored_post_row_from_the_real_transform(monkeypatch):
     assert row["seam"] == "post"
     assert row["trigger"] == "post"
     assert row["call_ordinal"] == 0
-    assert row["fields"] == 2 and row["ok"] == 1
+    # M03-07 (§4.6): check() enforces uncensored requiredness — this POST
+    # measurement block declares ASSIMILATION+LIMITS with no BODY section, so
+    # it ships with ok=0 and a named required_missing:BODY row.
+    assert row["fields"] == 2 and row["ok"] == 0
+    _v = [kw for _p, ev, kw in rows
+          if ev == "emit_schema_violation" and kw.get("lane") == "uncensored"]
+    assert any("required_missing:BODY" in str(kw.get("label")) for kw in _v)
     assert row["sha8"] == ui._ee.sha8(pe_block)
     assert row["len"] == len(pe_block)
     cap = bc.rows(sid, lane="uncensored")

@@ -229,19 +229,29 @@ def emit_block_row(log: Any, session_id: str, lane: str, block: str, *,
         ln = str(lane or "").strip().lower()
         blk = str(block or "")
         sid = str(session_id or "")
+        _errs = []
         try:
-            flds = [k for k, _v in _ee._ef.parse_fields(blk)]
-            allowed = _ee._ef.declared_labels(_ee.compose_lane(ln))
-            ok = bool(flds) and all(k in allowed for k in flds)
+            # M03-07 (§4.6): THE ONE validator — same function, same bytes as
+            # the render edge. Inline ok computation deleted.
+            _nf, _errs = _ee._ef.check(ln, blk)
+            ok = (_nf > 0) and not _errs
+            _tok = _ee._ef.schema_token(blk)
         except Exception:  # noqa: BLE001 — a row never costs delivery
-            flds, ok = [], False
-        _row = dict(lane=ln, fields=len(flds),
+            _nf, ok, _tok = 0, False, ""
+        _row = dict(lane=ln, fields=int(_nf),
                     ok=int(ok), trigger=str(trigger or ""),
                     sha8=_ee.sha8(blk), len=len(blk), session=sid,
                     turn_id=int(turn_id or 0),
-                    call_ordinal=int(call_ordinal or 0), seam=str(seam or ""))
+                    call_ordinal=int(call_ordinal or 0), seam=str(seam or ""),
+                    schema=str(_tok or ""))
         if str(source or ""):
             _row["source"] = str(source)  # M01B-15: only the new caller sets it
+        # §4.1/§4.6: every check() error is a named emit_schema_violation row
+        # (one per violation), never a silent ok=0 and never a drop.
+        for _err in (_errs or []):
+            _emit(log, "emit_schema_violation", lane=ln,
+                  label=str(_err)[:120], seam=str(seam or ""),
+                  turn_id=int(turn_id or 0), session_id=sid)
         _emit(log, "lane_block_schema", **_row)
         try:
             from ... import block_capture as _bc
@@ -821,6 +831,20 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
     else:
         recs = collect(sid, t, request, log)
         fresh_envs = _build_envs(recs, sid, t, log)
+    # M03-07 (§15 D7): delivery.provenance carries the seam join key; §7 V2:
+    # every demotion writes one named emit_schema_violation row per label.
+    for _e in fresh_envs:
+        try:
+            _e.setdefault("provenance", {})["seam"] = str(seam or "")
+            _dl = _e.get("delivery") or {}
+            for _v in (_dl.get("violations") or []):
+                _lab = str(_v).split(":", 1)[1] if ":" in str(_v) else str(_v)
+                _emit(log, "emit_schema_violation",
+                      lane=str(_e.get("lane") or ""), label=_lab,
+                      seam=str(seam or ""), turn_id=t,
+                      session_id=sid)
+        except Exception:  # noqa: BLE001 — a row never costs delivery
+            pass
     delivered = _DELIVERED.setdefault((sid, t), {})
     new_envs = [e for e in fresh_envs if _env_key(e) not in delivered]
     carrier_idx = _find_carrier(msgs, header)

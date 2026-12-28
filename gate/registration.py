@@ -1557,18 +1557,20 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
                 material = _ef.compose(lane, material)
         except Exception:  # noqa: BLE001 — the schema never costs a block
             pass
-    # M104: the render edge VALIDATES the block against the lane's declared
-    # fields. It never rewrites it (the bytes shown are the bytes injected).
-    # An undeclared label is a row, not a silent pass.
+    # M104 + M03-07 (§4.6): the render edge calls THE ONE validator, check()
+    # — same bytes, same (n_fields, errors, ok) as the injector's row. It never
+    # rewrites the block. Named emit_schema_violation rows replace the old
+    # single emit_schema_error row (one row per violation label).
     try:
-        _errs = _ef.validate(lane, material)
+        from ..kernel.schema import fields as _ef2
+        _nf, _errs = _ef2.check(lane, material)
         if _errs:
             _lg = _hub_log_route()
             if _lg is not None:
-                _lg("POST", event_detail="emit_schema_error",
-                    lane=str(lane), errors=len(_errs),
-                    first=str(_errs[0])[:80],
-                    session_id=str(session_id or ""))
+                for _e in _errs:
+                    _lg("POST", event_detail="emit_schema_violation",
+                        lane=str(lane), label=str(_e)[:120],
+                        session_id=str(session_id or ""))
     except Exception:  # noqa: BLE001 — telemetry never breaks a block
         pass
 

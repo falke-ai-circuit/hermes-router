@@ -241,7 +241,15 @@ def test_m3_frontier_mid_row(monkeypatch):
     print("M3_ROW", json.dumps(row, sort_keys=True))
     assert row["seam"] == "llm_execution"
     assert row["session"] == sid and row["turn_id"] == 8
-    assert row["fields"] >= 1 and row["ok"] == 1
+    # M03-07 (§4.6): the injector row now runs THE ONE validator (check()).
+    # This prose fixture carries POV fields and no required TAKE/LIMITS, so
+    # the block ships (V5) with ok=0 and named required_missing rows.
+    assert row["fields"] >= 1 and row["ok"] == 0
+    assert row.get("schema") == ""
+    _v = [r[2] for r in rows
+          if r[1] == "emit_schema_violation"]
+    assert any("required_missing:TAKE" in str(kw.get("label")) for kw in _v)
+    assert any("required_missing:LIMITS" in str(kw.get("label")) for kw in _v)
     assert len(row["sha8"]) == 8 and row["len"] > 0
 
 

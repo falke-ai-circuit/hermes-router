@@ -176,6 +176,11 @@ def validate(lane: Any, text: Any) -> List[str]:
 _SCHEMA_TOKEN_RE = re.compile(r"EMIT-[A-Z]+/\d+")
 
 
+def schema_token(text: Any) -> str:
+    """Public name for the block header schema token read ('' when absent)."""
+    return _schema_token(text)
+
+
 def _schema_token(text: Any) -> str:
     """The schema token on the block's first non-empty header line, or ''."""
     try:
