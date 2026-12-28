@@ -395,27 +395,107 @@ def candidate_set(window: str, cap: int = 7, ask: str = "",
 
 
 
-def payload(state: str, cands: List[Dict[str, str]], model: str = "jev-latest") -> Dict[str, Any]:
-    return {
-        "model": model,
-        "state": state[:14000],
-        "questions": {
-            "action": {
-                "type": "choice",
-                "instructions": ("Which single move does a competent agent actually take next "
-                                 "given the evidence above? Weigh by what the evidence shows, "
-                                 "not by which option sounds safest or most central."),
-                "criteria": {("a%d" % i): c["label"] for i, c in enumerate(cands, start=1)},
-            },
-            "scope": {"type": "score", "criteria": SCOPE_LEVELS,
-                      "instructions": "How much surface must be examined to get this right?"},
-            "rigour": {"type": "score", "criteria": RIGOUR_LEVELS,
-                       "instructions": "How much checking must happen before acting on it?"},
+GOAL_TASK_THRESHOLD = 0.5  # O2 default (§6 M5, §14)
+GOAL_NONE = "none"
+
+
+def goal_task_candidates(anchor: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, str]]:
+    """Mechanical candidate maps for the GOAL and TASK choice questions (§6 M3).
+
+    Candidates come from the anchor only: the anchor line, its first clause,
+    the other anchor line when it differs, and ``none_of_these``. A missing
+    anchor yields no questions (the ladder then degrades both to ``none``).
+    Never raises.
+    """
+    try:
+        anc = anchor if isinstance(anchor, dict) else {}
+        fo = " ".join(str(anc.get("final_objective") or "").split())
+        rt = " ".join(str(anc.get("rolling_task") or "").split())
+        out: Dict[str, Dict[str, str]] = {}
+        for kind, line, other, pref in (("goal", fo, rt, "g"), ("task", rt, fo, "t")):
+            if not line:
+                continue
+            cands = [line[:255]]
+            clause = line.split(".")[0].strip()
+            if clause and clause != line and len(cands) < 3:
+                cands.append(clause[:255])
+            if other and other != line and len(cands) < 3:
+                cands.append(other[:255])
+            crit = {("%s%d" % (pref, i + 1)): c for i, c in enumerate(cands)}
+            crit["%s_none" % pref] = "none_of_these"
+            out[kind] = crit
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _typed_goal_task(entry: Any, crit: Dict[str, str],
+                     anchor_value: str, cap: int) -> Dict[str, str]:
+    """One M5 ladder step: model >= threshold -> anchor -> none. Never raises."""
+    try:
+        picked = ""
+        conf = 0.0
+        if isinstance(entry, dict):
+            probs = entry.get("probabilities")
+            probs = probs if isinstance(probs, dict) else {}
+            picked = str(entry.get("choice") or "")
+            try:
+                conf = float(entry.get("confidence") or 0.0)
+            except (TypeError, ValueError):
+                conf = 0.0
+            if not picked and probs:
+                try:
+                    picked = max(probs, key=lambda k: float(probs[k]))
+                    conf = float(probs[picked])
+                except (TypeError, ValueError):
+                    picked = ""
+            if picked and conf <= 0.0 and picked in probs:
+                try:
+                    conf = float(probs[picked])
+                except (TypeError, ValueError):
+                    conf = 0.0
+        if picked and picked in crit and picked.endswith("_none") is False \
+                and crit[picked] != "none_of_these" and conf >= GOAL_TASK_THRESHOLD:
+            return {"value": trim_value(crit[picked], cap), "basis": "model"}
+        av = trim_value(anchor_value, cap)
+        if av:
+            return {"value": av, "basis": "anchor"}
+        return {"value": GOAL_NONE, "basis": "none"}
+    except Exception:  # noqa: BLE001
+        return {"value": GOAL_NONE, "basis": "none"}
+
+
+def payload(state: str, cands: List[Dict[str, str]], model: str = "jev-latest",
+            anchor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    questions: Dict[str, Any] = {
+        "action": {
+            "type": "choice",
+            "instructions": ("Which single move does a competent agent actually take next "
+                             "given the evidence above? Weigh by what the evidence shows, "
+                             "not by which option sounds safest or most central."),
+            "criteria": {("a%d" % i): c["label"] for i, c in enumerate(cands, start=1)},
         },
+        "scope": {"type": "score", "criteria": SCOPE_LEVELS,
+                  "instructions": "How much surface must be examined to get this right?"},
+        "rigour": {"type": "score", "criteria": RIGOUR_LEVELS,
+                   "instructions": "How much checking must happen before acting on it?"},
     }
+    # §6 M3: two more `choice` questions on the SAME payload — no new aux call.
+    gt = goal_task_candidates(anchor)
+    for kind in ("goal", "task"):
+        crit = gt.get(kind)
+        if crit:
+            questions[kind] = {
+                "type": "choice",
+                "instructions": ("Which line states the session %s? Pick none_of_these "
+                                 "when none does." % kind.upper()),
+                "criteria": crit,
+            }
+    return {"model": model, "state": state[:14000], "questions": questions}
 
 
-def parse(data: Any, cands: List[Dict[str, str]]) -> Optional[Dict[str, Any]]:
+def parse(data: Any, cands: List[Dict[str, str]],
+          anchor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     try:
         ans = (data or {}).get("answers") or {}
         act = ans.get("action") or {}
@@ -443,9 +523,16 @@ def parse(data: Any, cands: List[Dict[str, str]]) -> Optional[Dict[str, Any]]:
             except (TypeError, ValueError):
                 continue
             mind[d] = round(max(-1.0, min(1.0, (s - 2.0) / 2.0)), 3)
+        anc = anchor if isinstance(anchor, dict) else {}
+        gt = goal_task_candidates(anc)
+        goal_rec = _typed_goal_task(ans.get("goal"), gt.get("goal") or {},
+                                    str(anc.get("final_objective") or ""), GOAL_CHARS)
+        task_rec = _typed_goal_task(ans.get("task"), gt.get("task") or {},
+                                    str(anc.get("rolling_task") or ""), TASK_CHARS)
         return {"options": opts, "mindset": mind,
                 "confidence": round(float(act.get("confidence") or opts[0]["p"]), 3),
-                "margin": round(float(opts[0]["p"]) - float(opts[1]["p"]), 3)}
+                "margin": round(float(opts[0]["p"]) - float(opts[1]["p"]), 3),
+                "goal": goal_rec, "task": task_rec}
     except Exception:  # noqa: BLE001
         return None
 
@@ -596,12 +683,26 @@ def render(parsed: Dict[str, Any], limit: int = 760, basis: str = "",
         if bits:
             fields.append(("DIALS", "; ".join(bits)))
         anc = anchor if isinstance(anchor, dict) else {}
-        goal = trim_value(anc.get("final_objective"), GOAL_CHARS)
-        if goal:
-            fields.append(("DECISION.GOAL", goal))
-        task = trim_value(anc.get("rolling_task"), TASK_CHARS)
-        if task:
-            fields.append(("DECISION.TASK", task))
+        # E3/§6 M1: GOAL and TASK are ALWAYS present; labels come from the
+        # declarations (no second literal table here).
+        from .kernel.schema import declarations as _decl
+
+        _dl = _decl.LANE_FIELDS["decision"]
+        _goal_label, _task_label = _dl[0], _dl[1]
+        _gt = parsed.get("goal") if isinstance(parsed.get("goal"), dict) else None
+        if _gt:
+            goal, goal_basis = str(_gt.get("value") or GOAL_NONE), str(_gt.get("basis") or "none")
+        else:
+            goal = trim_value(anc.get("final_objective"), GOAL_CHARS) or GOAL_NONE
+            goal_basis = "anchor" if goal != GOAL_NONE else "none"
+        _tk = parsed.get("task") if isinstance(parsed.get("task"), dict) else None
+        if _tk:
+            task, task_basis = str(_tk.get("value") or GOAL_NONE), str(_tk.get("basis") or "none")
+        else:
+            task = trim_value(anc.get("rolling_task"), TASK_CHARS) or GOAL_NONE
+            task_basis = "anchor" if task != GOAL_NONE else "none"
+        fields.append((_goal_label, goal))
+        fields.append((_task_label, task))
         fields.extend([
             ("DECISION.OPTIONS", labels),
             ("DECISION.WEIGHTS", weights),

@@ -78,12 +78,13 @@ def test_2_goal_and_task_are_capped_with_ellipsis():
 # 3 — empty anchor -> no lines invented
 # ---------------------------------------------------------------------------
 
-def test_3_empty_anchor_emits_no_goal_or_task():
+def test_3_empty_anchor_emits_goal_and_task_none():
+    # M03-09 E3/§6 M1+M5: both lines are ALWAYS present; no anchor -> none.
     for anchor in ({}, None, {"final_objective": "   ", "rolling_task": ""}):
         block = dx.render(PARSED, anchor=anchor)
-        labels = [lab for lab, _ in ef.parse_fields(block)]
-        assert "DECISION.GOAL" not in labels
-        assert "DECISION.TASK" not in labels
+        f = ef.fields_dict(block)
+        assert f["DECISION.GOAL"] == "none"
+        assert f["DECISION.TASK"] == "none"
         assert ef.validate("decision", block) == []
 
 

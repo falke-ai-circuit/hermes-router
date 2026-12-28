@@ -419,10 +419,10 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
         _jmodel = _jev_model(c)
         if not _jmodel:
             return _held(session_id, "model_config_missing", "midturn")
-        data = _transport(_dx.payload(state, cands, _jmodel), c)
+        data = _transport(_dx.payload(state, cands, _jmodel, anchor=_anchor), c)
         if not isinstance(data, dict):
             return _held(session_id, "transport_error", "midturn")
-        parsed = _dx.parse(data, cands)
+        parsed = _dx.parse(data, cands, anchor=_anchor)
         if not parsed:
             return _held(session_id, "parse_empty", "midturn")
         ok, why = _dx.gate(parsed, float(c.get("min_top") or 0.45),
@@ -448,6 +448,7 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
                       basis=_dx.basis_line(tool, text), **_soft_kw, **_anchor_kw)
         if not block:
             return _held(session_id, "empty_block", "midturn")
+        _emit_goal_task_row(session_id, parsed, block, "midturn")
         _park(session_id, block)
         _log(session_id, "reflex_weights_ready", top=parsed["options"][0]["p"],
              weights=_weights_str(parsed), margin=_margin(parsed),
@@ -461,6 +462,21 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
     except Exception:  # noqa: BLE001
         logger.debug("reflex_lane.fire error", exc_info=True)
         return ""
+
+
+def _emit_goal_task_row(session_id: str, parsed: Dict[str, Any], block: str,
+                        seam: str) -> None:
+    """E3 capture row: fields count + GOAL/TASK basis distribution. Never raises."""
+    try:
+        from .kernel.schema import fields as _ef
+        g = parsed.get("goal") if isinstance(parsed.get("goal"), dict) else {}
+        t = parsed.get("task") if isinstance(parsed.get("task"), dict) else {}
+        _log(session_id, "decision_goal_task", seam=seam,
+             fields=len(_ef.parse_fields(block)),
+             goal_basis=str(g.get("basis") or "none"),
+             task_basis=str(t.get("basis") or "none"))
+    except Exception:  # noqa: BLE001 — telemetry only
+        pass
 
 
 def _weights_str(parsed: Dict[str, Any]) -> str:
@@ -1377,10 +1393,10 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         _jmodel = _jev_model(c)
         if not _jmodel:
             return bool(_held(sid, "model_config_missing", "every_call"))
-        data = _transport(_dx.payload(_state, cands, _jmodel), c)
+        data = _transport(_dx.payload(_state, cands, _jmodel, anchor=_ranchor), c)
         if not isinstance(data, dict):
             return bool(_held(sid, "transport_error", "every_call"))
-        parsed = _dx.parse(data, cands)
+        parsed = _dx.parse(data, cands, anchor=_ranchor)
         if not parsed:
             return bool(_held(sid, "parse_empty", "every_call"))
         ok, why = _dx.gate(parsed, float(c.get("min_top") or 0.45),
@@ -1426,6 +1442,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
                       basis=_dx.basis_line("", window), **_soft_kw, **_anchor_kw)
         if not block:
             return bool(_held(sid, "empty_block", "every_call"))
+        _emit_goal_task_row(sid, parsed, block, "every_call")
         # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the
         # unified injector's carrier owns the ONE BEGIN/END fence (a fence here
         # nested a second pair inside the carrier).
