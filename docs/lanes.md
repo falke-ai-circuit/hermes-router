@@ -122,3 +122,15 @@ VALID_ROUTE_LANES order.
   Several advisories in one turn accumulate (cap 4 blocks / 4000 chars) and
   render as separate composed blocks. Ledger:
   `hermes-router-decisions.jsonl`.
+
+## Declared lane groups (M03-12, from kernel/schema/declarations.py `LANE_FIELDS`)
+
+| compose lane | declared labels (spine excluded) |
+|---|---|
+| frontier | FRONTIER.POV.* (5), FRONTIER.ADVERSARIAL.* (3), FRONTIER.SENSE_CHECK.* (3), FRONTIER.CLAIM.* (4), FRONTIER.GATES, FRONTIER.WINNING |
+| decision / midturn | DECISION.GOAL, DECISION.TASK, DECISION.OPTIONS, DECISION.WEIGHTS, DECISION.CHOICE, DECISION.CONFIDENCE, DECISION.FORK, DECISION.FRAME |
+| uncensored | LEVERAGE (alias EXPLOIT), ASSIMILATION, BODY, DOMAIN, STATUS |
+| audit | frontier ∪ uncensored |
+
+Shared spine on every lane: READ, TAKE, SHADOW, LIMITS, DIALS. Per-lane aliases:
+`EXPLOIT -> LEVERAGE` on uncensored, `DECISION.MILESTONE -> DECISION.TASK` on decision.

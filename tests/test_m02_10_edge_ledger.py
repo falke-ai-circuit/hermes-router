@@ -1,12 +1,12 @@
-"""G4 (M02-10) — the import-linter ignore_imports ratchet.
+"""G4 (M02-10) — the import-linter ignored_imports ratchet.
 
-`.importlinter` is the ladder's only enforcement, and its `ignore_imports`
+`.importlinter` is the ladder's only enforcement, and its `ignored_imports`
 list is where exemptions accumulate silently: an added line weakens the guard
 with no diff a reviewer can price. This gate makes every exemption carry a
 ledger id and keeps the ledger from growing without an owner.
 
 Rules:
-  * every `ignore_imports` entry in `.importlinter` carries `# edge: <ID>` on
+  * every `ignored_imports` entry in `.importlinter` carries `# edge: <ID>` on
     the comment line directly above it, and that id exists in
     docs/edge-ledger.tsv;
   * every ledger row names an owner (an id with no owner is refused);
@@ -34,7 +34,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACTS_FILE = os.path.join(REPO_ROOT, ".importlinter")
 LEDGER_FILE = os.path.join(REPO_ROOT, "docs", "edge-ledger.tsv")
 
-# The five ladder contracts whose ignore_imports ARE the direct upward edges.
+# The five ladder contracts whose ignored_imports ARE the direct upward edges.
 # features-lanes-no-root is excluded on purpose: its five entries are the root
 # facility imports (C7-C11), not the api-ward ladder edges the count pins.
 LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
@@ -44,7 +44,7 @@ LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
 # the tree. Once it parsed (45916c5) four more entries became necessary:
 #   +1 features.banners.unified_inject -> gate.registration (E16, on
 #      features-no-upward, the contract's FIRST exemption);
-#   +3 RESTATED on core-no-layers (E1, E2, E3) because ignore_imports is PER
+#   +3 RESTATED on core-no-layers (E1, E2, E3) because ignored_imports is PER
 #      CONTRACT and those three edges are forbidden by core-purity AND by
 #      core-no-layers.
 # 11 entries over 9 distinct edges. Measured, not asserted:
@@ -81,9 +81,9 @@ def parse_ledger(text):
 
 
 def parse_ignore_entries(text):
-    """(entries, problems) for the ignore_imports blocks of a contracts file.
+    """(entries, problems) for the ignored_imports blocks of a contracts file.
 
-    An entry is a line carrying `->` inside an `ignore_imports` block. The id
+    An entry is a line carrying `->` inside an `ignored_imports` block. The id
     it carries is taken from the comment line immediately above it.
     """
     entries = []
@@ -101,7 +101,7 @@ def parse_ignore_entries(text):
             in_ignores = False
             pending = None
             continue
-        if stripped.startswith("ignore_imports"):
+        if stripped.startswith(("ignored_imports", "ignored_imports")):
             in_ignores = True
             pending = None
             continue
@@ -163,7 +163,7 @@ def check(contracts_text, ledger_text):
     ladder_edges = [e for e in entries if e["contract"] in LADDER_CONTRACTS]
     counts = {
         "entries": len(entries),
-        "blocks": sum(1 for name in ("ignore_imports",)
+        "blocks": sum(1 for name in ("ignored_imports",)
                       if name in contracts_text),
         "contracts_with_ignores": len({e["contract"] for e in entries}),
         "ladder_edges": len(ladder_edges),
@@ -187,7 +187,7 @@ def _real():
 def test_every_ignore_line_carries_an_id_present_in_the_ledger():
     problems, counts = check(*_real())
     assert not problems, "G4 ratchet RED:\n" + "\n".join("  " + p for p in problems)
-    assert counts["entries"] > 0, "no ignore_imports entries parsed — the parser is blind"
+    assert counts["entries"] > 0, "no ignored_imports entries parsed — the parser is blind"
 
 
 def test_every_carry_set_row_is_attached_to_an_ignore_line():
@@ -198,7 +198,7 @@ def test_every_carry_set_row_is_attached_to_an_ignore_line():
     carry = {i for i, row in ledger.items() if row["source"].strip() == "carry-set"}
     unused = sorted(carry - set(counts["ids_used"]))
     assert not unused, (
-        "carry-set ledger rows with no ignore_imports line (shrink the ledger "
+        "carry-set ledger rows with no ignored_imports line (shrink the ledger "
         "or re-attach the id): %r" % unused)
 
 
@@ -234,9 +234,9 @@ def litter():
 def test_selfcheck_ignore_line_without_an_id_is_red(litter):
     contracts_text, ledger_text = litter
     broken = contracts_text.replace(
-        "ignore_imports =\n    # edge: E8\n"
+        "ignored_imports =\n    # edge: E8\n"
         "    hermes_router.passes.dispatcher_pre -> hermes_router.api.router_tools",
-        "ignore_imports =\n"
+        "ignored_imports =\n"
         "    hermes_router.passes.dispatcher_pre -> hermes_router.api.router_tools")
     assert broken != contracts_text, "fixture did not land — the anchor text moved"
     problems, _ = check(broken, ledger_text)

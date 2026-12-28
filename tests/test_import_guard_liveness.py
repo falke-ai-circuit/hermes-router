@@ -218,7 +218,7 @@ def test_gate_exemption_is_pair_exact_not_a_wildcard(tmp_path_factory):
     original = registration.read_bytes()
     try:
         with open(registration, "a", encoding="utf-8") as handle:
-            handle.write("\n    from ..api import newthing  # seventh-bind probe\n")
+            handle.write("\nfrom ..api import newthing  # seventh-bind probe\n")
         result = _run(tmp_parent)
     finally:
         registration.write_bytes(original)

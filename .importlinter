@@ -135,7 +135,7 @@ forbidden_modules =
 #             ledger (function-local late-binds + the root-facility imports);
 #             they have NO E-number because Appendix B never counted them.
 #   E8      = the r8 Appendix B row that owns the gate/passes -> api edges.
-ignore_imports =
+ignored_imports =
     # edge: C1
     hermes_router.core.canonical -> hermes_router.persona_card
     # edge: C2
@@ -202,7 +202,7 @@ forbidden_modules = hermes_cli
 # so the exemption must name `hermes_cli` or it matches no live edge. The
 # exemption's intent — config_access is the ONE adapter allowed to read config —
 # is unchanged; only the module form is repaired.
-ignore_imports =
+ignored_imports =
     # edge: C6
     hermes_router.core.config_access -> hermes_cli
     # M02-14: measured 45916c5 — core/turn_provenance.py:179 reads the
@@ -239,7 +239,7 @@ type = forbidden
 source_modules = hermes_router.gate
 forbidden_modules = hermes_router.api
 allow_indirect_imports = True
-ignore_imports =
+ignored_imports =
     # edge: E8
     hermes_router.gate.registration -> hermes_router.api.commands
     # edge: E8
@@ -259,7 +259,7 @@ type = forbidden
 source_modules = hermes_router.passes
 forbidden_modules = hermes_router.api
 allow_indirect_imports = True
-ignore_imports =
+ignored_imports =
     # edge: E8
     hermes_router.passes.dispatcher_pre -> hermes_router.api.router_tools
 
@@ -275,7 +275,7 @@ allow_indirect_imports = True
 # M02B-05 (S2b): E16 burned — the carrier (now pipeline/emit/inject.py, moved
 # by M03-02) no longer imports gate.registration; the display-edge reader
 # arrives through the kernel port `kernel/contracts/ports.py::ShownSha`, wired
-# by gate/registration (`_wire_shown_sha_port`). No ignore_imports left here.
+# by gate/registration (`_wire_shown_sha_port`). No ignored_imports left here.
 
 [importlinter:contract:lanes-no-upward]
 name = lanes may not import api/gate/passes/features (direct)
@@ -315,10 +315,10 @@ forbidden_modules =
 allow_indirect_imports = True
 # M02-14: the same three direct core -> features/gate late-binds that
 # core-purity exempts (E1, E2, E3) are also forbidden here, and an
-# ignore_imports list is PER CONTRACT — the exemption has to be restated on
+# ignored_imports list is PER CONTRACT — the exemption has to be restated on
 # every contract that would otherwise report the same edge. Same ids, same
 # owner, same lines (45916c5).
-ignore_imports =
+ignored_imports =
     # edge: E1
     hermes_router.core.delivery_decision -> hermes_router.features.detection.attestation
     # edge: E2
@@ -350,6 +350,7 @@ source_modules =
     hermes_router.features.banners
     hermes_router.features.banners.frame
     hermes_router.features.banners.kinds
+    hermes_router.features.banners.lane_labels
     hermes_router.features.banners.lifecycle
     hermes_router.features.banners.render
     hermes_router.features.banners.turn_record
@@ -376,7 +377,7 @@ source_modules =
 forbidden_modules = hermes_router
 allow_indirect_imports = True
 as_packages = False
-ignore_imports =
+ignored_imports =
     # M02-14: measured 45916c5 — features/banners/turn_record.py:492 spells
     # `from ... import config_access as _ca`, a root-package edge the
     # contract's enumeration blind spot hid until the config could parse.

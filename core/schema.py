@@ -124,6 +124,7 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("pre_render_injection", str, "system"),
     _k("pre_render_ceiling_s", float, 45.0),
     _k("pre_render_prompt_chars", int, 12000),
+    _k("pre_render_frame_style", str, "advisory", nullable=True),
     # RENDER-INPUT GAP (2026-12-13): the conversation block handed to the PRE
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
@@ -245,6 +246,33 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("decision.api_key_env", str, "", nullable=True),
     _k("decision.pre", dict, {}),
     _k("decision.post", dict, {}),
+    # M03-12 B10: decision DEFAULTS keys declared (decision.py _cfg DEFAULTS)
+    _k("decision.level", int, 2),
+    _k("decision.score_timeout_seconds", int, 8),
+    _k("decision.calls_per_hour", int, 20),
+    _k("decision.breaker_fails", int, 3),
+    _k("decision.breaker_cooldown_s", int, 600),
+    _k("decision.max_frame_chars", int, 4000),
+    _k("decision.max_snippet_chars", int, 500),
+    _k("decision.max_precedent_age_days", int, 90),
+    _k("decision.evol_tail_lines", int, 30),
+    _k("decision.on_demand", dict, {}),
+    _k("decision.jev_model", str, "typesafe/jev-router"),
+    _k("decision.typesafe_endpoint", str, "https://api.typesafe.ai/v1/systemone"),
+    _k("decision.typesafe_api_key_env", str, "TYPESAFE_API_KEY"),
+    _k("decision.jev_native_model", str, "jev-latest"),
+    _k("decision.openrouter_endpoint", str, ""),
+    _k("decision.slice", bool, True),
+    _k("decision.caps", dict, {}),
+    _k("decision.ledger_max_rows", int, 5000),
+    _k("decision.backend_timeout_seconds", int, 15),
+    _k("decision.misfire_confidence", float, 0.9),
+    _k("decision.enum_min_items", int, 4),
+    _k("decision.enum_min_chars", int, 600),
+    _k("decision.provenance_window_chars", int, 80),
+    _k("decision.post_worker_wait", int, 20),
+    _k("decision.pre_context_chars", int, 1200),
+
     # R34-6: the LIVE nested anchor_chain shape (primary/models/pricing/
     # judge) demonstrably works (sonnet-5.5 consults with
     # correct cost rows) but the validator only knew the legacy flat leaves,

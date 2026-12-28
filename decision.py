@@ -250,12 +250,27 @@ def _cfg() -> Dict[str, Any]:
     return dict(DEFAULTS)
 
 
+def _decision_level() -> int:
+    """Canonical decision level reader: decision_head.level, legacy decision.level."""
+    try:
+        from .core import config_access
+        dh = config_access.sub_block("decision_head") or {}
+        if isinstance(dh, dict) and dh.get("level") is not None:
+            return int(dh.get("level") or 0)
+        v = config_access.get("decision.level")
+        if v is not None:
+            return int(v)
+    except Exception:  # noqa: BLE001
+        pass
+    return int(DEFAULTS["level"])
+
+
 def detect(text: str, level: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """Stage-1 regex detection. Returns {"families": [...], "level": lvl}
     when the lane fires at the configured level, else None. Never raises."""
     try:
         if level is None:
-            level = int(_cfg().get("level") or 2)
+            level = _decision_level()
         level = int(level)
         if not isinstance(text, str) or not text.strip() or level <= 0:
             return None

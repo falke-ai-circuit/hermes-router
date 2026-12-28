@@ -167,3 +167,4 @@ Other root modules (not individually measured above): `advisory_consumption.py`,
 `session_lease.py`, `suggestions.py`, `trigger_cascade.py`, `work_signal.py`.
 These are root-tier legacy modules; new code belongs in a package.
 | `features/banners/lane_labels.py` | 1.6 | 36 | 0/0 | ONE display label table (M03-11 C1b): banner + envelope labels; read by debug_banner and turn_record. |
+| `pipeline/emit/inject.py` | 0.0 | — | — | M03-02 carrier moved from features/banners/unified_inject.py; emits lane_block_schema rows via kernel check(), seam + provenance; never emits the operator envelope object (N1). |

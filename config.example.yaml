@@ -1,6 +1,6 @@
 # hermes-router — canonical configuration example (GENERATED, do not hand-edit)
 #
-# Source of truth: core/schema.py (220 parameters).
+# Source of truth: core/schema.py (246 parameters).
 # Regenerate:      python3 scripts/gen_config.py --emit-example
 # Verify in sync:  python3 scripts/gen_config.py --check
 #
@@ -58,6 +58,31 @@ hermes_router:
     api_key_env: ''
     pre: {}
     post: {}
+    level: 2
+    score_timeout_seconds: 8
+    calls_per_hour: 20
+    breaker_fails: 3
+    breaker_cooldown_s: 600
+    max_frame_chars: 4000
+    max_snippet_chars: 500
+    max_precedent_age_days: 90
+    evol_tail_lines: 30
+    on_demand: {}
+    jev_model: typesafe/jev-router
+    typesafe_endpoint: https://api.typesafe.ai/v1/systemone
+    typesafe_api_key_env: TYPESAFE_API_KEY
+    jev_native_model: jev-latest
+    openrouter_endpoint: ''
+    slice: true
+    caps: {}
+    ledger_max_rows: 5000
+    backend_timeout_seconds: 15
+    misfire_confidence: 0.9
+    enum_min_items: 4
+    enum_min_chars: 600
+    provenance_window_chars: 80
+    post_worker_wait: 20
+    pre_context_chars: 1200
     enabled: false
     seam: midturn_prellm
     backend: jev_native
@@ -216,6 +241,7 @@ hermes_router:
   pre_render_injection: system
   pre_render_ceiling_s: 45.0
   pre_render_prompt_chars: 12000
+  pre_render_frame_style: advisory
   render_history_chars: 4000
   render_display: 'off'
   decision_advisory_display: 'off'

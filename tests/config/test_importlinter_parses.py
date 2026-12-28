@@ -66,7 +66,7 @@ def test_importlinter_parses_and_every_contract_is_kept():
                           capture_output=True, text=True, timeout=300)
     out = proc.stdout + proc.stderr
     assert "No matches for ignored import" not in out, (
-        "M02-14: an ignore_imports entry matches NO live edge — the tool then "
+        "M02-14: an ignored_imports entry matches NO live edge — the tool then "
         "prints no contract report at all:\n" + out[-2000:])
     assert "does not exist" not in out, (
         "M02-14: .importlinter names a module that is not in the tree:\n"

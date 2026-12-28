@@ -181,12 +181,15 @@ def test_nothing_removed_from_v1(monkeypatch):
     _M02B13_ADDED_V1 = {
         "render_display",
     }
-    assert len(schema._V1_KEYS) == 139, (
+    # M03-12 B7/B10: +1 top-level pre_render_frame_style + 25 decision.* DEFAULTS
+    # rows = 165 (declared, not removed).
+    assert len(schema._V1_KEYS) == 165, (
         "the pre-M23 inventory is 123, +4 M56 keys = 127, "
         "+4 M58 arm B keys = 131, +1 M64 key = 132, "
         "+3 v6.34.2 D1 declared knobs = 135, "
         "+3 M02-06 B2/B5/B6 declared knobs = 138, "
-        "+1 M02B-13 D4 declared knob = 139")
+        "+1 M02B-13 D4 declared knob = 139, "
+        "+26 M03-12 B7/B10 declared keys = 165")
     declared = {k.path for k in schema.SCHEMA}
     missing = [k.path for k in schema._V1_KEYS if k.path not in declared]
     assert not missing, "keys dropped from SCHEMA: %s" % missing

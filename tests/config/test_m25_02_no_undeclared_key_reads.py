@@ -84,8 +84,8 @@ WRAPPER_RECEIVERS = {
 # this set is REPORTED, not red; a NEW undeclared read is red, and a pinned
 # HOLD read that vanishes is red too ("shrink the pin").
 HOLD_UNDECLARED_READS = {
-    ("decision.py", "level"): "B11 — canonical home undecided (decision.level?)",
-    ("pre_render.py", "pre_render_frame_style"): "B7 — fleet 11/11 sets it",
+    # M03-12: B7 pre_render_frame_style declared; B11 decision.level reads canonical
+    # decision_head.level / decision.level (both schema rows) — pins shrank.
     ("gate/orchestration.py", "post_worker_wait"): "HOLD row (owned by others)",
 }
 

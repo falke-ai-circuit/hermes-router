@@ -178,13 +178,112 @@ def check_anchors():
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# EMIT-SCHEMA-2 §4.7 — frozen constants AST gate (M03-12)
+# --------------------------------------------------------------------------- #
+FROZEN_LITERALS = (
+    ("kernel/schema/declarations.py",
+     ("SCHEMA", "SCHEMA_FIELDS_LEGACY", "SCHEMA_ENVELOPE_LEGACY", "LANE_VERSION",
+      "HEADER_TOKEN", "DECISION_MARKER", "HEAD_FRAME", "INSTINCT_TAG",
+      "FRONTIER_MARKER_SUFFIX", "UNC_HEADER_TOKEN_SUFFIX", "EMIT_LANE_ORDER",
+      "EMIT_LANE_COMPOSE", "SHARED_FIELDS", "LANE_FIELDS", "FIELD_ALIASES",
+      "REQUIRED_BY_LANE", "GLYPH", "FIELD_RE_TEXT")),
+    ("kernel/schema/fields.py", ("FIELD_RE",)),
+    ("kernel/schema/envelope.py", ("SUB_MARKER_FMT",)),
+)
+_HEADER_LITERALS = ("DECISION READING", "FRONTIER-DERIVED")
+
+
+def check_frozen(root=None):
+    """Assert §4.7 constants are module-level literals in kernel/schema/.
+
+    Fails when: a required constant is not a module-level assignment there;
+    a kernel/schema module imports config_access / reads os.environ /
+    router_section; or another prod module re-declares a header marker literal.
+    """
+    root = root or ROOT
+    problems = []
+    for rel, names in FROZEN_LITERALS:
+        path = os.path.join(root, rel)
+        try:
+            tree = ast.parse(open(path, encoding="utf-8").read(), filename=rel)
+        except Exception as exc:  # noqa: BLE001
+            problems.append("%s: unreadable (%s)" % (rel, exc))
+            continue
+        top = set()
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        top.add(t.id)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                top.add(node.target.id)
+        for name in names:
+            if name not in top:
+                problems.append("%s: frozen constant %s is not a module-level literal"
+                                % (rel, name))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                mod = getattr(node, "module", "") or ""
+                names_i = [a.name for a in node.names]
+                if "config_access" in mod or "config_access" in names_i:
+                    problems.append("%s:%d: frozen schema module imports config_access"
+                                    % (rel, node.lineno))
+            if isinstance(node, ast.Attribute) and node.attr == "environ":
+                problems.append("%s:%d: frozen schema module reads os.environ"
+                                % (rel, node.lineno))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                    and node.func.id == "router_section":
+                problems.append("%s:%d: frozen schema module calls router_section"
+                                % (rel, node.lineno))
+    skip = ("tests", "benchmarks", "reviews", "docs", "tools", "scripts", "patches",
+            "examples")
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")]
+        for fn in filenames:
+            if not fn.endswith(".py"):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, fn), root)
+            if rel.startswith("kernel/schema/"):
+                continue
+            try:
+                src = open(os.path.join(dirpath, fn), encoding="utf-8",
+                           errors="replace").read()
+            except Exception:  # noqa: BLE001
+                continue
+            try:
+                _tree = ast.parse(src, filename=rel)
+            except SyntaxError:
+                continue
+            for _n in ast.walk(_tree):
+                if isinstance(_n, ast.Constant) and isinstance(_n.value, str) \
+                        and ("EMIT-ENVELOPE/2" in _n.value) \
+                        and ("DECISION READING" in _n.value
+                             or "FRONTIER-DERIVED" in _n.value):
+                    problems.append("%s:%d: re-declares the EMIT-ENVELOPE/2 header "
+                                    "literal outside kernel/schema/declarations.py"
+                                    % (rel, _n.lineno))
+    if problems:
+        print("docs-drift --frozen: DRIFT (%d)" % len(problems))
+        for row in problems:
+            print("  -", row)
+        return 1
+    print("docs-drift --frozen: OK — §4.7 constants are module-level literals "
+          "in kernel/schema/")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="docs drift check")
     parser.add_argument("--anchors", action="store_true",
                         help="check the docs/mechanisms.md line anchors (G2)")
+    parser.add_argument("--frozen", action="store_true",
+                        help="AST gate: EMIT-SCHEMA-2 §4.7 frozen constants")
     args = parser.parse_args(argv)
     if args.anchors:
         return check_anchors()
+    if args.frozen:
+        return check_frozen()
     with open(DOC, encoding="utf-8") as fh:
         text = fh.read()
     missing = []
@@ -201,6 +300,9 @@ def main(argv=None):
         for p in sorted(set(missing)):
             print("  -", p)
         return 1
+    rc = check_frozen()
+    if rc:
+        return rc
     print("docs-drift: OK — every referenced module exists")
     return 0
 

@@ -33,6 +33,7 @@ fi
 step "docs-drift check (architecture.md module table vs tree + mechanisms.md anchors)"
 python3 tools/docs_drift_check.py || FAILED=1
 python3 tools/docs_drift_check.py --anchors || FAILED=1
+python3 tools/docs_drift_check.py --frozen || FAILED=1
 
 step "structure_check (docs/structure-map.tsv: every prod .py mapped, at-target ratchet)"
 python3 tools/structure_check.py || FAILED=1
@@ -52,7 +53,9 @@ if ! python3 -c "import pytest, yaml" >/dev/null 2>&1; then
     FAILED=1
 else
     python3 -m pytest tests/config/test_m25_02_no_undeclared_key_reads.py \
-        tests/test_m02_10_edge_ledger.py -q -p no:cacheprovider || FAILED=1
+        tests/test_m02_10_edge_ledger.py \
+        tests/config/test_importlinter_parses.py \
+        tests/test_structure_check_floor.py -q -p no:cacheprovider || FAILED=1
 fi
 
 step "battery pointer"
