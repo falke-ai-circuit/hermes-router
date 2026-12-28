@@ -130,7 +130,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 ## 6. Delivery decision table
 
 - **What:** closed decision table (`core/delivery_decision.py`,
-  `decide():896`): D2 MARKER_VOID, D3 GATE_UNCONSULTED, D4 COMPLIANT_DELIVER,
+  `decide():881`): D2 MARKER_VOID, D3 GATE_UNCONSULTED, D4 COMPLIANT_DELIVER,
   D6 NONCOMPLIANT_NO_LANE. **D5 NONCOMPLIANT_REPLACE is deleted** (`:31`).
   Order is priority: D2 before D3 before D4 before D6.
 - **Where:** `core/delivery_decision.py`.

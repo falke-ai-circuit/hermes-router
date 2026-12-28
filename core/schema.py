@@ -258,7 +258,7 @@ _V1_KEYS: Tuple[Key, ...] = (
     _k("decision.evol_tail_lines", int, 30),
     _k("decision.on_demand", dict, {}),
     _k("decision.jev_model", str, "typesafe/jev-router"),
-    _k("decision.typesafe_endpoint", str, "https://api.typesafe.ai/v1/systemone"),
+    _k("decision.typesafe_endpoint", str, "", nullable=True),
     _k("decision.typesafe_api_key_env", str, "TYPESAFE_API_KEY"),
     _k("decision.jev_native_model", str, "jev-latest"),
     _k("decision.openrouter_endpoint", str, ""),

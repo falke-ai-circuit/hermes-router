@@ -69,7 +69,7 @@ hermes_router:
     evol_tail_lines: 30
     on_demand: {}
     jev_model: typesafe/jev-router
-    typesafe_endpoint: https://api.typesafe.ai/v1/systemone
+    typesafe_endpoint: ''
     typesafe_api_key_env: TYPESAFE_API_KEY
     jev_native_model: jev-latest
     openrouter_endpoint: ''

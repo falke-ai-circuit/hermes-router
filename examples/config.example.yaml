@@ -105,6 +105,31 @@ hermes_router:
     model: ""              # str | default "" | model id for the decision call; unset = backend default
     endpoint: ""           # str | default "" | decision chat-completions URL; unset = backend default
     api_key_env: ""        # str | default "" | ENV_VAR_NAME holding the decision key; unset = none
+    level: 2              # int | default 2 | decision-lane verbosity level; unset = 2
+    score_timeout_seconds: 8 # int | default 8 | per-call scoring timeout; unset = 8
+    calls_per_hour: 20    # int | default 20 | decision-call rate cap per hour; unset = 20
+    breaker_fails: 3      # int | default 3 | consecutive failures before the breaker opens; unset = 3
+    breaker_cooldown_s: 600 # int | default 600 | breaker cooldown seconds; unset = 600
+    max_frame_chars: 4000 # int | default 4000 | frame chars sent to the decision call; unset = 4000
+    max_snippet_chars: 500 # int | default 500 | per-snippet char cap; unset = 500
+    max_precedent_age_days: 90 # int | default 90 | precedent rows older than this are excluded; unset = 90
+    evol_tail_lines: 30   # int | default 30 | evolution-tail lines read for context; unset = 30
+    on_demand: {}         # dict | default {} | on-demand override table; unset = {}
+    jev_model: typesafe/jev-router # str | default typesafe/jev-router | JEV router model id; unset = typesafe/jev-router
+    typesafe_endpoint: "" # str|null | default "" | typesafe systemone endpoint; unset = built-in default
+    typesafe_api_key_env: TYPESAFE_API_KEY # str | default TYPESAFE_API_KEY | ENV var holding the typesafe key; unset = TYPESAFE_API_KEY
+    jev_native_model: jev-latest # str | default jev-latest | native JEV model id; unset = jev-latest
+    openrouter_endpoint: "" # str | default "" | openrouter endpoint override; unset = none
+    slice: true           # bool | default true | send the decision frame slice; unset = on
+    caps: {}              # dict | default {} | decision call caps table; unset = {}
+    ledger_max_rows: 5000 # int | default 5000 | decision ledger retention rows; unset = 5000
+    backend_timeout_seconds: 15 # int | default 15 | backend request timeout; unset = 15
+    misfire_confidence: 0.9 # float | default 0.9 | confidence below which a shot counts as a misfire; unset = 0.9
+    enum_min_items: 4     # int | default 4 | minimum items for an enum question; unset = 4
+    enum_min_chars: 600   # int | default 600 | minimum chars for an enum question; unset = 600
+    provenance_window_chars: 80 # int | default 80 | provenance window chars; unset = 80
+    post_worker_wait: 20  # int | default 20 | seconds the post worker waits; unset = 20
+    pre_context_chars: 1200 # int | default 1200 | pre-context chars handed to the decision lane; unset = 1200
     pre: {}                # dict | PRE-decision sub-block overrides; unset = none
     post: {}               # dict | POST-decision sub-block overrides; unset = none
 
@@ -233,6 +258,7 @@ hermes_router:
   # swapping, and the next turn carries the render again so main continues
   # from it. DARK: false is byte-identical to HEAD feb76dd.
   pre_render_enabled: false        # bool | default false | arm B master switch; unset = off (arm A)
+  pre_render_frame_style: advisory   # str|null | default advisory | frame style for the PRE render; unset = advisory
   emit_inject_enabled: true        # bool | default true | M139 unified pre-call emit injector; false = no carrier
   emit_inject_max_chars: 8000      # int | default 8000 | M139 cap on the total aggregate carrier text
   pre_render_injection: system     # str | default system | compat key only: carrier is ALWAYS system (tool/user arms deleted); unset = system
