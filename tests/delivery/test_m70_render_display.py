@@ -538,13 +538,13 @@ def test_t11c_off_records_render_shown_off(seam, rows):
 def test_t12_knob_shape_and_no_length_knob():
     assert pre_render.KNOB_RENDER_DISPLAY == "render_display"
     assert pre_render.DEFAULT_RENDER_DISPLAY == "off"
-    assert set(pre_render.RENDER_DISPLAY_MODES) == {"off", "banner", "render"}
+    assert set(pre_render.RENDER_DISPLAY_MODES) == {"off", "banner", "render", "envelope"}
     assert pre_render.DEFAULT_LANE_DISPLAY == "off"
     src = open(os.path.join(PLUGIN_DIR, "pre_render.py"), encoding="utf-8").read()
     # a cap knob is the one thing this commit exists to rule out
     assert "render_display_max" not in src
     assert "render_display_limit" not in src
-    for mode in ("off", "banner", "render"):
+    for mode in ("off", "banner", "render", "envelope"):
         assert pre_render.RENDER_DISPLAY_MODES.count(mode) == 1
     # the retired vocabulary is gone from the table
     for retired in ("pointer", "parallel"):

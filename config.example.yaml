@@ -1,6 +1,6 @@
 # hermes-router — canonical configuration example (GENERATED, do not hand-edit)
 #
-# Source of truth: core/schema.py (219 parameters).
+# Source of truth: core/schema.py (220 parameters).
 # Regenerate:      python3 scripts/gen_config.py --emit-example
 # Verify in sync:  python3 scripts/gen_config.py --check
 #
@@ -217,6 +217,7 @@ hermes_router:
   pre_render_ceiling_s: 45.0
   pre_render_prompt_chars: 12000
   render_history_chars: 4000
+  render_display: 'off'
   decision_advisory_display: 'off'
   frontier_consult_display: 'off'
   audit_anticipate_display: 'off'

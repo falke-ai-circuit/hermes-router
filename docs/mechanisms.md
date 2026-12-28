@@ -8,9 +8,9 @@ Lane reference: `docs/lanes.md`.
 
 ## 1. Render ceiling + slot
 
-- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:411`,
+- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:416`,
   `pre_render_ceiling_s`, default 45.0s, clamped to 165s at
-  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1513`
+  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1546`
   runs order: knob -> gate -> shared slot -> render -> record. The slot is
   claimed BEFORE the call and spent even if the render is abandoned, so a
   ceiling-abandoned render cannot let POST buy a second one.
@@ -151,8 +151,8 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 ## 8. Lane material + display picker
 
 - **What:** the exact material a lane injected is stored turn-bound at the
-  inject point (`pre_render.note_lane_material:626`,
-  `read_lane_material:747`: the stored turn must equal the current turn).
+  inject point (`pre_render.note_lane_material:659`,
+  `read_lane_material:780`: the stored turn must equal the current turn).
   Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
   blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
   Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1631`,

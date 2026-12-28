@@ -152,14 +152,19 @@ KNOB_WORK_RECEIPT = "work_receipt"
 #: invites the reader to judge the lane on the fragment.
 KNOB_RENDER_DISPLAY = "render_display"
 DEFAULT_RENDER_DISPLAY = "off"
-#: Owner ruling 2026-12-19: THREE showing levels for every lane, one vocabulary:
-#:   off     -> nothing emitted for the lane
-#:   banner  -> the lane's banner line only
-#:   render  -> the lane's complete block, banner line at the block's bottom
-RENDER_DISPLAY_MODES = ("off", "banner", "render")
+#: Closed display vocabulary — one ordered enum for every lane (EMIT-SCHEMA-2 §9):
+#:   off      -> nothing emitted for the lane
+#:   banner   -> the lane's banner line only
+#:   render   -> the lane's complete block, banner line at the block's bottom
+#:   envelope -> render content + the EMIT-ENVELOPE/2 object, OPERATOR-ONLY
+#:               (never in the carrier, N1). M02B-13 adds the level and its
+#:               int mapping; the E5 renderer is a later unit and out of scope.
+DISPLAY_LEVELS = ("off", "banner", "render", "envelope")
+#: Pre-M02B-13 name for the same tuple (kept: existing readers/tests use it).
+RENDER_DISPLAY_MODES = DISPLAY_LEVELS
 #: Part F (m83): display of the lane-injected material for the two
 #: other lanes — same vocabulary as `render_display`, default off (an unset
-#: knob is today's bytes). One vocabulary for every lane: off | banner | render.
+#: knob is today's bytes). One vocabulary for every lane: off < banner < render < envelope.
 KNOB_DECISION_ADVISORY_DISPLAY = "decision_advisory_display"
 KNOB_FRONTIER_CONSULT_DISPLAY = "frontier_consult_display"
 #: v6.34.1 C4: the audit-anticipate lane has its own display knob so the owner
@@ -541,7 +546,7 @@ def work_receipt_enabled() -> bool:
 
 
 def _display_mode(knob: str) -> str:
-    """Resolve an off|pointer|parallel display knob; unknown/unset -> off."""
+    """Resolve a closed display knob (off|banner|render|envelope); unknown/unset -> off."""
     try:
         val = _section().get(knob)
         if isinstance(val, str):
@@ -590,7 +595,7 @@ def audit_anticipate_display() -> str:
 
 
 def lane_level(lane: str) -> str:
-    """The showing level of one lane: off | banner | render.
+    """The showing level of one lane: off < banner < render < envelope.
 
     One vocabulary for every lane; a lane with no knob row is `banner` (the
     pre-levels behaviour: its banner line ships, no block). Unreadable config
@@ -604,6 +609,34 @@ def lane_level(lane: str) -> str:
         return _display_mode(knob)
     except Exception:  # noqa: BLE001
         return "off"
+
+
+def display_level_to_int(level: Any) -> int:
+    """Closed display level -> its int level: off=0, banner=1, render=2, envelope=3.
+
+    The int axis is the `debug_banner_level()` 0..3 range (debug_banner.py:91-112);
+    `envelope` is 3 because the enum is ordered. Unknown/None -> 0 (off).
+    Never raises.
+    """
+    try:
+        return DISPLAY_LEVELS.index(str(level or "").strip().lower())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def display_level_from_int(level: Any) -> str:
+    """Int level 0..3 -> its closed display level name; out-of-range/non-int -> off.
+
+    Inverse of `display_level_to_int` for every legal pair (round-trip).
+    Never raises.
+    """
+    try:
+        n = int(level)
+    except Exception:  # noqa: BLE001
+        return DEFAULT_LANE_DISPLAY
+    if 0 <= n < len(DISPLAY_LEVELS):
+        return DISPLAY_LEVELS[n]
+    return DEFAULT_LANE_DISPLAY
 
 
 # --------------------------------------------------------------------------

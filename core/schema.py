@@ -128,8 +128,13 @@ _V1_KEYS: Tuple[Key, ...] = (
     # render. Declared here or it reads as missing forever. 0 = off (the old
     # bare-ask payload); absent or unreadable resolves to the default block.
     _k("render_history_chars", int, 4000),
+    # M02B-13 D4: the uncensored lane's display-level knob — read by
+    # pre_render.render_display() and declared in plugin.yaml, but missing from
+    # the typed schema until now. Same closed vocabulary as the lane display
+    # knobs below: off < banner < render < envelope, default off.
+    _k("render_display", str, "off"),
     # M83 Part F: material display for the decision / frontier lanes.
-    # Same vocabulary as render_display (off|banner|render), default off.
+    # Same vocabulary as render_display (off|banner|render|envelope), default off.
     _k("decision_advisory_display", str, "off"),
     _k("frontier_consult_display", str, "off"),
     # v6.34.1 C4: the audit-anticipate lane's display level (the block) —

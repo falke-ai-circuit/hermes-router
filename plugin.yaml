@@ -14,7 +14,7 @@ description: >-
   configurable ordered model chain (optionally a bounded tool loop), injecting
   the render as a system frame; POST never swaps — the main body ships
   byte-identical and POST emits an EMIT-FIELDS/2 assimilation block plus an
-  optional per-lane display (render_display: off|banner|render, default off).
+  optional per-lane display (render_display: off|banner|render|envelope, default off).
   LANE 2 (frontier, contract kinds consult + audit): PRE classifies complex
   asks (2-stage: regex + aux judge on the gray zone) and stages ONE consult
   record; MID (llm_execution) runs the anchored call to a configured frontier
@@ -24,7 +24,7 @@ description: >-
   advisory, dark by default): precedent-qualified midturn advisories on
   transform_terminal_output and post_tool_call. Display knobs
   (render_display, decision_advisory_display, frontier_consult_display) take
-  off|banner|render, default off. Spend tracked (observability only, no cap since 6.33.0) +
+  off|banner|render|envelope, default off. Spend tracked (observability only, no cap since 6.33.0) +
   overflow pass-through. router_status (read-only) and router_control
   (validated action enum, atomic config-writer, route
   logging and loop guard untouchable). No-swap: the delivery-decision table
@@ -100,10 +100,10 @@ config_schema:
   render_prev_chars: {type: int, default: 0, description: "Prior-render material block ceiling in chars; 0 = off"}
   render_history_chars: {type: int, default: 4000, description: "Conversation-history block ceiling for the render prompt; 0 = off"}
   unc_template: {type: bool, default: false, description: "Append the UNC/1 render contract block to the render payload"}
-  render_display: {type: str, default: "off", description: "Uncensored lane emit level: off | banner | render"}
-  decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render"}
-  frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render"}
-  audit_anticipate_display: {type: str, default: "off", description: "Audit-anticipate lane emit level: off | banner | render (v6.34.1 C4)"}
+  render_display: {type: str, default: "off", description: "Uncensored lane emit level: off | banner | render | envelope (envelope is operator-only, never in the carrier)"}
+  decision_advisory_display: {type: str, default: "off", description: "Decision lane emit level: off | banner | render | envelope"}
+  frontier_consult_display: {type: str, default: "off", description: "Frontier lane emit level: off | banner | render | envelope"}
+  audit_anticipate_display: {type: str, default: "off", description: "Audit-anticipate lane emit level: off | banner | render | envelope (v6.34.1 C4)"}
   reask_main: {type: bool, default: false, description: "Arm the tailored re-ask path for refusals (default off)"}
   element_citation: {type: bool, default: false, description: "Cite a render's fenced code as an attached element (opt-in)"}
   element_citation_max_chars: {type: int, default: 0, description: "Cap on cited element chars; 0 = module default"}
