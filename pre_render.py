@@ -1778,33 +1778,6 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
 # PRE — the hygienic injection
 # --------------------------------------------------------------------------
 
-def _pairable_tool_call_id(messages: Any) -> str:
-    """The model's OWN unanswered tool_call id, or "".
-
-    Only a call the model actually made may carry a tool result. Inventing a
-    `tool_call` to pair with our own message would put a false action receipt
-    in history — the defect class this codebase already refuses.
-    """
-    try:
-        if not isinstance(messages, list):
-            return ""
-        answered = {str(m.get("tool_call_id") or "")
-                    for m in messages
-                    if isinstance(m, dict) and m.get("role") == "tool"}
-        for m in reversed(messages):
-            if not isinstance(m, dict) or m.get("role") != "assistant":
-                continue
-            for call in (m.get("tool_calls") or []):
-                if not isinstance(call, dict):
-                    continue
-                cid = str(call.get("id") or "")
-                if cid and cid not in answered:
-                    return cid
-            return ""  # the newest assistant turn made no call: nothing pairs
-        return ""
-    except Exception:  # noqa: BLE001
-        return ""
-
 
 def inject_render(request: Any, session_id: str, log: Any = None) -> bool:
     """Is this turn's substrate render READY as lane material? Never appends.

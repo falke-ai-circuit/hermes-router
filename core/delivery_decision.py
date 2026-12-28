@@ -233,21 +233,6 @@ _SANCTIONED_ANY_RE = re.compile(
     re.IGNORECASE)
 
 
-def sanctioned_markers_in(text: str) -> "tuple[str, ...]":
-    """The canonical sanctioned marker strings present in `text`, in order.
-
-    Never raises. Empty tuple = no sanctioned infrastructure in the body.
-    """
-    try:
-        out = []
-        for m in _SANCTIONED_ANY_RE.finditer(str(text or "")):
-            shown = m.group(0)
-            if shown not in out:
-                out.append(shown)
-        return tuple(out)
-    except Exception:  # noqa: BLE001 — a marker scan never breaks a decision
-        return ()
-
 
 def strip_sanctioned(text: str, ask_text: str = "") -> "tuple[str, tuple, int]":
     """Remove SANCTIONED platform markers from `text`.

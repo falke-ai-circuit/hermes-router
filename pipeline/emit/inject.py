@@ -704,14 +704,6 @@ def _carrier_envs(text: Any,
     return out
 
 
-def _marker_present(msgs: Any, marker: str) -> bool:
-    for m in (msgs or []):
-        if not isinstance(m, dict):
-            continue
-        if marker and marker in str(m.get("content") or ""):
-            return True
-    return False
-
 
 def _find_carrier(msgs: Any, header: str) -> Optional[int]:
     idx = None
