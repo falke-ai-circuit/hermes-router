@@ -23,6 +23,26 @@ for _p in (PARENT_DIR, PLUGIN_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+def pytest_configure(config):
+    """M03-17: fail loud when the suite imports a sibling checkout.
+
+    conftest inserts PARENT_DIR at sys.path[0], ahead of PYTHONPATH. A
+    measurement worktree nested in a dir that also holds an older
+    `hermes_router` package (e.g. .../m03_05/wt_r3 beside
+    .../m03_05/hermes_router) therefore runs THIS tree's tests against the
+    OTHER tree's code — the M03-15 measure at 9743296 reported 7 phantom
+    reds that way. Refuse to collect instead of measuring a mixed pair.
+    """
+    import hermes_router
+
+    got = os.path.abspath(getattr(hermes_router, "__file__", "") or "")
+    want = os.path.join(PLUGIN_DIR, "__init__.py")
+    if got != want:
+        raise pytest.UsageError(
+            "hermes_router import provenance: %s != %s (sys.path[0]=%s)"
+            % (got, want, sys.path[0]))
+
+
 try:  # hermes_cli needed only by tests that monkeypatch config loading
     import hermes_cli  # noqa: F401
 except ImportError:
