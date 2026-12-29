@@ -271,23 +271,25 @@ def test_e1_uncensored_post_row_from_the_real_transform(monkeypatch):
     got = [r for r in schema if r.get("lane") == "uncensored"]
     assert got, [(ev, kw) for _p, ev, kw in rows]
     row = got[-1]
-    pe_block = "\n".join(x for x in (
+    # M03-13 Shape A (EMIT-SCHEMA-2 §4.1/§4.6): the measurement block is
+    # stamped with the envelope token and carries the empty BODY section
+    # marked — requiredness satisfied, NO required_missing row, ok=1.
+    pe_block = ef.stamp_header_token("\n".join(x for x in (
         "[ROUTER POST ASSIMILATION \u2014 uncensored lane; "
         "measurement, not a reply]",
         ef.field_line("ASSIMILATION",
                       "acceptance=%s; render_used=%.2f" % ("hedge", 0.42)),
         ef.field_line("LIMITS", "measurement only \u2014 body ships unchanged"),
-    ) if x)
+        "%s**BODY**" % ef.GLYPH,
+    ) if x))
     assert row["seam"] == "post"
     assert row["trigger"] == "post"
     assert row["call_ordinal"] == 0
-    # M03-07 (§4.6): check() enforces uncensored requiredness — this POST
-    # measurement block declares ASSIMILATION+LIMITS with no BODY section, so
-    # it ships with ok=0 and a named required_missing:BODY row.
-    assert row["fields"] == 2 and row["ok"] == 0
+    assert row["schema"] == "EMIT-ENVELOPE/2"
+    assert row["fields"] == 2 and row["ok"] == 1, row
     _v = [kw for _p, ev, kw in rows
           if ev == "emit_schema_violation" and kw.get("lane") == "uncensored"]
-    assert any("required_missing:BODY" in str(kw.get("label")) for kw in _v)
+    assert not _v, _v
     assert row["sha8"] == ui._ee.sha8(pe_block)
     assert row["len"] == len(pe_block)
     cap = bc.rows(sid, lane="uncensored")

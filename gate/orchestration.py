@@ -2163,17 +2163,26 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         from .. import completion_audit as _ca_pe
                         from ..kernel.schema import fields as _ef_pe
 
-                        _pe_block = "\n".join(x for x in (
-                            "[ROUTER POST ASSIMILATION \u2014 uncensored lane; "
-                            "measurement, not a reply]",
-                            _ef_pe.field_line(
-                                "ASSIMILATION",
-                                "acceptance=%s; render_used=%.2f"
-                                % (_pe_acc or "?", _pe_ratio)),
-                            _ef_pe.field_line(
-                                "LIMITS",
-                                "measurement only \u2014 body ships unchanged"),
-                        ) if x)
+                        # M03-13 Shape A (EMIT-SCHEMA-2 §4.1/§4.6): this
+                        # measurement block went out unstamped (schema=EMPTY)
+                        # and with no BODY section (required_missing:BODY,
+                        # ok=0) — live 4 rows seam=post. Stamp the header token
+                        # and emit the BODY marker (a measurement has no body
+                        # text; the marker IS the body section, §4.1 R2).
+                        _pe_block = _ef_pe.stamp_header_token(
+                            "\n".join(x for x in (
+                                "[ROUTER POST ASSIMILATION \u2014 uncensored "
+                                "lane; measurement, not a reply]",
+                                _ef_pe.field_line(
+                                    "ASSIMILATION",
+                                    "acceptance=%s; render_used=%.2f"
+                                    % (_pe_acc or "?", _pe_ratio)),
+                                _ef_pe.field_line(
+                                    "LIMITS",
+                                    "measurement only \u2014 body ships "
+                                    "unchanged"),
+                                "%s**BODY**" % _ef_pe.GLYPH,
+                            ) if x))
                         if _pe_block:
                             # MX-E (v6.34.10 D8): the uncensored POST seam —
                             # emit the row for `_pe_block` verbatim, lane

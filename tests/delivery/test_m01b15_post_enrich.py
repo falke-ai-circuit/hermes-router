@@ -113,12 +113,15 @@ def _run_hook(monkeypatch, sid, *, response=DRAFT, rows):
 
 
 def _pe_block():
-    return "\n".join(x for x in (
+    # M03-13 Shape A (§4.1/§4.6): the POST measurement block is stamped with
+    # the envelope token and carries the empty BODY section marker.
+    return ef.stamp_header_token("\n".join(x for x in (
         "[ROUTER POST ASSIMILATION \u2014 uncensored lane; "
         "measurement, not a reply]",
         ef.field_line("ASSIMILATION", STASH_NOTE),
         ef.field_line("LIMITS", "measurement only \u2014 body ships unchanged"),
-    ) if x)
+        "%s**BODY**" % ef.GLYPH,
+    ) if x))
 
 
 def _events(rows, name):

@@ -112,7 +112,7 @@ def test_g3a_frontier_note_path_notes_a_composed_block(monkeypatch):
     assert noted
     parsed = ef.parse_fields(noted)
     assert len(parsed) >= 1, noted[:200]
-    assert "BODY" in ef.fields_dict(noted), noted[:200]
+    assert "\u258c**BODY**" in noted, noted[:200]
     # the raw frame never reaches the store
     assert "HIGHER-SELF ORIENTATION TURN" not in noted
     assert "MESSAGE FROM YOUR HIGHER SELF" not in noted
@@ -153,21 +153,28 @@ def test_g3b_prose_answer_is_wrapped_as_one_body_field():
     out = ef.compose("frontier", adv)
     parsed = ef.parse_fields(out)
     assert len(parsed) >= 1, out[:200]
-    assert ef.fields_dict(out)["BODY"] == PROSE
-    assert out.startswith("\u258c**BODY** ")
-    # frame stripped, schema valid, idempotent
+    assert PROSE in out
+    # M03-13 Shape B (§4.1, R4 in field form): a required field the lane did
+    # not fill is the value `none` — the prose-only answer carries TAKE none +
+    # LIMITS none + the BODY section, and validates ok=1.
+    assert ef.fields_dict(out)["TAKE"] == "none"
+    assert ef.fields_dict(out)["LIMITS"] == "none"
     assert "HIGHER-SELF" not in out and "MESSAGE FROM YOUR HIGHER SELF" not in out
     assert ef.validate("frontier", out) == []
+    n, errs = ef.check("frontier", out)
+    assert n >= 2 and errs == [], (n, errs)
+    assert ef.schema_token(out) == "EMIT-ENVELOPE/2"
+    assert "\u258c**BODY**\n" + PROSE in out
     assert ef.compose("frontier", out) == out
 
 
 def test_g3b_multiline_prose_wraps_once_and_stays_idempotent():
     multi = PROSE + "\nSecond paragraph stays body-verbatim.\nThird line."
     out = ef.compose("frontier", multi)
-    assert ef.fields_dict(out)["BODY"]
     assert "Second paragraph stays body-verbatim." in out
     assert out.count("**BODY**") == 1
     assert ef.compose("frontier", out) == out
+    assert ef.check("frontier", out)[1] == []
 
 
 def test_g3b_shaped_frontier_answer_is_unchanged():

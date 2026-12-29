@@ -629,12 +629,18 @@ def compose(lane: Any, material: Any) -> str:
             # shapes was shipped as unlabelled prose (0 fields, no row). Wrap
             # the frame-stripped text as ONE declared field so the block is
             # schema-shaped whatever the frontier model wrote.
+            # M03-13 Shape B: the BODY section is the marker line + the prose
+            # verbatim as body lines — a field value cannot span lines, so the
+            # multi-line prose stays parse-stable and recomposes byte-identical
+            # (`▌**BODY** prose` on one line lost its continuation on a re-compose).
+            wrapped = False
             if ln == "frontier" and text.strip():
-                text = field_line("BODY", text)
+                text = "%s**BODY**\n%s" % (GLYPH, text.strip("\n"))
                 fields = parse_fields(text)
                 declared_fields = [(lab, val) for lab, val in fields
                                    if lab in allowed]
-            if not declared_fields:
+                wrapped = True
+            if not declared_fields and not wrapped:
                 return stamp_header_token(text)
         fields = declared_fields
         # The RENDER/1 header is the block's ENVELOPE: keep it at the top and
@@ -673,8 +679,21 @@ def compose(lane: Any, material: Any) -> str:
             take = _unc_status(text)
             if take:
                 kept.append(("TAKE", take))
+        # M03-13 Shape B (EMIT-SCHEMA-2 §4.1, R4 in field form): frontier
+        # requires TAKE + LIMITS. A prose-only answer (the G3b BODY wrap) or a
+        # POV-only answer carries neither, so the block sailed out ok=0
+        # (`required_missing:TAKE` + `:LIMITS`, live 4 rows seam=llm_execution).
+        # A required field the lane did not fill is the value `none` — never
+        # an absent line, never a drop (V5).
+        if ln == "frontier":
+            _have = {lab for lab, _ in kept}
+            if "TAKE" not in _have:
+                kept.append(("TAKE", "none"))
+            if "LIMITS" not in _have:
+                kept.append(("LIMITS", "none"))
         kept.sort(key=_rank)
         body_lines: List[str] = []
+        saw_body_marker = False
         for line in lines:
             m = FIELD_RE.match(line)
             if m:
@@ -686,6 +705,11 @@ def compose(lane: Any, material: Any) -> str:
                         body_lines.append("%s: %s" % (_lab, _val))
                     continue
                 if not _val and _lab == "BODY":
+                    # M03-13 Shape A: remember an explicit empty BODY marker —
+                    # a measurement/edge block has no body text, and the marker
+                    # IS its body section (§4.1 R2). Dropping it made the
+                    # composed block fail `required_missing:BODY`.
+                    saw_body_marker = True
                     continue  # the marker is re-added once, below
                 if _val:
                     continue  # already emitted as a field line
@@ -702,6 +726,9 @@ def compose(lane: Any, material: Any) -> str:
             if not (ln == "frontier" and "BODY" in seen):
                 out.append("%s**BODY**" % GLYPH)
             out.extend(body_lines)
+        elif saw_body_marker:
+            # M03-13 Shape A: an explicit empty BODY section survives compose.
+            out.append("%s**BODY**" % GLYPH)
         return stamp_header_token("\n".join(out)) if out else stamp_header_token(text)
     except Exception:  # noqa: BLE001 — a schema never costs a block
         return str(material or "")
