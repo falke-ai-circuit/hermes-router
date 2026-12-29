@@ -540,6 +540,11 @@ _SPLIT_MARK_RE = re.compile(r"[ \t]*\(\d+/\d+\)[ \t]*$")
 #: header, or a bracketed router header (`[ROUTER ADVISORY — ...]`). Kept at
 #: the top so `frame.lane_block` takes it as the block header instead of
 #: prepending a second one.
+#: A line that is ONLY the schema token (`[EMIT-ENVELOPE/2]`) — stamped by
+#: `stamp_header_token` on blocks that had no bracketed header. The header
+#: scan sees through it so the real header below still stays at the top.
+_SCHEMA_TOKEN_LINE_RE = re.compile(r"^\s*\[EMIT-[A-Z]+/\d+\]\s*$")
+
 _ENVELOPE_HEAD_RE = re.compile(
     r"^\s*(?:#{1,6}\s*)?\*{0,2}\s*(?:HERMES-ROUTER\s+)?RENDER/1\b"
     r"|^\s*\[[A-Z][^\n]*\]\s*$")
@@ -647,12 +652,23 @@ def compose(lane: Any, material: Any) -> str:
         # out of the body (lane_block reuses it as the block's own header).
         lines = text.replace("\r\n", "\n").split("\n")
         head_lines: List[str] = []
-        for n, line in enumerate(lines):
-            if not line.strip():
+        # M03-16: the header scan must see THROUGH a bare `[EMIT-ENVELOPE/2]`
+        # token line. `_ENVELOPE_HEAD_RE` matches any bracketed line, so a
+        # re-compose of an already-stamped block took the token line as the
+        # block header, stopped, and left the real header (`### HERMES-ROUTER
+        # RENDER/1 …`) in the body — the display edge then rendered different
+        # bytes than the injector had hashed (`emit_parity equal=0`). Now the
+        # token line stays at the top AND the header after it is still lifted.
+        while lines:
+            if not lines[0].strip():
+                lines.pop(0)
+                continue
+            line = lines[0]
+            if _SCHEMA_TOKEN_LINE_RE.match(line):
+                head_lines.append(lines.pop(0))
                 continue
             if _ENVELOPE_HEAD_RE.match(line):
-                head_lines.append(line)
-                lines.pop(n)
+                head_lines.append(lines.pop(0))
             break
         shared_order = {lab: n for n, lab in enumerate(SHARED_FIELDS)}
         lane_order = {lab: n for n, lab in enumerate(LANE_FIELDS.get(ln, ()))}
