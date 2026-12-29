@@ -1,5 +1,20 @@
 # Changelog
 
+## 6.35.1 — M03-05G: canary-defect fix (M03-05E) — PATCH
+
+- PATCH for the two E1 canary defects measured on the v6.35.0 built image (M03-05D):
+  frontier lane blocks carried no `EMIT-ENVELOPE/2` header token (`schema=` empty on
+  every frontier `lane_block_schema` row) and the decision midturn fork-note blocks
+  omitted `DECISION.GOAL` / `DECISION.TASK` (`required_missing`, 16 ok=0 rows).
+- Fix (M03-05E at `fc07ace2`, gated M03-05F): one `stamp_header_token` writer puts
+  `EMIT-ENVELOPE/2` on every block header (idempotent, preserves existing
+  `RENDER/1` and `DECISION` headers); `decision_midturn` fork-note and
+  collapsed-route blocks emit `DECISION.GOAL` / `DECISION.TASK` with value `none`
+  instead of omitting the pair. `REQUIRED_BY_LANE` unchanged.
+- Gates: tests/emit_schema 71 passed, affected 11-file set 69 passed, 12/12 lane ×
+  seam cells ok=1 with the token, structure_check OK, gen_config 232 in sync,
+  docs_drift 27 anchors / frozen OK.
+
 ## 6.35.0 — M03-05D: phase-3 build (EMIT-SCHEMA-2 unified envelope) — MINOR, visible capability
 
 - Phase-3 build (M03-02..M03-12, gated at `5cd6cc3`/`9ee331d2`, prompts at `20110f3`,
