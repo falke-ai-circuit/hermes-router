@@ -1,5 +1,34 @@
 # Changelog
 
+## 6.35.0 — M03-05D: phase-3 build (EMIT-SCHEMA-2 unified envelope) — MINOR, visible capability
+
+- Phase-3 build (M03-02..M03-12, gated at `5cd6cc3`/`9ee331d2`, prompts at `20110f3`,
+  decision LIMITS producer at `82a61e3`): MINOR bump because the emit contract
+  gains a schema token and a display level the pre-phase-3 build cannot produce.
+- One unified envelope: `kernel/schema/` holds the frozen declarations
+  (`SCHEMA = "EMIT-ENVELOPE/2"`), per-lane requiredness, alias and the ONE
+  `fields.check(lane, material)` validator — the inline `ok` computation is gone;
+  render edge and injector call the same validator (E9). The old
+  `features/banners/emit_fields.py` pack moved to `kernel/schema/`,
+  carrier/emit lives in `pipeline/emit/`.
+- 9-slot context (`kernel/schema/context.py`, 7 top-level keys, empty = `""`) on
+  every lane; request rows per lane `lane_request` / `frontier_lane_request` /
+  `pre_render_lane_request`.
+- decision blocks carry GOAL/TASK always, plus `basis` (`model|anchor|none`);
+  `limits` is an optional decision payload (cap 120) and the decision prompt
+  asks RENDER/1 TAKE + LIMITS on the reading.
+- header token `EMIT-ENVELOPE/2` on decision/frontier/uncensored first lines;
+  mixed-version N / N-1 accepted both directions, unknown token is a
+  `schema_version:` violation, the block still ships.
+- E5 `envelope` display level renders the block plus the operator-only
+  EMIT-ENVELOPE/2 object; `lane_block_schema` rows print `schema=` from the
+  check token, `emit_schema_violation` rows name the failing label.
+- HOLD sweep (M03-12): dead symbols A4/A13/A18 deleted, B7/B10/B11 declarations,
+  docs anchors re-pointed, §4.7 frozen-constant AST gate added, `tools/` move
+  callers fixed, liveness probes fixed.
+- Checks at the cut: `tools/structure_check.py` OK, `scripts/gen_config.py --check`
+  232 keys in sync, `tools/docs_drift_check.py --anchors` 27 anchors OK.
+
 ## 6.34.19 — M01B-45A: port the M01B-45 declaration-tag last-mile strip onto remove-swap
 
 - Port of 27a06c6 (M01B-45, record branch test/universal-lane-config) onto the
