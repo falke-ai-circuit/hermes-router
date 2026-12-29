@@ -3292,7 +3292,10 @@ def build_envelope(session_id: str, ask: str, options: List[str],
                      'probability for EVERY option id in OPTIONS; numbers '
                      'sum to 1.0; omit the key if you cannot score every '
                      'option. '
-                     '"mindset": {"scope": <-1..1>, "rigour": <-1..1>}}. '
+                     '"mindset": {"scope": <-1..1>, "rigour": <-1..1>}, '
+                     '"limits": "<what could not be verified, or none>"}. '
+                     'limits is optional: one line, max 120 chars; omit it '
+                     'or use "none" when nothing is unverified. '
                      'If no decision is actually requested by this fork, '
                      'respond {"choice": "stand_down", "confidence": 0, '
                      '"alternatives": []}. '
@@ -3918,8 +3921,8 @@ def _model_weights_map(raw: Any, ids: Any) -> Optional[Dict[str, float]]:
 def validate_verdict(body: str, envelope: Dict[str, Any]
                      ) -> Tuple[Optional[Dict[str, Any]], str]:
     """Validate a backend verdict against the lane-built CLOSED option set:
-    strict schema {choice, confidence, alternatives, probabilities}; unknown
-    keys rejected;
+    strict schema {choice, confidence, alternatives, probabilities, limits};
+    unknown keys rejected;
     choice must be an enumerated option id; confidence a real number in
     [0,1]; alternatives ⊆ remaining ids. Any mismatch => (None, reason)
     — FAIL-OPEN. Never raises."""
@@ -3934,7 +3937,7 @@ def validate_verdict(body: str, envelope: Dict[str, Any]
         if not isinstance(data, dict):
             return None, REASON_PARSE_FAIL
         allowed = {"choice", "confidence", "alternatives", "mindset",
-                   "probabilities", "weights"}
+                   "probabilities", "weights", "limits"}
         if set(data.keys()) - allowed:
             return None, REASON_MALFORMED  # strict schema: unknown keys rejected
         # R53: mindset = ADJUSTMENTS relative to the envelope's stance.
@@ -4036,6 +4039,14 @@ def validate_verdict(body: str, envelope: Dict[str, Any]
                             " choice=%s", str(choice))
             except Exception:  # noqa: BLE001
                 pass
+        # LIMITS is optional and producer-owned: a missing key stays absent
+        # here and the renderer emits `none`. A non-string or blank value is
+        # ignored, never REASON_MALFORMED; a valid string is capped at 120.
+        _lim = data.get("limits")
+        if isinstance(_lim, str):
+            _lim = " ".join(_lim.split()).strip()
+            if _lim:
+                verdict["limits"] = _lim[:120]
         # R53: attached only when there IS an adjustment, so the verdict shape
         # for every pre-existing caller is byte-identical (no new key, no
         # behaviour change); consumers read verdict.get("mindset") or {}.

@@ -472,7 +472,9 @@ def payload(state: str, cands: List[Dict[str, str]], model: str = "jev-latest",
             "type": "choice",
             "instructions": ("Which single move does a competent agent actually take next "
                              "given the evidence above? Weigh by what the evidence shows, "
-                             "not by which option sounds safest or most central."),
+                             "not by which option sounds safest or most central. "
+                             "If anything could not be verified, put it in limits "
+                             "(≤120 chars, or `none`)."),
             "criteria": {("a%d" % i): c["label"] for i, c in enumerate(cands, start=1)},
         },
         "scope": {"type": "score", "criteria": SCOPE_LEVELS,
@@ -529,10 +531,20 @@ def parse(data: Any, cands: List[Dict[str, str]],
                                     str(anc.get("final_objective") or ""), GOAL_CHARS)
         task_rec = _typed_goal_task(ans.get("task"), gt.get("task") or {},
                                     str(anc.get("rolling_task") or ""), TASK_CHARS)
-        return {"options": opts, "mindset": mind,
-                "confidence": round(float(act.get("confidence") or opts[0]["p"]), 3),
-                "margin": round(float(opts[0]["p"]) - float(opts[1]["p"]), 3),
-                "goal": goal_rec, "task": task_rec}
+        out = {"options": opts, "mindset": mind,
+               "confidence": round(float(act.get("confidence") or opts[0]["p"]), 3),
+               "margin": round(float(opts[0]["p"]) - float(opts[1]["p"]), 3),
+               "goal": goal_rec, "task": task_rec}
+        lim = ans.get("limits")
+        if lim is None and isinstance(act, dict):
+            lim = act.get("limits")
+        if isinstance(lim, dict):
+            lim = lim.get("text") if "text" in lim else lim.get("value")
+        if isinstance(lim, str):
+            lim = " ".join(lim.split()).strip()
+            if lim:
+                out["limits"] = lim[:LIMITS_CHARS]
+        return out
     except Exception:  # noqa: BLE001
         return None
 
