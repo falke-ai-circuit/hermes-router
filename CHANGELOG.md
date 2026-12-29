@@ -1,5 +1,26 @@
 # Changelog
 
+## 6.35.2 — M03-13G: close the two live ok=0 lane_block_schema classes (M03-13) — PATCH
+
+- PATCH for the two remaining live `lane_block_schema` ok=0 classes measured on the
+  v6.35.1 fleet (M03-05R), fixed at `2b6146f` and gated PASS by M03-13F (`fa6a5f2`).
+- Shape A — uncensored POST measurement block (`seam=post`, fields=2, ok=0,
+  `schema=` empty, `required_missing:BODY`): `gate/orchestration.py` now stamps the
+  header token with `stamp_header_token` and emits the §4.1 BODY section marker (a
+  measurement block has no body text; the marker IS its body section);
+  `kernel/schema/fields.compose` preserves an explicit empty BODY marker so the
+  post_enrich recompose keeps the section. Row now `fields=2 ok=1
+  schema=EMIT-ENVELOPE/2`, violations `[]`.
+- Shape B — frontier PRE orientation prose (`seam=llm_execution`, fields=1, ok=0,
+  `required_missing:TAKE` + `required_missing:LIMITS`): `compose()` fills
+  TAKE/LIMITS `none` for the frontier lane when missing (§4.1 / R4 field form —
+  an unfilled required field is the value `none`, never an absent line); the G3b
+  prose wrap is marker + body lines (parse-stable, idempotent). Row now `ok=1`, no
+  `required_missing`.
+- Gates: M03-13F PASS at `2b6146f` (tests/emit_schema 71 passed; selection 4
+  failed / 116 passed, 4 pre-existing out of scope); structure_check OK,
+  gen_config 232 in sync, docs_drift 27 anchors / frozen OK at the cut.
+
 ## 6.35.1 — M03-05G: canary-defect fix (M03-05E) — PATCH
 
 - PATCH for the two E1 canary defects measured on the v6.35.0 built image (M03-05D):
