@@ -13,8 +13,9 @@ Pins:
       emit_inject_failed row, lane_block_schema lane=audit ok=1 fields=3.
   P3  parity: env block == carrier text; row sha8 == sha8(block) == capture sha8
       (capped == 0).
-  P4  no regression, audit-origin: bytes equal the afa2a54 snapshot; lane_group
-      is the widened union (the one intended visible change).
+  P4  no regression, audit-origin: body bytes equal the afa2a54 snapshot; the
+      M03-05E P3 header token is prepended; lane_group is the widened union
+      (the one intended visible change).
   P5  no regression, frontier: POV block normalises, fields ok, lane_group is
       the frontier tuple only (the frontier tuple object was not mutated).
   P6  M2 wording: uncensored origin TAKE names the measurement and never
@@ -51,8 +52,9 @@ PE_BLOCK = (
 
 NOTE = "audit verdict: the answer is sound except it never named the rollback."
 
-#: afa2a54 output for the audit-origin fixture (snapshotted before the change).
+#: M03-05E P3 output for the audit-origin fixture (token header added).
 BASE_AUDIT_BLOCK = (
+    "[EMIT-ENVELOPE/2]\n"
     "\u258c**TAKE** audit anticipate: the prior turn's completion audit left "
     "a finding \u2014 surface it for the user's decision or fix it before the "
     "answer ships\n"

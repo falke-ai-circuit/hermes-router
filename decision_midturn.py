@@ -2174,9 +2174,10 @@ def _render_execution_fork_note(verdict: Dict[str, Any],
                                      limits="advisory only — never a command")
             + [
                 _ef.field_line("DECISION.GOAL",
-                               _decision_goal_value(envelope, "final_objective")),
+                               _decision_goal_value(envelope, "final_objective")
+                               or "none"),
                 _ef.field_line("DECISION.TASK",
-                               _decision_task_value(envelope)),
+                               _decision_task_value(envelope) or "none"),
                 _ef.field_line("DECISION.OPTIONS",
                                _decision_options_text(envelope)),
                 _ef.field_line("DECISION.WEIGHTS",
@@ -2236,9 +2237,10 @@ def _render_collapsed_route(verdict: Dict[str, Any],
         _lines = ([ADVISORY_HEADER]
                   + _decision_spine_fields(verdict, envelope, label)
                   + [_ef.field_line("DECISION.GOAL",
-                                    _decision_goal_value(envelope, "final_objective")),
+                                    _decision_goal_value(envelope, "final_objective")
+                                    or "none"),
                      _ef.field_line("DECISION.TASK",
-                                    _decision_task_value(envelope)),
+                                    _decision_task_value(envelope) or "none"),
                      _ef.field_line("DECISION.OPTIONS",
                                     _decision_options_text(envelope)),
                      _ef.field_line("DECISION.WEIGHTS",

@@ -28,8 +28,8 @@ from typing import Any, Dict, List, Tuple
 #: declarations.py — and are imported here. No literal is re-declared.
 from .declarations import (
     ACCEPTED_SCHEMA_TOKENS, FIELD_ALIASES, GLYPH, LANE_FIELDS,
-    REQUIRED_BY_LANE, SCHEMA_FIELDS_LEGACY as SCHEMA, SHARED_FIELDS,
-    compose_lane)
+    REQUIRED_BY_LANE, SCHEMA as ENVELOPE_SCHEMA,
+    SCHEMA_FIELDS_LEGACY as SCHEMA, SHARED_FIELDS, compose_lane)
 
 #: `▌**LABEL** value` / `> **LABEL** value` — one grammar for every lane.
 FIELD_RE = re.compile(
@@ -192,6 +192,36 @@ def _schema_token(text: Any) -> str:
         return ""
     except Exception:  # noqa: BLE001
         return ""
+
+
+def stamp_header_token(text: Any, token: Any = None) -> str:
+    """M03-05E P3: make the block's first line carry the schema token.
+
+    Every block that ships to a seam gets the same version token — bracketed
+    headers gain `| EMIT-ENVELOPE/2` before `]`; a block with no bracketed
+    header gets a leading `[EMIT-ENVELOPE/2]`. Existing tokens are left
+    untouched. Never raises; never rewrites the body.
+    """
+    try:
+        s = str(text or "")
+        if not s.strip() or schema_token(s):
+            return s
+        tok = str(token or ENVELOPE_SCHEMA or "").strip()
+        if not tok:
+            return s
+        lines = s.replace("\r\n", "\n").split("\n")
+        for i, line in enumerate(lines):
+            if not line.strip():
+                continue
+            first = line.rstrip()
+            if first.lstrip().startswith("[") and first.endswith("]"):
+                lines[i] = first[:-1].rstrip() + " | " + tok + "]"
+            else:
+                lines.insert(i, "[%s]" % tok)
+            return "\n".join(lines)
+        return s
+    except Exception:  # noqa: BLE001 — a schema never costs a block
+        return str(text or "")
 
 
 def _has_body(text: Any) -> bool:
@@ -456,9 +486,15 @@ def normalise(lane: Any, material: Any) -> str:
         text = str(material or "")
         if ln != "frontier" or not text.strip():
             return text
+        orig = text
+        head_line = ""
+        _ls = text.replace("\r\n", "\n").split("\n", 1)
+        if _ls and _ENVELOPE_HEAD_RE.match(_ls[0].rstrip()):
+            head_line = _ls[0].rstrip()
+            text = _ls[1] if len(_ls) > 1 else ""
         fields, rest = _frontier_fields(text)
         if not fields:
-            return text
+            return orig
         # Shared first, then the lane group — stable, declared order.
         order = {lab: n for n, lab in enumerate(SHARED_FIELDS)}
         lane_order = {lab: n for n, lab in enumerate(LANE_FIELDS.get(ln, ()))}
@@ -471,6 +507,8 @@ def normalise(lane: Any, material: Any) -> str:
             out.append(field_line("BODY", ""))
             out[-1] = "%s**BODY**" % GLYPH
             out.append(rest)
+        if head_line:
+            out = [head_line] + out
         return "\n".join(out)
     except Exception:  # noqa: BLE001 — a schema never costs a block
         return str(material or "")
@@ -597,7 +635,7 @@ def compose(lane: Any, material: Any) -> str:
                 declared_fields = [(lab, val) for lab, val in fields
                                    if lab in allowed]
             if not declared_fields:
-                return text
+                return stamp_header_token(text)
         fields = declared_fields
         # The RENDER/1 header is the block's ENVELOPE: keep it at the top and
         # out of the body (lane_block reuses it as the block's own header).
@@ -664,6 +702,6 @@ def compose(lane: Any, material: Any) -> str:
             if not (ln == "frontier" and "BODY" in seen):
                 out.append("%s**BODY**" % GLYPH)
             out.extend(body_lines)
-        return "\n".join(out) if out else text
+        return stamp_header_token("\n".join(out)) if out else stamp_header_token(text)
     except Exception:  # noqa: BLE001 — a schema never costs a block
         return str(material or "")

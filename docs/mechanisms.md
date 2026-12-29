@@ -172,7 +172,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
     (`unc_template.py`).
   - **EMIT-FIELDS/2** — the delivered *field schema*
     (`kernel/schema/fields.py:27`, validator `validate:164`,
-    the one builder `compose:553` / `strip_envelope:524`).
+    the one builder `compose:591` / `strip_envelope:562`).
   - **BANNER/1** — the delivered banner line, produced only by
     `features/banners/turn_record.py::_render_cells:765`.
   Frame: `features/banners/frame.py` (`FRAME_BAR = "> "` first byte of every

@@ -435,7 +435,7 @@ def audit_verdict_block(verdict: str, phase: str = "pre",
                  "\u258c**BODY**"]
         if v:
             lines.append(v)
-        return "\n".join(lines)
+        return _ee._ef.stamp_header_token("\n".join(lines))
     except Exception:  # noqa: BLE001
         return ""
 

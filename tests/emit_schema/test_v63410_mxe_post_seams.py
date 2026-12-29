@@ -201,13 +201,15 @@ def test_e4_delivery_row_unchanged_through_emit_block_row():
 def test_e5_triggers_gains_post_and_composer_validates():
     assert "post" in pr.TRIGGERS
     blk = ui.audit_verdict_block(NOTE, "post")
-    assert blk.splitlines()[0].startswith("\u258c**TAKE**")
+    assert blk.splitlines()[0] == "[EMIT-ENVELOPE/2]"
+    assert blk.splitlines()[1].startswith("\u258c**TAKE**")
     assert any(l.startswith("\u258c**LIMITS**") for l in blk.splitlines())
     assert any(l.startswith("\u258c**BODY**") for l in blk.splitlines())
     assert ef.validate(ui._ee.compose_lane("audit"), blk) == []
     # the pre-phase block still matches the old bytes (no drift on delivery)
     pre = ui.audit_verdict_block(NOTE, "pre")
-    assert pre.splitlines()[0].startswith("\u258c**TAKE** audit anticipate:")
+    assert pre.splitlines()[0] == "[EMIT-ENVELOPE/2]"
+    assert pre.splitlines()[1].startswith("\u258c**TAKE** audit anticipate:")
     assert pre.splitlines()[-1] == NOTE
 
 
