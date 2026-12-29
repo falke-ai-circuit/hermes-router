@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.35.3 — M03-18: uncensored `emit_parity` equal=0 fix (M03-16) — PATCH
+
+- PATCH for the 5 uncensored `emit_parity` `equal=0` rows measured on the deployed
+  v6.35.2 fleet (M03-15 phase-3 exit re-measure).
+- Fix (M03-16 at `181ae86`): `kernel/schema/fields.compose()` header scan no longer
+  takes the `[EMIT-ENVELOPE/2]` token line for the block header, so recompose is
+  idempotent and the injected and shown bytes hash equal
+  (`tests/emit_schema/test_m03_16_parity_idempotence.py`).
+- Test provenance (M03-17 at `47eaf3b`): `tests/conftest.py` import-provenance guard
+  (`pytest_configure` UsageError on a shadowed `hermes_router` import); tests/emit_schema
+  75 passed at `47eaf3b`.
+- Gates at the cut: structure_check OK, gen_config 232 in sync, docs_drift 27 anchors OK.
+
 ## 6.35.2 — M03-13G: close the two live ok=0 lane_block_schema classes (M03-13) — PATCH
 
 - PATCH for the two remaining live `lane_block_schema` ok=0 classes measured on the
