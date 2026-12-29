@@ -244,8 +244,10 @@ def test_audit_post_no_blocks_no_call(monkeypatch):
 def test_audit_verdict_phases_unchanged():
     """the existing post/pre goldens are byte-identical."""
     v = "audit finding text"
+    # M03-05E P3: every audit block carries the header schema token line.
     post = ui.audit_verdict_block(v, "post")
     assert post == "\n".join((
+        "[EMIT-ENVELOPE/2]",
         "\u258c**TAKE** audit completion: this turn's completion audit left "
         "a finding \u2014 emitted at the POST edge for the next turn",
         "\u258c**LIMITS** post-call: no carrier on this call \u2014 the next "
@@ -255,6 +257,7 @@ def test_audit_verdict_phases_unchanged():
     ))
     pre = ui.audit_verdict_block(v, "pre")
     assert pre == "\n".join((
+        "[EMIT-ENVELOPE/2]",
         "\u258c**TAKE** audit anticipate: the prior turn's completion audit "
         "left a finding \u2014 surface it for the user's decision or fix it "
         "before the answer ships",
@@ -265,5 +268,6 @@ def test_audit_verdict_phases_unchanged():
     unc = ui.audit_verdict_block(
         "\u258c**ASSIMILATION** acceptance=hedge; render_used=0.42",
         "post", origin="uncensored")
+    assert unc.splitlines()[0] == "[EMIT-ENVELOPE/2]"
     assert "uncensored POST assimilation (prior turn)" in unc
     print("M01B28_AP6", len(post), len(pre), len(unc))

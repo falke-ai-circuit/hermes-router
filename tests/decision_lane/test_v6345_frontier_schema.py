@@ -191,8 +191,14 @@ def test_g3b_shaped_frontier_answer_is_unchanged():
 
 def test_g3b_other_lanes_are_not_wrapped():
     prose = "a plain advisory sentence"
-    assert ef.compose("decision", prose) == prose
-    assert ef.compose("uncensored", prose) == prose
+    # M03-05E P3: compose stamps the header schema token on EVERY lane's block.
+    # The prose itself stays verbatim and is NOT wrapped in a BODY field marker —
+    # only the frontier prose fallback (G3b) wraps.
+    for ln in ("decision", "uncensored"):
+        out = ef.compose(ln, prose)
+        assert ef.schema_token(out) == "EMIT-ENVELOPE/2", (ln, out)
+        assert out == "[EMIT-ENVELOPE/2]\n" + prose, (ln, out)
+        assert "**BODY**" not in out, (ln, out)
 
 
 # ---------------------------------------------------------------------------

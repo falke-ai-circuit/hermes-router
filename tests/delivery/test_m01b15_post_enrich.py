@@ -422,7 +422,12 @@ def test_blocks_kwarg_no_regression(monkeypatch):
                  "turn_id", "call_ordinal", "seam", "schema"}
     assert base_keys <= set(row), row
     assert row["source"] == "post_enrich"
-    assert row["sha8"] == ee.sha8(blk) and row["len"] == len(blk)
+    # M03-13/M03-05E contract: the delivery path composes the block first
+    # (header token + required spine backfill), so the row/capture sha8 is the
+    # sha of the COMPOSED block, not of the raw caller block.
+    comp = ef.compose("frontier", blk)
+    sha8_comp = ee.sha8(comp)
+    assert row["sha8"] == sha8_comp and row["len"] == len(comp)
     assert _events(rows, "unified_inject_delivered")[0][
         "source"] == "post_enrich"
     cap = bc.rows(sid, lane="frontier")
@@ -438,7 +443,7 @@ def test_blocks_kwarg_no_regression(monkeypatch):
     # carrier text carries the same fence + lane marker as the delivery path
     carrier = [m for m in req["messages"] if m.get("role") == "system"][-1]
     assert ui.FENCE_HEAD in carrier["content"]
-    assert ee.sub_marker("frontier", blk) in carrier["content"]
+    assert ee.sub_marker("frontier", comp) in carrier["content"]
 
 
 # ---------------------------------------------------------------------------

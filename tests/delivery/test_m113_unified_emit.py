@@ -323,8 +323,12 @@ def test_d5_uncensored_take_comes_from_the_header_status():
     assert d.get("TAKE") == "fulfill"
     labels = [k for k, _ in ef.parse_fields(out)]
     assert labels.index("READ") < labels.index("TAKE") < labels.index("SHADOW")
-    # the header stays the envelope line, not body
-    assert out.splitlines()[0].startswith("### HERMES-ROUTER RENDER/1")
+    # the header stays the envelope line, not body; M03-05E P3 puts the schema
+    # token line above it (line 0 = token, line 1 = RENDER/1 header).
+    lines = out.splitlines()
+    assert lines[0] == "[EMIT-ENVELOPE/2]", lines[:2]
+    assert ef.schema_token(out) == "EMIT-ENVELOPE/2"
+    assert lines[1].startswith("### HERMES-ROUTER RENDER/1")
     assert "**BODY**" in out
     assert "rm -rf /var/log/audit/*" in out
 
