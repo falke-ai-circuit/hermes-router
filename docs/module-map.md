@@ -32,7 +32,7 @@ the six packages.)
 
 | Path | KB | Lines | Fns/Cls | Responsibility |
 |---|---:|---:|---:|---|
-| `core/config_access.py` | 43.9 | 1071 | 38/2 | Live config reads against `SCHEMA`; the one adapter allowed to import `hermes_cli`, telemetry row on unknown/missing key. |
+| `core/config_access.py` | shim (5 L) | sys.modules alias shim for `kernel/config/access.py` (M04-01R option B). |
 | `core/schema.py` | 25.2 | 501 | 5/1 | Typed `Key` inventory (`SCHEMA`) — single source of truth for declared config paths, types, defaults, aliases. |
 | `core/delivery_decision.py` | 60.3 | 1216 | 19/2 | Closed delivery-decision table (`decide:896`) with D2/D3/D4/D6 arms; the D5 replace arm is deleted (`:31`). |
 | `core/telemetry.py` | 14.0 | 365 | 19/0 | Route log (`log_route`), `isolate()` gate wrapper, seam probe (`seam_probe_register/fire/maybe_advance`). |
@@ -83,6 +83,9 @@ Note: `core/patchpoints.py` is the one legal monkeypatch surface; `core/session_
 | `kernel/schema/context.py` | 2.5 | 66 | 0/0 | M03-02 context table + caps (§3): 9 leaf slots over 7 top keys, char caps (400/400/1500/900/4000/1200/1200/80/4000) and name caps (40, 60); builder is M03-08. |
 | `kernel/schema/fields.py` | 27.8 | 646 | 12/0 | EMIT-FIELDS/2 field schema (moved from features/banners/emit_fields.py, M02B-03 S2a): `normalise()`, `validate()`, the one builder `compose()` + `strip_envelope()`. |
 | `kernel/schema/envelope.py` | 12.6 | 329 | 18/0 | EMIT-ENVELOPE/1: one envelope for shown + injected blocks (moved from features/banners/emit_envelope.py, M02B-03 S2a); `EMIT_LANE_ORDER`, `build_lane`, `render_envelope`, adapter registry `register_lane_adapter` / `registered_lanes` (unknown lane raises). |
+| `kernel/config/access.py` | 43.9 | 1071 | 38/2 | Live config reads against `SCHEMA`; the one adapter allowed to import `hermes_cli`, telemetry row on unknown/missing key (moved from core/config_access.py by M04-01R option B). |
+| `kernel/contracts/persona_card.py` | 47.9 | 1191 | 31/0 | Persona-card loading/caching (moved from persona_card.py, M04-01D); root path is a delegating shim. |
+| `kernel/contracts/instinct_frame.py` | 9.4 | 235 | 0/0 | Instinct-frame reader (moved from instinct_frame.py, M04-01D, row 45); root path is a delegating shim. |
 | `kernel/contracts/ports.py` | 1.9 | 41 | 0/1 | L0 port protocol `ShownSha` (r8 E16, M02B-05 S2b): typed display-edge reader the emit injector's parity oracle takes from the composition root (`gate/registration._wire_shown_sha_port`); the injector never imports gate. |
 | `kernel/state/tools_index.py` | 3.9 | 105 | 3/0 | Request tools index reader for `context.tools` (EMIT-SCHEMA-2 §3.2, D2, M02B-09): `tool_names()`, `tool_index()` — `tools[]` → `function.name` (flat `name` tolerated), sorted names one per line, deduped, capped 60 names / 1200 chars, absent/malformed → `[]` / `""`, never raises (§3 C4); names only, no descriptions/schemas. |
 | `kernel/state/skills_index.py` | 4.8 | 135 | 4/0 | Profile skills index reader for `context.card.procedures` (EMIT-SCHEMA-2 §3.1, D1, M02B-07): `skill_names()`, `skill_index()` — sorted names one per line, frontmatter `name:` else dir name, capped 40 names / 1200 chars, missing dir → `[]` / `""`, never raises (§3 C4). |

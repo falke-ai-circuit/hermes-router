@@ -42,14 +42,14 @@ element_citation.py	pipeline/emit/element.py	DEDUPE
 flinch_reason.py	pipeline/detect/flinch_reason.py	ALIGN-LATER	
 fork_sources.py	lanes/decision/sources.py	ALIGN-LATER	
 frames.py	prompts/frames.py	DEDUPE	
-instinct_frame.py	kernel/contracts/instinct_frame.py	ALIGN-LATER	
+instinct_frame.py	DELETE (root re-export shim; body is kernel/contracts/instinct_frame.py)	ALIGN-LATER	M04-01D S3 moved to kernel/contracts/instinct_frame.py; root path is a delegating shim
 instinct_triggers.py	pipeline/detect/instinct.py	ALIGN-LATER	
 intent_classifier.py	pipeline/detect/intent_classifier.py	ALIGN-LATER	
 lane_certify.py	tools/lane_certify.py	ALIGN-LATER	
 method_card.py	DELETE (root re-export shim; body is lanes/uncensored/method_card.py)	ALIGN-LATER	M04-01 S3
 mindset.py	lanes/frontier/mindset.py	ALIGN-LATER	
 mindset_note.py	lanes/frontier/mindset.py (fold)	ALIGN-LATER	
-persona_card.py	kernel/contracts/persona_card.py	ALIGN-LATER	
+persona_card.py	DELETE (root re-export shim; body is kernel/contracts/persona_card.py)	ALIGN-LATER	M04-01D S3 moved to kernel/contracts/persona_card.py; root path is a delegating shim
 post_enrich.py	DELETE (root re-export shim; body is lanes/uncensored/post_enrich.py)	ALIGN-LATER	M04-01 S3
 post_guards.py	SPLIT: pipeline/detect/ (classifier side) + pipeline/integrity.py (guard side)	ALIGN-LATER	
 povs.py	lanes/frontier/povs.py	ALIGN-LATER	
@@ -76,7 +76,7 @@ work_signal.py	kernel/telemetry/work_signal.py	ALIGN-LATER
 core/aux_endpoint.py	kernel/config/aux_endpoint.py	ALIGN-LATER	
 core/budgets.py	kernel/config/budgets.py	ALIGN-LATER	
 core/canonical.py	kernel/state/canonical.py	ALIGN-LATER	
-core/config_access.py	kernel/config/access.py	DEDUPE	
+core/config_access.py	DELETE (root re-export shim; body is kernel/config/access.py)	ALIGN-LATER	M04-01D S3 (M04-01R option B) moved to kernel/config/access.py; root path is a sys.modules alias shim
 core/decisions.py	kernel/state/decisions.py	DELETE	
 core/delivery_decision.py	pipeline/deliver.py	DELETE	
 core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
@@ -182,3 +182,6 @@ lanes/decision/quality.py	lanes/decision/quality.py	KEEP	M04-01C S3 split out of
 tools/split_pre_render.py	tools/split_pre_render.py	NEW	M04-01A one-shot splitter that produced lanes/uncensored/{knobs,lane,prompt,render}.py
 kernel/state/decision_store.py	kernel/state/decision_store.py	KEEP	M04-01C S3 split out of decision.py (row 29); pure L0 store
 tools/split_decision.py	tools/split_decision.py	NEW	M04-01C one-shot splitter that produced kernel/state/decision_store.py + lanes/decision/{quality,lane,extract}.py
+kernel/config/access.py	kernel/config/access.py	KEEP	M04-01D S3 (M04-01R option B) moved from core/config_access.py; core path is a sys.modules alias shim
+kernel/contracts/persona_card.py	kernel/contracts/persona_card.py	KEEP	M04-01D S3 moved from persona_card.py (row 52); root path is a delegating shim
+kernel/contracts/instinct_frame.py	kernel/contracts/instinct_frame.py	KEEP	M04-01D S3 moved from instinct_frame.py (row 45); root path is a delegating shim

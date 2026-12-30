@@ -70,7 +70,9 @@ Package entry points in short:
 - `gate/` — `gate/orchestration.py` (all seam bodies), `gate/registration.py` (composition root), `gate/turn_close.py`.
 - `api/` — `/router` commands, `api/router_tools.py`, `api/config_writer.py`.
 - `lanes/` — `lanes/registry.py` (`LaneSpec`, `LaneContract`, closed vocabularies), `lanes/builtins.py` (four lane data rows).
-- `kernel/` — L0 schema/data: `kernel/schema/{declaration,declarations,context,fields,envelope}.py`
+- `kernel/` — L0 schema/data: `kernel/config/access.py` (the one config adapter, `core/config_access.py` is a
+  sys.modules alias shim), `kernel/contracts/{ports,persona_card,instinct_frame}.py`,
+  `kernel/schema/{declaration,declarations,context,fields,envelope}.py`
   (EMIT-SCHEMA-2 §4.7 frozen constants + one validator) and `kernel/state/{skills_index,tools_index}.py`
   (D1/D2 names-only readers); `pipeline/emit/{context,inject}.py` (9-slot context builder + carrier).
 - root tier — legacy monoliths: `decision.py`, `completion_audit.py`, `anchor_exec.py`, `route_gate.py`, `router_core.py`, `decision_midturn.py`, `pre_render.py`, `reflex_lane.py`, plus the smaller root modules listed in `docs/module-map.md`.

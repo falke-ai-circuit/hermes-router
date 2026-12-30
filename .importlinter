@@ -187,6 +187,11 @@ ignored_imports =
     hermes_router.kernel.schema.fields -> hermes_router.povs
     # edge: C18
     hermes_router.kernel.schema.fields -> hermes_router.unc_template
+    # M04-01R option B (M04-01D): config_access body moved to kernel/config/access.py;
+    # the core path is a sys.modules alias shim. Retires when the last core
+    # importer leaves core (rows 76/77/87/90/92) — dead ignore = loud exit 1.
+    # edge: C19
+    hermes_router.core.config_access -> hermes_router.kernel.config.access
 
 [importlinter:contract:core-no-cli]
 name = core/ must not import hermes_cli (except the config_access adapter)
@@ -204,7 +209,7 @@ forbidden_modules = hermes_cli
 # is unchanged; only the module form is repaired.
 ignored_imports =
     # edge: C6
-    hermes_router.core.config_access -> hermes_cli
+    hermes_router.kernel.config.access -> hermes_cli
     # M02-14: measured 45916c5 — core/turn_provenance.py:179 reads the
     # host's hook-callback timeout through hermes_cli.plugins inside a
     # try/except with a numeric fallback. A second reader of hermes_cli

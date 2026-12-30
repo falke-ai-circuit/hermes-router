@@ -42,7 +42,7 @@ C1	hermes_router.core.canonical -> hermes_router.persona_card	P1 function-local 
 C2	hermes_router.core.usage_ledger -> hermes_router.anchor_chain	as C1	—	coder (R76-P4-S1 carry set)	carry-set
 C3	hermes_router.core.usage_ledger -> hermes_router.provider_prices	as C1	—	coder (R76-P4-S1 carry set)	carry-set
 C4	hermes_router.core.decisions -> hermes_router.suggestions	as C1	—	coder (R76-P4-S1 carry set)	carry-set
-C6	hermes_router.core.config_access -> hermes_cli	config_access is the ONE adapter allowed to read config	—	coder (R76-P4-S1 carry set)	carry-set
+C6	hermes_router.kernel.config.access -> hermes_cli	config_access is the ONE adapter allowed to read config	—	coder (R76-P4-S1 carry set)	carry-set
 C7	hermes_router.features.banners.lifecycle -> hermes_router.debug_banner	root facility module, S4b retires debug_banner	—	coder (R76-P4-S2b carry set)	carry-set
 C8	hermes_router.features.banners.lifecycle -> hermes_router.render_inbox	root facility module (becomes kernel/state/inbox.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C9	hermes_router.features.banners.lifecycle -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set
@@ -55,3 +55,4 @@ C15	hermes_router.features.banners.turn_record -> hermes_router (root) (features
 C16	hermes_router.kernel.schema.envelope -> hermes_router.frames (kernel/schema/envelope.py:82)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
 C17	hermes_router.kernel.schema.fields -> hermes_router.povs (kernel/schema/fields.py:386,388)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
 C18	hermes_router.kernel.schema.fields -> hermes_router.unc_template (kernel/schema/fields.py:493)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
+C19	hermes_router.core.config_access -> hermes_router.kernel.config.access	delegating shim (sys.modules alias); retires when the last core importer leaves core (rows 76/77/87/90/92)	—	coder (M04-01R option B)	temp-shim
