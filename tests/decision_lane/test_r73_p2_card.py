@@ -101,7 +101,7 @@ def test_lane_wrapper_and_accessor_are_one_string():
     """reflex_lane._agent_card is a thin wrapper: same string, no second parser."""
     assert rl._agent_card() == pc.role_card(purpose="read")
 
-    with open(os.path.join(_REPO, "reflex_lane.py"), "r", encoding="utf-8") as fh:
+    with open(os.path.join(_REPO, "lanes", "decision", "lane.py"), "r", encoding="utf-8") as fh:  # M04-01B path
         src = fh.read()
     # the private IDENTITY reader is gone from the lane; persona_card owns it
     assert "IDENTITY.md" not in src

@@ -27,7 +27,7 @@ completion_audit.py	lanes/frontier/audit.py	KNOB
 complexity.py	pipeline/detect/complexity.py	ALIGN-LATER	
 debug_banner.py	RETIRE at S4b (text -> pipeline/emit/{banner,provenance}.py)	DEDUPE	
 decision.py	SPLIT: lanes/decision/{lane,extract,quality}.py + kernel/state/decision_store.py	DEDUPE	
-decision_extract.py	lanes/decision/extract.py (fold)	ALIGN-LATER	
+decision_extract.py	DELETE (root re-export shim; body is lanes/decision/extract.py)	ALIGN-LATER	M04-01B S3 moved to lanes/decision/extract.py; root path is a delegating shim
 decision_head.py	lanes/decision/head.py	ALIGN-LATER	
 decision_log.py	lanes/decision/log.py	ALIGN-LATER	
 decision_midturn.py	lanes/decision/midturn.py	ALIGN-LATER	
@@ -57,7 +57,7 @@ pre_render.py	DELETE (root re-export shim; body is lanes/uncensored/{knobs,lane,
 provenance_footer.py	pipeline/emit/provenance.py	DEDUPE	
 provider_prices.py	kernel/telemetry/prices.py	ALIGN-LATER	
 reask.py	DELETE (root re-export shim; body is lanes/uncensored/carry.py)	ALIGN-LATER	M04-01 S3
-reflex_lane.py	lanes/decision/lane.py	ALIGN-LATER	
+reflex_lane.py	DELETE (root re-export shim; body is lanes/decision/lane.py)	ALIGN-LATER	M04-01B S3 moved to lanes/decision/lane.py; root path is a delegating shim
 reflex_weights.py	lanes/decision/sources.py (fold)	ALIGN-LATER	
 refusal_doctrine.py	DELETE (root re-export shim; body is lanes/uncensored/refusal_doctrine.py)	ALIGN-LATER	M04-01 S3
 render_inbox.py	kernel/state/inbox.py	ALIGN-LATER	
@@ -176,4 +176,6 @@ lanes/uncensored/knobs.py	lanes/uncensored/knobs.py	KEEP	M04-01A S3 split of pre
 lanes/uncensored/lane.py	lanes/uncensored/lane.py	KEEP	M04-01A S3 split of pre_render.py
 lanes/uncensored/prompt.py	lanes/uncensored/prompt.py	KEEP	M04-01A S3 split of pre_render.py
 lanes/uncensored/render.py	lanes/uncensored/render.py	KEEP	M04-01A S3 split of pre_render.py
+lanes/decision/extract.py	lanes/decision/extract.py	KEEP	M04-01B S3 moved from decision_extract.py; root path is a delegating shim
+lanes/decision/lane.py	lanes/decision/lane.py	KEEP	M04-01B S3 moved from reflex_lane.py; root path is a delegating shim
 tools/split_pre_render.py	tools/split_pre_render.py	NEW	M04-01A one-shot splitter that produced lanes/uncensored/{knobs,lane,prompt,render}.py

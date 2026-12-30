@@ -21,7 +21,8 @@ def test_the_lane_still_speaks_through_decision_extract():
     import hermes_router.decision_extract as dx
 
     assert hasattr(dx, "payload") and hasattr(dx, "parse")
-    src = open(rl.__file__).read()
+    import hermes_router.lanes.decision.lane as _rl_impl  # M04-01B: body moved out of the root shim
+    src = open(_rl_impl.__file__).read()
     assert "_dx.payload" in src and "_dx.parse" in src
 
 
