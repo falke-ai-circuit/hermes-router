@@ -19,6 +19,15 @@ _MODNAMES = (
 _ALIASES = {"_cfg": ("hermes_router.lanes.decision.lane", "_decision_cfg")}
 
 
+# shim-internal bookkeeping that must stay on the shim even if an owner module
+# happens to define a name of its own (the owners carry their own `_m_*` module
+# aliases from the M04-01C fold — see lanes/decision/lane.py).
+_LOCAL = frozenset({
+    "_MODNAMES", "_ALIASES", "_ORIG",
+    "_m_store", "_m_extract", "_m_lane", "_m_quality", "_mn", "_m",
+})
+
+
 class _ShimModule(_types.ModuleType):
     def __getattr__(self, name):
         if name in _ALIASES:
@@ -33,7 +42,11 @@ class _ShimModule(_types.ModuleType):
         raise AttributeError(name)
 
     def __setattr__(self, name, value):
-        if name.startswith("_") and name not in _ALIASES:
+        # M04-02F: ANY owner-defined name (private included) delegates to the
+        # owner — monkeypatch.setattr(decision, "_db_path", …) must reach the
+        # implementation that reads its own module-global. Only the shim's own
+        # bookkeeping, dunders and unknown names stay on the shim.
+        if name.startswith("__") and name.endswith("__") or name in _LOCAL:
             self.__dict__[name] = value
             return
         if name in _ALIASES:
@@ -48,6 +61,20 @@ class _ShimModule(_types.ModuleType):
         self.__dict__[name] = value
 
     def __delattr__(self, name):
+        # teardown: clear any shadow copy, then restore the owner's import-time
+        # value (or delete the name the patch created there).
+        if name in self.__dict__:
+            del self.__dict__[name]
+        if name in _ALIASES:
+            modname, real = _ALIASES[name]
+            m = _sys.modules.get(modname)
+            if m is not None:
+                orig = _ORIG.get(modname, {})
+                if real in orig:
+                    setattr(m, real, orig[real])
+                elif real in m.__dict__:
+                    delattr(m, real)
+            return
         for modname in _MODNAMES:
             m = _sys.modules.get(modname)
             if m is not None and name in m.__dict__:

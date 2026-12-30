@@ -22,6 +22,7 @@ import logging
 import math
 import os
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -33,9 +34,20 @@ logger = logging.getLogger("hermes_router.decision")
 def _plugin_db_path() -> str:
     """Plugin state DB path: hermes_home/hermes_router_state.db. '' on miss.
 
-    Kernel-local copy of decision_miner.plugin_db_path (kept pure L0 so
-    kernel/state imports no router module); decision_miner delegates here.
+    L0 (kernel imports no router module statically): the path is computed here.
+    `decision_miner.plugin_db_path` stays the public / monkeypatch surface —
+    when that module is loaded its (possibly patched) function wins, so tests
+    that pin the DB by patching that symbol keep working after the M04-01C
+    split (M04-02F).
     """
+    _miner = sys.modules.get("hermes_router.decision_miner")
+    if _miner is not None:
+        _fn = _miner.__dict__.get("plugin_db_path")
+        if callable(_fn):
+            try:
+                return str(_fn())
+            except Exception:  # noqa: BLE001 — fall back to the local computation
+                pass
     try:
         import hermes_constants
         return str(hermes_constants.get_hermes_home() / "hermes_router_state.db")

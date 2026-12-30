@@ -1,4 +1,4 @@
-"""Thin re-export shim (M04-01D S3) — implementation moved to kernel/contracts/kernel/contracts/instinct_frame.py; this
+"""Thin re-export shim (M04-01D S3) — implementation moved to kernel/contracts/instinct_frame.py; this
 path remains for importers not yet migrated. ALL attribute reads AND writes
 delegate to the real module so late-binding consumers and tests that patch
 attributes through the old path keep working."""
