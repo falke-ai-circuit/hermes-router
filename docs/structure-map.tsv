@@ -178,4 +178,7 @@ lanes/uncensored/prompt.py	lanes/uncensored/prompt.py	KEEP	M04-01A S3 split of p
 lanes/uncensored/render.py	lanes/uncensored/render.py	KEEP	M04-01A S3 split of pre_render.py
 lanes/decision/extract.py	lanes/decision/extract.py	KEEP	M04-01B S3 moved from decision_extract.py; root path is a delegating shim
 lanes/decision/lane.py	lanes/decision/lane.py	KEEP	M04-01B S3 moved from reflex_lane.py; root path is a delegating shim
+lanes/decision/quality.py	lanes/decision/quality.py	KEEP	M04-01C S3 split out of decision.py (row 29)
 tools/split_pre_render.py	tools/split_pre_render.py	NEW	M04-01A one-shot splitter that produced lanes/uncensored/{knobs,lane,prompt,render}.py
+kernel/state/decision_store.py	kernel/state/decision_store.py	KEEP	M04-01C S3 split out of decision.py (row 29); pure L0 store
+tools/split_decision.py	tools/split_decision.py	NEW	M04-01C one-shot splitter that produced kernel/state/decision_store.py + lanes/decision/{quality,lane,extract}.py

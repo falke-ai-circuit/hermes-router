@@ -107,10 +107,11 @@ UNRESOLVED_PASSTHROUGH = {
     ("core/config_access.py", "sub_block"),
     ("core/config_access.py", "get"),   # require()'s delegation to get()
     ("features/envelope/unified.py", "get"),
-    ("decision.py", "get"),             # _cfg().get(<runtime key>)
+    ("lanes/decision/lane.py", "get"),  # M04-01C: was ("decision.py", "get") — _cfg().get(<runtime key>)
     ("decision_midturn.py", "get"),     # same, mid-turn mirror
     ("pipeline/emit/inject.py", "get"),
-    ("pre_render.py", "get"),
+    # M04-01C: ("pre_render.py", "get") vanished at M04-01A split — the site is now
+    # lanes/uncensored/knobs.py (outside this scanner's root scope)
 }
 
 

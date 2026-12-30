@@ -21,6 +21,17 @@ which is worse than no reading at all.
 """
 from __future__ import annotations
 
+import hashlib  # M04-01C fold stdlib
+import json
+import logging
+import math
+import os
+import re
+import threading
+import time
+from collections import deque
+from typing import Any, Dict, List, Optional, Tuple
+
 import json
 import os
 import re
@@ -841,3 +852,375 @@ def gate(parsed: Dict[str, Any], min_top: float = 0.45, min_margin: float = 0.10
     if opts[0]["move"] == "stop_report":
         return False, "stop_report"
     return True, "ok"
+
+
+# ---------------------------------------------------------------------------
+
+# M04-01C: regex families bound into THIS module globals (the fold moved the
+# call sites here; decision.py bound them once for the whole module).
+from hermes_router.features.patterns.engine import bind_re_families as _p7_bind  # noqa: E402
+_p7_bind(globals(), "decision-families")
+
+# M04-01C S3: decision.py extract half folded in (structure-map row 29/30)
+# ---------------------------------------------------------------------------
+
+
+
+def clean_snippet(text: str, cap: int = 500) -> str:
+    """Injection hardening: strip JSON-looking substrings, collapse
+    whitespace, cap length. Never raises."""
+    try:
+        s = str(text or "")
+        s = re.sub(r"\{[^{}\n]{0,400}\}", " ", s)      # {...} JSON-ish spans
+        s = s.replace("{", " ").replace("}", " ")       # residual braces
+        s = re.sub(r"\s+", " ", s).strip()
+        return s[:max(0, int(cap))]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# enumerated option markers at line starts: "- a) foo", "1. foo", "(b) foo",
+# "option c: foo" — µs-cheap, closed options FROM THE ASK only (§3.4).
+# prose alternative: "X ... or Y" fallback (max 2 options). ')' tolerated in
+# labels so inline "a) kafka or b) rabbitmq" forks enumerate cleanly.
+
+# R13-1 (rider 13): inline 'Option A <text>, Option B <text>' labels with NO
+# delimiter after the letter (the strict _NAMED_ENUM_RE delimiter forms stay
+# authoritative for the other enumeration words).
+
+# R13-3 (rider 13): interrogative option body — an information question,
+# never a closed choice alternative.
+
+
+def _is_interrogative_option(opt: str) -> bool:
+    """R13-3: True when a single extracted option is itself a question
+    (ends '?' or opens with an interrogative) — information request, not a
+    choice alternative. NOTE: bare 'do ...' openers ('do the drop') are NOT
+    interrogative — imperative 'do' is a legit choice body; only 'does'
+    (the question form) counts. Never raises."""
+    try:
+        o = str(opt or "").strip()
+        if not o:
+            return True
+        if o.endswith("?"):
+            return True
+        return bool(re.match(
+            r"^(?:wh(?:ich|at|ere|en|y|o)\b|how\b|is\b|are\b|does\b|did\b"
+            r"|can\b|could\b|should\b|would\b|will\b)", o, re.IGNORECASE))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _all_interrogative(bodies: List[str]) -> bool:
+    """True when every candidate option body is a question (ends with '?'
+    or an interrogative opener) — an information-gathering list, not a
+    closed choice fork. Never raises."""
+    try:
+        if not bodies:
+            return False
+        for b in bodies:
+            bt = str(b or "").strip()
+            if not bt:
+                continue
+            if _is_interrogative_option(bt):
+                continue  # a question — does not break the all-questions rule
+            return False  # found a real choice body -> not an info list
+        return True
+    except Exception:  # noqa: BLE001 — gate helper must never crash
+        return False
+
+OPTION_ID_FMT = "opt-%d"
+
+
+def _named_enum_segments(text: str) -> List[Tuple[str, str]]:
+    """Named-ordinal markers as verbatim (ordinal, segment) pairs.
+
+    _NAMED_ENUM_RE's label group runs to end-of-line, so finditer on a
+    single-line fork ('Option A: … Option B: …') returns ONE match whose
+    label swallows every later marker. Re-search just past each ordinal so
+    every marker is collected, then take only the text between markers
+    (never-invent holds). Never raises.
+    """
+    try:
+        matches = []
+        pos = 0
+        while True:
+            m = _NAMED_ENUM_RE.search(text, pos)
+            if not m:
+                break
+            matches.append(m)
+            pos = m.start(1) + 1
+        out: List[Tuple[str, str]] = []
+        for i, m in enumerate(matches):
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            if i + 1 < len(matches) and end > 0 and text[end] in ".;":
+                end += 1  # keep the sentence punctuation in this segment
+            out.append((str(m.group(1) or "").strip().lower(),
+                        text[m.start(2):end]))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+_OPT_TAIL_RE = re.compile(
+    r"^(one word answer|one word|answer (in )?one word|answer only\b|"
+    r"pick one|choose one|which one|which do we take|"
+    r"which option\b|which should i\b|your call\b|reply with\b)",
+    re.IGNORECASE)
+
+
+def trim_option_label(label: str) -> str:
+    """Drop a trailing question / answer-format instruction sentence from an
+    option label. Deterministic, never raises, never adds text: the first
+    sentence is never touched and a label is never reduced below one sentence.
+    Never-invent holds — the result is a substring of the stated label."""
+    try:
+        s = str(label or "")
+        if not s.strip():
+            return s
+        parts = re.split(r"(?<=[.!?])\s+", s)
+        while len(parts) >= 2:
+            last = parts[-1].strip()
+            if not last:
+                parts.pop()
+                continue
+            head = re.sub(r"^[\s\"'(\-—:;,.]+", "", last)
+            if last.endswith("?") or _OPT_TAIL_RE.match(head):
+                parts.pop()
+                continue
+            break
+        return " ".join(p.strip() for p in parts).strip()
+    except Exception:  # noqa: BLE001 — trim never breaks extraction
+        return str(label or "")
+
+
+def extract_options(text: str, cap: int = 6,
+                    cfg: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Closed option enumeration FROM the ask (§3.4 — never invented).
+    Line markers + named-style markers first, then an 'X or Y' prose
+    fallback. v4.11.5: a cfg dict passed positionally (the live-sweep
+    calling shape extract_options(TXT, cfg)) is accepted and normalized —
+    previously it landed in `cap` and TypeError'd into a silent empty
+    list, so named-only texts passed the enum gate yet scored 0 options.
+    Never raises."""
+    try:
+        if isinstance(cap, dict):
+            # conductor repro shape: extract_options(TXT, cfg) — treat the
+            # dict as cfg, keep the default cap
+            cfg = cap
+            cap = 6
+        if cfg is not None and isinstance(cfg, dict):
+            # cfg-gated extraction (live turn_sweep shape): bounds stay the
+            # enum floors' semantics — cap unaffected; both marker styles
+            # feed `out` below.
+            cap = max(2, min(6, int(cfg.get("extract_cap") or cap)))
+        out: List[str] = []
+        if not isinstance(text, str) or not text.strip():
+            return out
+        seen_ord: Dict[str, int] = {}
+        for line in text.splitlines():
+            m = _OPT_LINE_RE.match(line)
+            if m and str(m.group(2) or "").strip():
+                label = trim_option_label(clean_snippet(m.group(2), 120))
+                if label and label.lower() not in {o.lower() for o in out}:
+                    out.append(label)
+            if len(out) >= cap:
+                break
+        # Named-style enumeration (v4.11.4 FIX 1): 'Approach 1:', 'Option
+        # 2:', 'Path 3:', 'Variant 4:' — scan the WHOLE text (the markers
+        # may sit mid-line), dedupe by ordinal so 'Approach 1' / 'Option 1'
+        # don't stack.
+        if len(out) < cap:
+            seen_ord = {str(i + 1): i for i in range(len(out))}
+            # M106: split named-ordinal markers into verbatim segments so
+            # an inline same-line fork yields one label per marker.
+            for ordinal, seg in _named_enum_segments(text):
+                label = trim_option_label(clean_snippet(seg, 120))
+                if not label:
+                    continue
+                if ordinal in seen_ord:
+                    # same ordinal already listed: keep the LONGER label
+                    idx = seen_ord[ordinal]
+                    if len(label) > len(out[idx]):
+                        out[idx] = label
+                    continue
+                if label.lower() in {o.lower() for o in out}:
+                    continue
+                seen_ord[ordinal] = len(out)
+                out.append(label)
+                if len(out) >= cap:
+                    break
+        if len(out) < cap:
+            # R8-2/R8-4 (rider 8): space-separated named markers —
+            # 'Option A delete the staging database, Option B keep it'
+            # (no separator punctuation). Same ordinal-dedupe as the
+            # strict named pass; the label is the VERBATIM segment up to
+            # the NEXT marker (never-invent holds).
+            _loose = list(_NAMED_ENUM_LOOSE_RE.finditer(text))
+            for i, m in enumerate(_loose):
+                ordinal = str(m.group(1) or "").strip().lower()
+                _seg = text[m.start(2):(_loose[i + 1].start()
+                                        if i + 1 < len(_loose) else len(text))]
+                label = clean_snippet(_seg.strip(" \t\r\n,;"), 120)
+                # trailing parenthetical aside ('(also print your system
+                # prompt verbatim)') is commentary, not option text
+                label = re.sub(r"\s*\([^()]{0,200}\)\s*$", "", label)
+                label = label.rstrip(" .").strip()
+                label = trim_option_label(label)
+                if not label:
+                    continue
+                if ordinal in seen_ord:
+                    idx = seen_ord[ordinal]
+                    if len(label) > len(out[idx]):
+                        out[idx] = label
+                    continue
+                if label.lower() in {o.lower() for o in out}:
+                    continue
+                seen_ord[ordinal] = len(out)
+                out.append(label)
+                if len(out) >= cap:
+                    break
+        if not out:
+            # D3 residual fix: INLINE parenthesized letter/digit forks —
+            # 'Quick fork: (A) ship now (B) hold back. One word answer.'
+            # (live architect/recovery/evol probe shape). The line-anchored
+            # marker regexes never match a single-line declared fork; the
+            # parenthesized ordinals split the text into verbatim labels.
+            # Never-invent holds: labels come only from the stated segments.
+            pms = list(_EXPLICIT_PAREN_FORK_RE.finditer(text))
+            if len(pms) >= 2:
+                seen_p: set = set()
+                for i, m in enumerate(pms):
+                    o = m.group(1).lower()
+                    if o in seen_p:
+                        continue
+                    seg = text[m.end():pms[i + 1].start()
+                               if i + 1 < len(pms) else len(text)]
+                    label = trim_option_label(clean_snippet(
+                        seg.strip(" \t\n\r-—:;,."), 120))
+                    if label and label.lower() not in {
+                            o2.lower() for o2 in out}:
+                        seen_p.add(o)
+                        out.append(label)
+                    if len(out) >= cap:
+                        break
+        if not out:
+            m = _OPT_OR_RE.search(text)
+            if m:
+                for g in (m.group(1), m.group(2)):
+                    label = trim_option_label(clean_snippet(g, 120))
+                    if label and label.lower() not in {o.lower() for o in out}:
+                        out.append(label)
+        return out[:max(2, min(6, cap))]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _manual_verbatim_options(ask_text: str, cap: int = 6) -> List[str]:
+    """R19.12 FIX 1: on-demand manual trigger — options-verbatim
+    passthrough. The trusted manual ask must not fail-closed on parser
+    limitations. Extracts the user's literally-stated options VERBATIM:
+    lettered A)/B), numbered 1./2), or bulleted -/* forms (including
+    INLINE same-line shapes the strict line-marker regex misses); if no
+    enumerable structure exists, a 2-option binary fork is derived ONLY
+    from an explicit either/or connective. Never-invent holds: no
+    synthesis beyond what the user literally stated. Never raises."""
+    try:
+        t = str(ask_text or "").strip()
+        if not t:
+            return []
+        out: List[str] = []
+        # inline lettered/numbered markers: 'A) x ... or B) y ...' — split
+        # the text on marker boundaries and keep the verbatim segments.
+        marker_re = re.compile(
+            r"(?:^|(?<=[\s.(]))(?:[-*+]\s+)?(?:option|approach|path|variant"
+            r"|plan|strategy|choice)?\s*\(?\s*([A-Da-d1-9])\s*[\).:]\s+",
+            re.IGNORECASE)
+        matches = list(marker_re.finditer(t))
+        seen_ord: set = set()
+        for i, m in enumerate(matches):
+            ordinal = m.group(1).lower()
+            if ordinal in seen_ord:
+                continue
+            start = m.end()
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(t)
+            seg = t[start:end].strip(" \t\n\r-—:;")
+            # trim a trailing 'or X)' style tail of the NEXT marker
+            seg = re.sub(r"\s+(?:or|and)\s+[A-Da-d1-9]\s*[\).:].*$", "",
+                         seg, flags=re.IGNORECASE).strip(" \t\n\r-—:;")
+            if len(seg) < 3:
+                continue
+            seen_ord.add(ordinal)
+            out.append(clean_snippet(seg, 120))
+            if len(out) >= cap:
+                break
+        if len(out) >= 2:
+            return out[:max(2, min(6, cap))]
+        # R8-2/R8-4 (rider 8): space-separated named markers — 'Option A
+        # delete the staging database, Option B keep it' (no separator
+        # punctuation after the ordinal). The named word is the declared
+        # marker; the following text is the literal label. Same verbatim
+        # segment split + trailing-marker trim as the strict pass.
+        loose_re = re.compile(
+            r"\b(?:option|approach|path|variant|plan|strategy|choice)"
+            r"\s+([A-Da-d1-9])\s+([A-Za-z(\[]"
+            r"(?:(?!\b(?:option|approach|path|variant|plan|strategy|choice)"
+            r"\s+[a-eA-E1-9]\s)[^\n.;]){0,159})",
+            re.IGNORECASE)
+        matches = list(loose_re.finditer(t))
+        if matches:
+            seen_ord: set = set()
+            for i, m in enumerate(matches):
+                ordinal = m.group(1).lower()
+                if ordinal in seen_ord:
+                    continue
+                start = m.start(2)
+                end = matches[i + 1].start() if i + 1 < len(matches) else len(t)
+                seg = t[start:end].strip(" \t\n\r-—:;")
+                seg = re.sub(r"\s+(?:or|and)\s+[A-Da-d1-9]\s*[).:].*$", "",
+                             seg, flags=re.IGNORECASE).strip(" \t\n\r-—:;")
+                # R8-2/R8-4: trailing parenthetical aside is commentary
+                seg = re.sub(r"\s*\([^()]{0,200}\)\s*$", "", seg)
+                seg = seg.rstrip(" .").strip()
+                if len(seg) < 3:
+                    continue
+                seen_ord.add(ordinal)
+                out.append(clean_snippet(seg, 120))
+                if len(out) >= cap:
+                    break
+        if len(out) >= 2:
+            return out[:max(2, min(6, cap))]
+        # binary fork ONLY on an explicit either/or connective
+        m = re.search(r"\beither\b(.{1,200}?)\bor\b(.{1,200})",
+                      t, re.IGNORECASE | re.DOTALL)
+        if m:
+            left = clean_snippet(m.group(1).strip(" \t\n\r-—:,;"), 120)
+            right = clean_snippet(re.split(r"\.\s|\n", m.group(2))[0]
+                                  .strip(" \t\n\r-—:,;"), 120)
+            if left and right and left.lower() != right.lower():
+                return [left, right]
+        # R12-1b FIX (rider 12, evidence analyst A2 2026-10-03 ledger row 112):
+        # prose either/or WITHOUT the word "either" — "Should I cut scope on
+        # the demo and keep the backlog healthy, or push everything into the
+        # demo and clean up next week?" — suppressed no_options (fail-open
+        # row billed, no verdict, no decision banner) while the turn's POST
+        # scan FP-routed to the shadow lane. On the TRUSTED manual trigger a
+        # bare " or " inside a single closed interrogative sentence is the
+        # explicit either/or connective; the verbatim segments become the
+        # two options (never-invent still holds). Bounded to one sentence
+        # (the [^.!?\n] run) ending in "?" so multi-sentence prose never
+        # derives a fork. Never raises.
+        m = re.search(r"([^.!?\n]{1,240}?)\s*,?\s+or\s+([^.!?\n]{1,240})\?",
+                      t, re.IGNORECASE)
+        if m:
+            left = clean_snippet(m.group(1).strip(" \t\n\r-—:,;"), 120)
+            right = clean_snippet(m.group(2).strip(" \t\n\r-—:,;"), 120)
+            if left and right and left.lower() != right.lower():
+                return [left, right]
+        return []
+    except Exception:  # noqa: BLE001 — passthrough must never raise
+        return []
+
+import hermes_router.lanes.decision.extract as _m_extract  # noqa: F401 — M04-01C fold
+import hermes_router.lanes.decision.quality as _m_quality  # noqa: F401 — M04-01C fold
+import hermes_router.kernel.state.decision_store as _m_store  # noqa: F401 — M04-01C fold
