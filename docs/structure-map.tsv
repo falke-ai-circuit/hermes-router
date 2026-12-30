@@ -53,7 +53,7 @@ persona_card.py	kernel/contracts/persona_card.py	ALIGN-LATER
 post_enrich.py	DELETE (root re-export shim; body is lanes/uncensored/post_enrich.py)	ALIGN-LATER	M04-01 S3
 post_guards.py	SPLIT: pipeline/detect/ (classifier side) + pipeline/integrity.py (guard side)	ALIGN-LATER	
 povs.py	lanes/frontier/povs.py	ALIGN-LATER	
-pre_render.py	lanes/uncensored/{lane,knobs,prompt,render}.py	DEDUPE	
+pre_render.py	DELETE (root re-export shim; body is lanes/uncensored/{knobs,lane,prompt,render}.py)	DEDUPE	M04-01A S3 split
 provenance_footer.py	pipeline/emit/provenance.py	DEDUPE	
 provider_prices.py	kernel/telemetry/prices.py	ALIGN-LATER	
 reask.py	DELETE (root re-export shim; body is lanes/uncensored/carry.py)	ALIGN-LATER	M04-01 S3
@@ -172,3 +172,8 @@ lanes/uncensored/carry.py	lanes/uncensored/carry.py	KEEP	M04-01 S3 moved from re
 lanes/uncensored/refusal_doctrine.py	lanes/uncensored/refusal_doctrine.py	KEEP	M04-01 S3 moved from refusal_doctrine.py; root path is a delegating shim
 lanes/uncensored/template.py	lanes/uncensored/template.py	KEEP	M04-01 S3 moved from unc_template.py; root path is a delegating shim
 lanes/uncensored/tools.py	lanes/uncensored/tools.py	KEEP	M04-01 S3 moved from unc_tools.py; root path is a delegating shim
+lanes/uncensored/knobs.py	lanes/uncensored/knobs.py	KEEP	M04-01A S3 split of pre_render.py
+lanes/uncensored/lane.py	lanes/uncensored/lane.py	KEEP	M04-01A S3 split of pre_render.py
+lanes/uncensored/prompt.py	lanes/uncensored/prompt.py	KEEP	M04-01A S3 split of pre_render.py
+lanes/uncensored/render.py	lanes/uncensored/render.py	KEEP	M04-01A S3 split of pre_render.py
+tools/split_pre_render.py	tools/split_pre_render.py	NEW	M04-01A one-shot splitter that produced lanes/uncensored/{knobs,lane,prompt,render}.py

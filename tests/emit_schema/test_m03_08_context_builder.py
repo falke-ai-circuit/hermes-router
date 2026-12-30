@@ -183,6 +183,6 @@ def test_pre_render_request_row_carries_shared_spine():
 
 
 def test_pre_render_request_row_is_emitted():
-    src = open(__import__("hermes_router.pre_render", fromlist=["x"]).__file__).read()
+    src = open(__import__("hermes_router.lanes.uncensored.render", fromlist=["x"]).__file__).read()
     assert 'pre_render_lane_request' in src
     assert 'build_pre_render_request(sid, ask=ask' in src

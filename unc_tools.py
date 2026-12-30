@@ -6,6 +6,7 @@ import sys as _sys
 import types as _types
 
 from .lanes.uncensored import tools as _impl  # noqa: F401 — the implementation
+_ORIG = dict(_impl.__dict__)
 
 
 class _ShimModule(_types.ModuleType):
@@ -16,10 +17,12 @@ class _ShimModule(_types.ModuleType):
         setattr(_impl, name, value)
 
     def __delattr__(self, name):
-        try:
+        # undo a patch by RESTORING the moved module's own value; deleting it
+        # would erase the real attribute for every later test.
+        if name in _ORIG:
+            setattr(_impl, name, _ORIG[name])
+        elif name in _impl.__dict__:
             delattr(_impl, name)
-        except AttributeError:
-            pass
 
 
 _sys.modules[__name__].__class__ = _ShimModule
