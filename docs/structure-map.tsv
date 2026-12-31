@@ -25,7 +25,7 @@ classifier.py	pipeline/detect/classifier.py	ALIGN-LATER
 closure_pass.py	lanes/frontier/closure.py	ALIGN-LATER	
 completion_audit.py	lanes/frontier/audit.py	KNOB	
 complexity.py	pipeline/detect/complexity.py	ALIGN-LATER	
-debug_banner.py	RETIRE at S4b (text -> pipeline/emit/{banner,provenance}.py)	DEDUPE	
+debug_banner.py	DELETE (root re-export shim; body is pipeline/emit/banner.py + pipeline/emit/provenance.py)	DEDUPE	M04-05 S4b moved text/format to pipeline/emit/banner.py and record/park/ownership to pipeline/emit/provenance.py; root path is a delegating shim
 decision.py	SPLIT: lanes/decision/{lane,extract,quality}.py + kernel/state/decision_store.py	DEDUPE	
 decision_extract.py	DELETE (root re-export shim; body is lanes/decision/extract.py)	ALIGN-LATER	M04-01B S3 moved to lanes/decision/extract.py; root path is a delegating shim
 decision_head.py	lanes/decision/head.py	ALIGN-LATER	
@@ -39,6 +39,8 @@ dispatcher_pre.py	DELETE (root re-export shim; body is passes/dispatcher_pre.py)
 echo_guard.py	DELETE (root re-export shim; body is pipeline/echo.py PART 1)	ALIGN-LATER	M04-03 S4 moved to pipeline/echo.py (guard part); root path is a delegating shim
 echo_reprompt.py	DELETE (root re-export shim; body is pipeline/echo.py PART 2)	ALIGN-LATER	M04-03 S4 folded into pipeline/echo.py (reprompt part); root path is a delegating shim
 pipeline/echo.py	pipeline/echo.py	KEEP	M04-03 S4 fold of echo_guard.py (guard) + echo_reprompt.py (reprompt recovery); both root paths are delegating shims
+pipeline/emit/banner.py	pipeline/emit/banner.py	KEEP	M04-05 S4b moved from debug_banner.py (text/format half: constants, lane_label, format_cost_cell, format_banner, _banner_section)
+pipeline/emit/provenance.py	pipeline/emit/provenance.py	KEEP	M04-05 S4b moved from debug_banner.py (record/park/ownership half: build_banner_record, park/consume/claim, frontier_*); later merge target for provenance_footer.py (row 58)
 element_citation.py	pipeline/emit/element.py	DEDUPE	
 flinch_reason.py	pipeline/detect/flinch_reason.py	ALIGN-LATER	
 fork_sources.py	lanes/decision/sources.py	ALIGN-LATER	

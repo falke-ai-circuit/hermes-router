@@ -313,6 +313,21 @@ ignored_imports =
     hermes_router.pipeline.deliver -> hermes_router.features.detection.attestation
     # edge: E2
     hermes_router.pipeline.deliver -> hermes_router.features.detection.denial_class
+# M04-05 S4b: debug_banner.py body split into pipeline/emit/{banner,provenance}.py.
+# The banner text reads the lane label table (C21) and the lane registry (C25);
+# the park/ownership half calls the banner lifecycle, kinds and turn record
+# (C22-C24). All five retire when features/banners + lanes/registry land in
+# their r8 homes.
+    # edge: C21
+    hermes_router.pipeline.emit.banner -> hermes_router.features.banners.lane_labels
+    # edge: C22
+    hermes_router.pipeline.emit.provenance -> hermes_router.features.banners.kinds
+    # edge: C23
+    hermes_router.pipeline.emit.provenance -> hermes_router.features.banners.lifecycle
+    # edge: C24
+    hermes_router.pipeline.emit.provenance -> hermes_router.features.banners.turn_record
+    # edge: C25
+    hermes_router.pipeline.emit.banner -> hermes_router.lanes.registry
 
 [importlinter:contract:core-no-layers]
 name = core may not import api/gate/passes/features/lanes (direct)
