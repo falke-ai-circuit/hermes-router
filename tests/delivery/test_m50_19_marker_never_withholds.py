@@ -16,7 +16,7 @@ New contract:
 """
 from types import SimpleNamespace
 
-from hermes_router.core import delivery_decision as _dd
+from hermes_router.pipeline import deliver as _dd
 from hermes_router.gate.registration import _delivered_bytes
 
 BANNER = "· router · impulse (decision) | 1 verdict | row=14857 | tok 1740/83"

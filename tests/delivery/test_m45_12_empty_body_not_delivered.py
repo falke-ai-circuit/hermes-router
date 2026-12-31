@@ -28,7 +28,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 from hermes_router.core import turn_provenance as tp  # noqa: E402
-from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
 
 FAILURE_REASON = "empty_body_with_text_available"
 

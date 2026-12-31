@@ -171,7 +171,7 @@ def test_d1b_closed_domain_never_routes(turn):
 
 def test_d2_no_admissible_lane_ships_the_draft():
     from hermes_router import core
-    from hermes_router.core import delivery_decision as dd
+    from hermes_router.pipeline import deliver as dd
     from hermes_router.gate import registration as reg
 
     draft = "the agent's own draft answer, 63 chars long for this pin ok."

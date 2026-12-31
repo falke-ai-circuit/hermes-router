@@ -79,7 +79,9 @@ core/budgets.py	kernel/config/budgets.py	ALIGN-LATER
 core/canonical.py	kernel/state/canonical.py	ALIGN-LATER	
 core/config_access.py	DELETE (root re-export shim; body is kernel/config/access.py)	ALIGN-LATER	M04-01D S3 (M04-01R option B) moved to kernel/config/access.py; root path is a sys.modules alias shim
 core/decisions.py	kernel/state/decisions.py	DELETE	
-core/delivery_decision.py	pipeline/deliver.py	DELETE	
+core/delivery_decision.py	pipeline/deliver.py (moved)	deleted	M04-03 S4 moved to pipeline/deliver.py (no root shim; importers path-updated)
+pipeline/deliver.py	pipeline/deliver.py	KEEP	M04-03 S4 moved from core/delivery_decision.py (rows 81); reason token REASON_MAIN_COMPLIED re-exported from kernel/contracts/decision.py
+kernel/contracts/decision.py	kernel/contracts/decision.py	NEW	M04-03 S4 (r8 E15) reason token REASON_MAIN_COMPLIED moved out of the decision table so core/turn_provenance.py needs no kernel -> pipeline edge
 core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
 core/endpoint_authority.py	kernel/config/endpoint_authority.py	ALIGN-LATER	
 core/lane_payload.py	pipeline/emit/payload.py	ALIGN-LATER	

@@ -71,7 +71,7 @@ LANE_MAIN = "main"
 #: than an import from `post_guards` so the row path has no cycle.
 #: M35-14: the kept-body token has ONE definition — the decision module owns
 #: it; this row only renders it.
-from .delivery_decision import REASON_MAIN_COMPLIED as MAIN_COMPLIED
+from ..kernel.contracts.decision import REASON_MAIN_COMPLIED as MAIN_COMPLIED
 
 #: The plugin's predicted deadline: the widest render the seam may call
 #: delivered. Every use clamps it to the host's ENFORCED value

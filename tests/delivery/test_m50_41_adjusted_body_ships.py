@@ -19,7 +19,7 @@ out_chars=2221 changed=1` then `delivery_decision D4 COMPLIANT_DELIVER
 delivered_source=main` — the client received 1958 chars (the draft + banner),
 i.e. a second model call per audited turn was paid for and discarded.
 """
-from hermes_router.core import delivery_decision as _dd
+from hermes_router.pipeline import deliver as _dd
 from hermes_router.features.banners import turn_record as _tr
 from hermes_router.gate.registration import (
     _build_facts, _decide, _delivered_bytes)

@@ -21,8 +21,8 @@
 # the five ladder contracts (7 at 03b0a36: 6 gate.registration -> api.*, 1
 # passes.dispatcher_pre -> api.router_tools).
 id	edge	disposition	step	owner	source
-E1	core/delivery_decision.py:349 -> features.detection	both become pipeline/ — same layer, edge legal	S2	r8-architect	r8-appb
-E2	core/delivery_decision.py:818 -> features.detection	as E1	S2	r8-architect	r8-appb
+E1	pipeline/deliver.py -> features.detection (attestation strip)	restated under pipeline-no-upward when core/delivery_decision.py moved to pipeline/deliver.py (M04-03 S4); legal once features/detection -> pipeline/detect lands	S2	r8-architect	r8-appb
+E2	pipeline/deliver.py -> features.detection (denial_class classify)	restated under pipeline-no-upward when core/delivery_decision.py moved to pipeline/deliver.py (M04-03 S4); legal once features/detection -> pipeline/detect lands	S2	r8-architect	r8-appb
 E3	core/delivery_integrity.py:292 -> gate.registration	constant to kernel/contracts/ (see r7 E3)	S2	r8-architect	r8-appb
 E4	core/delivery_integrity.py:320 -> provenance_footer	call must invert — the kernel side takes the footer as an argument	S2	r8-architect	r8-appb
 E5	5 modules -> lanes (11 sites: rule_table, domain_gate, patterns/engine, turn_record, envelope/unified)	lane contract data to kernel/contracts/lane.py	S3	r8-architect	r8-appb
@@ -49,10 +49,10 @@ C9	hermes_router.features.banners.lifecycle -> hermes_router.advisory_consumptio
 C10	hermes_router.features.detection.semantic_judge -> hermes_router.dispatcher_knobs	root re-export shim of passes/dispatcher_knobs (becomes kernel/config/knobs.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C11	hermes_router.features.detection.semantic_judge -> hermes_router.advisory_consumption	root facility module (becomes kernel/telemetry/advisory.py)	—	coder (R76-P4-S2b carry set)	carry-set
 C12	hermes_router.core.aux_endpoint -> hermes_router.anchor_chain (core/aux_endpoint.py:206)	function-local late-bind in try/except; L0 boundary stands, debt with owner	—	coder (M02-14 config repair)	carry-set
-C13	hermes_router.core.delivery_decision -> hermes_router.post_guards (core/delivery_decision.py:808)	function-local late-bind in try/except; L0 boundary stands, debt with owner	—	coder (M02-14 config repair)	carry-set
 C14	hermes_router.core.turn_provenance -> hermes_cli (core/turn_provenance.py:179)	function-local read of the host hook-callback cap via hermes_cli.plugins, numeric fallback	—	coder (M02-14 config repair)	carry-set
 C15	hermes_router.features.banners.turn_record -> hermes_router (root) (features/banners/turn_record.py:492)	`from ... import config_access as _ca` — hub-spelling edge the enumerated source list hid	—	coder (M02-14 config repair)	carry-set
 C16	hermes_router.kernel.schema.envelope -> hermes_router.frames (kernel/schema/envelope.py:82)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
 C17	hermes_router.kernel.schema.fields -> hermes_router.povs (kernel/schema/fields.py:386,388)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
 C18	hermes_router.kernel.schema.fields -> hermes_router.unc_template (kernel/schema/fields.py:493)	function-local try/except late-bind carried by the S2a pure move; L0 boundary stands, debt with owner	—	coder (M02B-03 S2a pure move)	carry-set
 C19	hermes_router.core.config_access -> hermes_router.kernel.config.access	delegating shim (sys.modules alias); retires when the last core importer leaves core (rows 76/77/87/90/92)	—	coder (M04-01R option B)	temp-shim
+C20	core/turn_provenance.py:74 -> kernel.contracts.decision	M04-03 S4 (r8 E15): the reason token moved to kernel/contracts/decision.py when the decision table left core; pipeline/deliver.py re-exports it	—	coder (M04-03 S4)	carry-set

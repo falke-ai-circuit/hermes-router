@@ -29,7 +29,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
         sys.path.insert(0, _p)
 
 from hermes_router import post_guards as pg  # noqa: E402
-from hermes_router.core.delivery_decision import (  # noqa: E402
+from hermes_router.pipeline.deliver import (  # noqa: E402
     DeliveryFacts,
     gate_reason_legal,
 )

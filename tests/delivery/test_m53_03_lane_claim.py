@@ -19,7 +19,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
 from hermes_router.gate import orchestration as orch  # noqa: E402
 

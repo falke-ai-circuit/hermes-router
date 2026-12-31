@@ -25,8 +25,8 @@ from __future__ import annotations
 import pytest
 
 from hermes_router import frames
-from hermes_router.core import delivery_decision as dd
-from hermes_router.core.delivery_decision import DeliveryFacts, decide
+from hermes_router.pipeline import deliver as dd
+from hermes_router.pipeline.deliver import DeliveryFacts, decide
 
 SEAM = frames.HS_SEAM_MARKER
 ANSWER = ("The connection reset is an active refusal: the peer sends RST and the "

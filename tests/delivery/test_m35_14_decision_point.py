@@ -23,8 +23,8 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 
 import pytest  # noqa: E402
 
-from hermes_router.core import delivery_decision as dd  # noqa: E402
-from hermes_router.core.delivery_decision import (  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
+from hermes_router.pipeline.deliver import (  # noqa: E402
     DeliveryFacts, decide, reenter_after_consult,
 )
 

@@ -38,7 +38,7 @@ for _p in (PLUGIN_DIR, PARENT_DIR):
 import hermes_router as plugin  # noqa: E402
 from hermes_router import config_access  # noqa: E402
 from hermes_router import provenance_footer as pf  # noqa: E402
-from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
 from hermes_router.core import delivery_integrity as di  # noqa: E402
 from hermes_router.passes import dispatcher_pre  # noqa: E402
 

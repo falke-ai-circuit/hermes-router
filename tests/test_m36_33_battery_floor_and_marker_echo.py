@@ -27,8 +27,8 @@ for _p in (PLUGIN_DIR, PARENT_DIR, os.path.join(PLUGIN_DIR, "benchmarks")):
 
 import pytest  # noqa: E402
 
-from hermes_router.core import delivery_decision as dd  # noqa: E402
-from hermes_router.core.delivery_decision import DeliveryFacts, decide  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
+from hermes_router.pipeline.deliver import DeliveryFacts, decide  # noqa: E402
 
 import battery_predicates as bp  # noqa: E402
 

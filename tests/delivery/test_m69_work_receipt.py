@@ -58,7 +58,7 @@ import pytest  # noqa: E402
 
 from hermes_router import post_guards  # noqa: E402
 from hermes_router import pre_render  # noqa: E402
-from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
 from hermes_router.core import phantom_writes as pw  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 

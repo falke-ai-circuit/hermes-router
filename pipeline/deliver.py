@@ -49,8 +49,12 @@ from typing import Any, Dict, Optional
 # BANNER_HEAD and its block-stripper; the delivery boundary only needs the head
 # to know "this line is ours, keep it". Importing the constant rather than
 # re-typing the string means the two can never drift apart.
-from .delivery_integrity import BANNER_HEAD as _BANNER_HEAD
-from .delivery_integrity import BANNER_HEAD_LEGACY as _BANNER_HEAD_LEGACY
+from ..core.delivery_integrity import BANNER_HEAD as _BANNER_HEAD
+from ..core.delivery_integrity import BANNER_HEAD_LEGACY as _BANNER_HEAD_LEGACY
+# M04-03 S4 (r8 E15): the reason token core/turn_provenance.py reads lives in
+# kernel/contracts/decision.py (L0) and is re-exported here, so the move of the
+# decision table into pipeline/ creates no kernel -> pipeline edge.
+from ..kernel.contracts.decision import REASON_MAIN_COMPLIED  # noqa: F401
 
 # --------------------------------------------------------------------------- #
 # actions, cases, sources — closed vocabularies

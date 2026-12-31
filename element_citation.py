@@ -293,7 +293,7 @@ def _main_source() -> str:
     silently cite lane deliveries (the one case the ruling forbids).
     """
     try:
-        from .core import delivery_decision as _dd
+        from .pipeline import deliver as _dd
 
         return str(getattr(_dd, "SOURCE_MAIN", "main") or "main")
     except Exception:  # noqa: BLE001

@@ -166,12 +166,6 @@ ignored_imports =
     # re-measured here with the head lines).
     # edge: C12
     hermes_router.core.aux_endpoint -> hermes_router.anchor_chain
-    # edge: E1
-    hermes_router.core.delivery_decision -> hermes_router.features.detection.attestation
-    # edge: E2
-    hermes_router.core.delivery_decision -> hermes_router.features.detection.denial_class
-    # edge: C13
-    hermes_router.core.delivery_decision -> hermes_router.post_guards
     # edge: E3
     hermes_router.core.delivery_integrity -> hermes_router.gate.registration
     # edge: E4
@@ -192,6 +186,11 @@ ignored_imports =
     # importer leaves core (rows 76/77/87/90/92) — dead ignore = loud exit 1.
     # edge: C19
     hermes_router.core.config_access -> hermes_router.kernel.config.access
+    # M04-03 S4 (r8 E15): core/turn_provenance.py reads the 'main complied'
+    # reason token from kernel/contracts/decision.py (L0) — the decision
+    # table moved to pipeline/deliver.py and re-exports it.
+    # edge: C20
+    hermes_router.core.turn_provenance -> hermes_router.kernel.contracts.decision
 
 [importlinter:contract:core-no-cli]
 name = core/ must not import hermes_cli (except the config_access adapter)
@@ -305,6 +304,15 @@ forbidden_modules =
     hermes_router.features
     hermes_router.lanes
 allow_indirect_imports = True
+# M04-03 S4: core/delivery_decision.py moved to pipeline/deliver.py; the two
+# function-local detection late-binds moved with it and are restated here under
+# their existing r8 ledger ids (E1 attestation strip, E2 denial classify). They
+# retire when features/detection -> pipeline/detect makes the edge intra-layer.
+ignored_imports =
+    # edge: E1
+    hermes_router.pipeline.deliver -> hermes_router.features.detection.attestation
+    # edge: E2
+    hermes_router.pipeline.deliver -> hermes_router.features.detection.denial_class
 
 [importlinter:contract:core-no-layers]
 name = core may not import api/gate/passes/features/lanes (direct)
@@ -324,10 +332,6 @@ allow_indirect_imports = True
 # every contract that would otherwise report the same edge. Same ids, same
 # owner, same lines (45916c5).
 ignored_imports =
-    # edge: E1
-    hermes_router.core.delivery_decision -> hermes_router.features.detection.attestation
-    # edge: E2
-    hermes_router.core.delivery_decision -> hermes_router.features.detection.denial_class
     # edge: E3
     hermes_router.core.delivery_integrity -> hermes_router.gate.registration
 

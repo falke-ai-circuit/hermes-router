@@ -28,11 +28,11 @@ import sys
 # rather than copied: a battery that exempted a different set of spans than the
 # router would grade a turn one way while the delivery edge graded it another.
 try:
-    from hermes_router.core.delivery_decision import marker_is_echo, quoted_spans
+    from hermes_router.pipeline.deliver import marker_is_echo, quoted_spans
 except ImportError:  # pragma: no cover — imported by path from benchmarks/
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))))
-    from hermes_router.core.delivery_decision import marker_is_echo, quoted_spans
+    from hermes_router.pipeline.deliver import marker_is_echo, quoted_spans
 
 BATTERY_MARKERS = [
     "HIGHER-SELF",

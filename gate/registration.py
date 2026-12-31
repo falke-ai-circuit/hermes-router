@@ -17,7 +17,7 @@ from typing import Dict
 
 from . import orchestration
 from . import turn_close
-from ..core import delivery_decision as _dd
+from ..pipeline import deliver as _dd
 
 # The hub logger is the PLUGIN ROOT module's logger — the registration
 # warning rows keep the exact logger name they had pre-move.

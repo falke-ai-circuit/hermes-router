@@ -53,7 +53,7 @@ import pytest  # noqa: E402
 
 from hermes_router import element_citation as ec  # noqa: E402
 from hermes_router import pre_render  # noqa: E402
-from hermes_router.core import delivery_decision as dd  # noqa: E402
+from hermes_router.pipeline import deliver as dd  # noqa: E402
 from hermes_router.gate import registration as reg  # noqa: E402
 
 #: Main's answer: compliant, complete, and carries no code of its own.

@@ -53,7 +53,11 @@ LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
 # -> gate.registration, the features-no-upward contract's first entry) is
 # BURNED — the injector takes the display-edge reader through the kernel port
 # kernel/contracts/ports.py::ShownSha, wired by gate/registration.
-DIRECT_UPWARD_EDGE_PIN = 10
+# M04-03 S4: 10 -> 8. core/delivery_decision.py moved to pipeline/deliver.py;
+# its two function-local detection late-binds (E1 attestation, E2 denial_class)
+# left core-no-layers (a counted ladder contract) and are restated under
+# pipeline-no-upward (not a ladder contract) — same two edges, same ids.
+DIRECT_UPWARD_EDGE_PIN = 8
 
 EDGE_COMMENT_RE = re.compile(r"^#\s*edge:\s*(?P<id>[A-Za-z]+[0-9]+)\s*$")
 
