@@ -178,7 +178,7 @@ def _anchor_rec(monkeypatch, ep, mode, session_id=SID):
            "orientation": mode == router_core.MODE_CONSULT}
     monkeypatch.setattr(_pend, "pending_model_swap",
                         lambda sid: rec)
-    monkeypatch.setattr(router_core, "store_consult_result",
+    monkeypatch.setattr(_consult, "store_consult_result",
                         lambda *a, **kw: None)
     return rec
 

@@ -12,3 +12,5 @@ ShownSha = ports.ShownSha
 AttestationArmed = ports.AttestationArmed
 #: anchor-chain read port (see ports.AnchorChain).
 AnchorChain = ports.AnchorChain
+#: lane envelope builder port (see ports.EnvelopeBuild).
+EnvelopeBuild = ports.EnvelopeBuild

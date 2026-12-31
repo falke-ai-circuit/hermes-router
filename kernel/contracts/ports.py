@@ -16,7 +16,7 @@ call site.
 """
 from __future__ import annotations
 
-from typing import Optional, Protocol, Sequence, runtime_checkable
+from typing import Any, Dict, Optional, Protocol, Sequence, runtime_checkable
 
 
 @runtime_checkable
@@ -69,3 +69,21 @@ class AnchorChain(Protocol):
     def primary_model(self) -> Optional[str]: ...
 
     def configured(self) -> bool: ...
+
+@runtime_checkable
+class EnvelopeBuild(Protocol):
+    """Lane envelope builder for lanes/frontier/consult.py (spec §4 E13).
+
+    Implemented by the composition root (gate/registration.py::
+    _wire_envelope_build_port) over features/envelope/unified.py — which lands
+    at its r8 home pipeline/emit/request.py (row 112) without a code change
+    here. lanes may not import features (lanes-no-upward, no ignore exists), so
+    the two builders arrive through this port; unset reads {} ("no envelope"),
+    the same fail-closed answer a refusal gives.
+
+    build_request(...) -> one lane-request/1 envelope.
+    build_assimilation(...) -> one lane-assimilation/1 envelope."""
+
+    def build_request(self, **kwargs: Any) -> Dict[str, Any]: ...
+
+    def build_assimilation(self, **kwargs: Any) -> Dict[str, Any]: ...

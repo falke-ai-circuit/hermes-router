@@ -28,6 +28,7 @@ from typing import Any, Dict, Optional, Tuple
 from . import anchor_chain
 from . import anchor_read
 from . import router_core
+from .lanes.frontier import consult as _consult  # M04-07E S5 step 4: consult rows
 
 logger = logging.getLogger(__name__)
 
@@ -2903,7 +2904,7 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
                     _req_ask = str(_m.get("content") or "")
                     break
             _req_kind = "orientation" if bool(rec.get("orientation")) else "consultation"
-            _req_env = router_core.build_frontier_request(
+            _req_env = _consult.build_frontier_request(
                 _req_ask, consult_kind=_req_kind, kind=_req_kind,
                 route_id=str(rec.get("route_id") or ""),
                 session_id=str(session_id or ""),
@@ -3204,7 +3205,7 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
             route_id=rec.get("route_id") or "",
         )
         kind = "orientation" if bool(rec.get("orientation")) else "consultation"
-        envelope = router_core.build_frontier_envelope(
+        envelope = _consult.build_frontier_envelope(
             kind, endpoint.model, decision_like, content,
             limitations="single-shot anchored call; no tool access",
             claims=(_pov_meta or {}).get("claims") or None,
@@ -3284,7 +3285,7 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
                      session_id=str(session_id or ""))
             except Exception:  # noqa: BLE001 — telemetry only
                 pass
-        router_core.store_consult_result(decision_like.route_id or "anon", envelope)
+        _consult.store_consult_result(decision_like.route_id or "anon", envelope)
         return ("done", envelope)
     except Exception as exc:  # noqa: BLE001
         logger.debug("maybe_execute_anchored error: %s", exc)

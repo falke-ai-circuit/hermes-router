@@ -1505,6 +1505,27 @@ def _lane_display_material(lane: str, material: str, session_id: str = "",
         return ""
 
 
+def _wire_envelope_build_port() -> None:
+    """Composition-root wiring (M04-07E, S5 step 4, spec §4 E13): hand
+    lanes/frontier/consult.py the EnvelopeBuild adapter over
+    features/envelope/unified.py. The import is FUNCTION-LOCAL and resolved at
+    CALL time, so a test monkeypatch on that module still bites."""
+    from ..lanes.frontier import consult as _consult
+
+    class _EnvelopeBuildAdapter:
+        @staticmethod
+        def build_request(**kwargs):
+            from ..features.envelope import unified as _uenv
+            return _uenv.build_request(**kwargs)
+
+        @staticmethod
+        def build_assimilation(**kwargs):
+            from ..features.envelope import unified as _uenv
+            return _uenv.build_assimilation(**kwargs)
+
+    _consult.set_envelope_build_port(_EnvelopeBuildAdapter())
+
+
 def _wire_attestation_armed_port() -> None:
     """Composition-root wiring (M04-07D, ruling M04-07AR §e): hand
     pipeline/orchestrate.py the AttestationArmed adapter. The import is
@@ -2410,5 +2431,6 @@ def register(ctx) -> None:
 # caller (tests import the package hub, not register()).
 _wire_shown_sha_port()
 _wire_complexity_level_port()
+_wire_envelope_build_port()
 _wire_attestation_armed_port()
 _wire_anchor_chain_port()
