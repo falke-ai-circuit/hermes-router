@@ -85,6 +85,7 @@ core/delivery_decision.py	pipeline/deliver.py (moved)	deleted	M04-03 S4 moved to
 pipeline/deliver.py	pipeline/deliver.py	KEEP	M04-03 S4 moved from core/delivery_decision.py (rows 81); reason token REASON_MAIN_COMPLIED re-exported from kernel/contracts/decision.py
 kernel/contracts/decision.py	kernel/contracts/decision.py	NEW	M04-03 S4 (r8 E15) reason token REASON_MAIN_COMPLIED moved out of the decision table so core/turn_provenance.py needs no kernel -> pipeline edge
 kernel/contracts/lane.py	kernel/contracts/lane.py	KEEP	M04-07B S5 step 1 (E9): lane registry data moved from lanes/registry.py into the L0 contract layer; stdlib-only, no hermes_router import
+kernel/config/knobs.py	kernel/config/knobs.py	KEEP	M04-07C S5 step 2 (spec §5 row 2): config-only knob readers (_int_knob, aux_consult_min_interval, _complexity_cfg, _decision_cfg, _lane_enabled) moved from router_core.py; reads kernel/config/access only
 core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
 core/endpoint_authority.py	kernel/config/endpoint_authority.py	ALIGN-LATER	
 core/lane_payload.py	pipeline/emit/payload.py	ALIGN-LATER	

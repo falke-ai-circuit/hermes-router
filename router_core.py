@@ -42,6 +42,7 @@ from . import anchor_chain
 from . import complexity
 from . import state
 from .lanes.registry import contract_kind as _contract_kind
+from .kernel.config import knobs as _knobs  # M04-07C S5 step2
 from .lanes.registry import lane_id_for_value as _lane_id_for_value
 
 logger = logging.getLogger(__name__)
@@ -395,27 +396,15 @@ def _novel_text(tool_result_text: str, prog: Dict[str, Any], seen: set) -> bool:
 
 
 def _int_knob(name: str, default: int) -> int:
-    """Top-level router-section int knob via config_access (live-read,
-    single canonical reader). Never raises."""
-    try:
-        from . import config_access
-        return int((config_access.router_section() or {}).get(name, default))
-    except Exception:  # noqa: BLE001
-        return default
+    """M04-07C (S5 step 2): reader lives in kernel/config/knobs.py."""
+    return _knobs._int_knob(name, default)
 
 
 def aux_consult_min_interval() -> int:
-    """complexity.aux_consult_min_interval_sec (int, default 300, 0=disabled)
-    via the canonical reader.
-    R18 (Goran 09-24): machine-detected aux_intent consults are paced per
-    session — no second aux consult within the interval. Declared-user
-    consults are never gated. Public knob accessor — patchable in tests.
-    Never raises."""
-    try:
-        block = _complexity_cfg() or {}
-        return max(0, int(block.get("aux_consult_min_interval_sec", 300)))
-    except Exception:  # noqa: BLE001
-        return 300
+    """M04-07C (S5 step 2): reader is kernel/config/knobs.py; the complexity
+    block is read through this module's _complexity_cfg so a patch on
+    router_core._complexity_cfg still changes the answer."""
+    return _knobs.aux_consult_min_interval(_complexity_cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -464,43 +453,15 @@ def _is_verify_class_exempt(user_text: str) -> bool:
 
 
 def _complexity_cfg() -> Dict[str, Any]:
-    """Read the complexity block from the plugin config (the canonical
-    hermes_router section — single-reader discipline as _complexity_level). {} on miss. Never raises.
-
-    Fix (2026-09-07, live-caught): load_config() in profile gateways resolves
-    to the GLOBAL home config (no router section) → complexity was pinned at
-    L0 no matter what the profile config said, while debug_banner/persona
-    reads (which have the profile-co-located fallback) kept working. Reuse
-    debug_banner._banner_section() — same dual-section read + profile
-    co-located fallback + last-good cache."""
-    try:
-        from . import debug_banner as _dbg
-
-        section = _dbg._banner_section()
-        block = (section or {}).get("complexity") if isinstance(section, dict) else None
-        return dict(block) if isinstance(block, dict) else {}
-    except Exception:  # noqa: BLE001
-        return {}
+    """M04-07C (S5 step 2): the `complexity` block reader lives in
+    kernel/config/knobs.py (single canonical reader)."""
+    return _knobs._complexity_cfg()
 
 
 def _decision_cfg() -> Dict[str, Any]:
-    """Read the decision block (R19 Lane 3) — same dual-section discipline as
-    _complexity_cfg (debug_banner._banner_section profile-co-located fallback).
-    {} on miss. Never raises."""
-    try:
-        from . import debug_banner as _dbg
-
-        section = _dbg._banner_section()
-        # R19.13 reflex modularization: hermes_router.reflex may alias the
-        # decision block (reflex wins when present; decision fallback).
-        if isinstance(section, dict):
-            for _name in ("reflex", "decision"):
-                _blk = section.get(_name)
-                if isinstance(_blk, dict) and _blk:
-                    return dict(_blk)
-        return {}
-    except Exception:  # noqa: BLE001
-        return {}
+    """M04-07C (S5 step 2): the decision/reflex block reader lives in
+    kernel/config/knobs.py."""
+    return _knobs._decision_cfg()
 
 
 # ---------------------------------------------------------------------------
@@ -540,25 +501,12 @@ def _complexity_level() -> int:
 
 
 def _lane_enabled(lane: str) -> bool:
-    """Per-lane enable switch (complexity.enabled, default True at L>0).
-    Uncensored lane keeps its own _enabled() in __init__. Never raises.
-    Reads via _complexity_cfg() (profile-co-located fallback, fix 2026-09-07)."""
-    try:
-        if _contract_kind(_lane_id_for_value(lane)) == "advisory":
-            # R19 Lane 3: decision.enabled is the ONLY switch and defaults
-            # FALSE (v0 ships dark) — without this explicit branch the
-            # legacy `lane != LANE_COMPLEXITY → True` fall-through silently
-            # enabled the lane for anyone setting any complexity knob.
-            block = _decision_cfg()
-            return bool(isinstance(block, dict) and block.get("enabled") is True)
-        if _contract_kind(_lane_id_for_value(lane)) != "consult":
-            return True
-        block = _complexity_cfg()
-        if isinstance(block, dict) and block.get("enabled") is False:
-            return False
-        return True
-    except Exception:  # noqa: BLE001
-        return True
+    """M04-07C (S5 step 2): the lane enable switch lives in
+    kernel/config/knobs.py. The two config readers are passed in from THIS
+    module so a monkeypatch on router_core._complexity_cfg / _decision_cfg
+    still drives the outcome."""
+    return _knobs._lane_enabled(lane, complexity_cfg=_complexity_cfg,
+                                decision_cfg=_decision_cfg)
 
 
 # ---------------------------------------------------------------------------
