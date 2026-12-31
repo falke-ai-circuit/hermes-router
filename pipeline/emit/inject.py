@@ -871,6 +871,26 @@ def _inject(request: Any, session_id: str, *, turn_id: int, seam: str,
         order.get(str(r.get("lane") or ""), len(order)),
         0 if _env_key(r) in store_pos else 1,
         store_pos.get(_env_key(r), carried_pos.get(_env_marker(r), 0))))
+    # M04B-03 (owner ask 2026-12-31): ONE carrier never carries the SAME
+    # reading block twice. `_build_envs` dedupes on (lane, sha8) only, so a
+    # decision-lane record collected under two emit lanes (decision + midturn,
+    # the trigger-dependent `_emit_lane_for` split) put the same block bytes in
+    # the carrier twice: 67 of 1268 unified_inject_assembled rows in the
+    # 2026-12-29..31 window carried a repeated block sha
+    # (block_shas=['c2a590a2','89ee85c7','c2a590a2','81d02dc8']). Dedupe by
+    # block sha8 across lanes; the first in declared lane order keeps its label.
+    _dedup: List[Dict[str, Any]] = []
+    _seen_block_sha: set = set()
+    for _e in merged:
+        _bs = _ee.sha8(str(_e.get("block") or ""))
+        if _bs and _bs in _seen_block_sha:
+            _emit(log, "emit_inject_duplicate_block_dropped",
+                  sha8=_bs, lane=str(_e.get("lane") or ""),
+                  turn_id=t, call_ordinal=ordinal)
+            continue
+        _seen_block_sha.add(_bs)
+        _dedup.append(_e)
+    merged = _dedup
     if not merged:
         return 0
     final_envs = _apply_cap(merged, max_chars(), log)
