@@ -137,12 +137,13 @@ wiring gets no consult and no attestation arming, exactly as today's except bran
 
 | quantity | spec §0 said | coder said | measured now (this unit) |
 |---|---|---|---|
-| test files referencing router_core | 128 | 127 | **128** (`grep -rl router_core tests \| wc -l`) — spec was right, coder's 127 stale |
-| `_test_reset` call sites | 91 | 69 | **70 test FILES** contain a `router_core._test_reset` call; **91** is the number of LINES matching `_test_reset` beside `router_core` (`grep -rn "_test_reset" tests \| grep -c router_core`) — both numbers were right about different units; the spec's "91 files" was the defect |
-| files containing `_test_reset` (any name) | — | — | 71 |
+| test files referencing router_core | 128 | 127 | **127 .py modules** (`grep -rl router_core tests --include='*.py'`) + 1 non-py (`tests/swallow_baseline.json`) = **128** files. Both numbers were right about different denominators; the spec's missing qualifier was the defect, not the coder's 127 |
+| `_test_reset` call sites | 91 | 69 | **70 test FILES** call it through router_core — 69 via the qualified `router_core._test_reset` (91 lines) + `tests/commands/test_v361_completion_audit.py:8` (`from hermes_router import router_core as rc`, 4 `rc._test_reset()` lines) = **95 call lines**. Spec's 91 = lines (qualified only); coder's 69 = files (qualified only); neither was a call-site count |
+| files containing `_test_reset` (any name, incl. `anchor_chain._test_reset`) | — | — | 71 |
 
-Corrected wording for the spec: "128 test files import or reference router_core; 70 of them call
-`router_core._test_reset` (91 call lines)." Coder's re-measured line numbers (post-M04-07C) are accepted as the
+Corrected wording for the spec: "127 test modules reference router_core (128 files incl.
+tests/swallow_baseline.json); 70 test files call `router_core._test_reset` over 95 call lines (91 qualified + 4
+via the `rc` alias)." Coder's re-measured line numbers (post-M04-07C) are accepted as the
 table's line column for step 3; they supersede the spec table's line numbers, which were taken at 1b70761.
 
 ## Ruling
