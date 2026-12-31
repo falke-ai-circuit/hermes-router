@@ -66,7 +66,7 @@ def test_complexity_lane_fires_advisory_observable_never_replaces(ledger,
             "openrouter://test/model-a", "primary"),
         "route_id": "r-8e", "session_id": SID, "orientation": True,
     }
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **k: None)
     content = "Prior art: keep the retry bounded and the banner parked. " * 40
@@ -156,3 +156,5 @@ def test_decision_lane_execution_register_is_advisory_not_a_menu(ledger,
     assert dmt.FORK_NOTE_DIRECTIVE in note
     assert len(note) <= dmt.FORK_NOTE_MAX_CHARS
     assert "pulls" not in note
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

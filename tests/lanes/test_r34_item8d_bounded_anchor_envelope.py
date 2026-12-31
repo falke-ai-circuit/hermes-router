@@ -35,7 +35,7 @@ def _run(monkeypatch, user_text, content, orientation=True):
         "session_id": SID,
         "orientation": orientation,
     }
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call",
                         lambda endpoint, api_kwargs: (content, 0.0, 10, 5))
@@ -69,3 +69,5 @@ def test_non_execution_orientation_keeps_full_content(monkeypatch):
     env = out[1]
     assert env.get("answer") == BIG
     assert not env.get("advisory_only")
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

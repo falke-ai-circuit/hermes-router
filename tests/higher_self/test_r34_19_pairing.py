@@ -59,7 +59,7 @@ def _pre_run(monkeypatch, user_text, content="ORIENTATION BRIEF\n- shape: done")
         seen["messages"] = api_kwargs.get("messages")
         return (content, 0.0, 10, 5)
 
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call", _call)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **k: None)
@@ -308,3 +308,5 @@ def test_paired_clean_verdict_is_a_visible_confirmation():
     assert "holds" in _ca.HS_CONFIRMATION_LINE
     assert len(_ca.HS_CONFIRMATION_LINE) <= 120, "one line, not a verdict dump"
     assert "{" not in _ca.HS_CONFIRMATION_LINE
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

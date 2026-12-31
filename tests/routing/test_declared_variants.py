@@ -152,7 +152,7 @@ def test_no_intent_event_when_no_family_words(_reset):
 def test_no_intent_event_when_route_fires(_reset, monkeypatch):
     """A strict match routes — the near-miss signal must not also fire.
     The execution envelope lives in claim_pass (leg-5 seam lesson)."""
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         {"route_id": rd.route_id})
     text = "Ask shadow self to give her read"
@@ -177,3 +177,5 @@ def test_router_control_description_carries_self_protection_rule():
     assert "NEVER hand-rolled" in desc
     assert "never a valid outcome" in desc
     assert "curl/urllib" in desc
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

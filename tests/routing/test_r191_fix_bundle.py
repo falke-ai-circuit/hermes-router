@@ -34,7 +34,7 @@ def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
     monkeypatch.setattr(decision, "_cfg", lambda: dict(decision.DEFAULTS))
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: dict(decision.DEFAULTS))
     monkeypatch.setattr("hermes_router.core.usage_ledger.estimate_cost",
                         lambda *a, **k: 0.0, raising=True)
@@ -62,7 +62,7 @@ def _enable(monkeypatch, **over):
     cfg["enabled"] = True
     cfg.update(over)
     monkeypatch.setattr(decision, "_cfg", lambda: cfg)
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: cfg)
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: cfg)
     return cfg
 
 
@@ -266,3 +266,5 @@ def test_http_reason_unit():
     assert decision._http_reason() == "backend_http_429"
     decision._HTTP_ERROR_CODE = None
     assert decision._http_reason() == decision.REASON_TIMEOUT
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

@@ -29,10 +29,10 @@ def _env(monkeypatch):
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_primary_model",
+    monkeypatch.setattr(_pend, "_primary_model",
                         lambda: "z-ai/glm-5.3")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     yield
 
@@ -78,3 +78,7 @@ def test_same_brief_refires_no_cooldown_skip(_env, monkeypatch):
     second = router_core.dispatch(brief, session_id=SID, model="m")
     assert second.reason == "complexity_orientation"
     assert _skips() == []
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

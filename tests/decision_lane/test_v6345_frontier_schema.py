@@ -64,8 +64,7 @@ def _drive_frontier_execution(monkeypatch, answer, sid=SID):
                         raising=True)
     monkeypatch.setattr(DB, "park_anchor_banner", lambda *a, **k: None,
                         raising=True)
-    monkeypatch.setattr(
-        router_core, "peek_pending_swap",
+    monkeypatch.setattr(_pend, "peek_pending_swap",
         lambda sid: {"task_id": "t-12", "route_id": "r-12",
                      "mode": "consult", "endpoint": None}, raising=True)
     monkeypatch.setattr(decision_midturn, "flush_and_scan",
@@ -256,3 +255,5 @@ def test_g4a_lane_block_schema_carries_seam_on_llm_execution(monkeypatch):
     assert row["seam"] == "llm_execution"
     assert row["turn_id"] == 9
     assert row["call_ordinal"] >= 1
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

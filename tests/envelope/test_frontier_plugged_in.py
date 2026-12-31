@@ -96,7 +96,7 @@ def test_anchor_pre_consult_records_the_request_envelope(monkeypatch):
         sent.append(api_kwargs)
         return ("ORIENTATION BRIEF\n- shape: done", 0.0, 10, 5)
 
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call", _call)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **k: None)
@@ -192,3 +192,5 @@ def test_frontier_consumer_keys_unchanged():
     assert env["answer"] == "answer body"
     assert env["evidence_refs"] == ["a.md"]
     assert env["limitations"] == "none"
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

@@ -88,9 +88,9 @@ def _post_fixture(monkeypatch, *, post_enrich=True, reask_main=False):
     if reask_main:
         sec["reask_main"] = True
     monkeypatch.setattr(config_access, "router_section", lambda: dict(sec))
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     from hermes_router.features.detection import domain_gate
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
@@ -508,3 +508,7 @@ def test_audit_stays_n1(monkeypatch):
     ui.inject_turn_emit(req, sid, turn_id=2, seam="llm_request",
                         log=_rec(nxt))
     assert _events(nxt, "lane_block_schema"), nxt
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

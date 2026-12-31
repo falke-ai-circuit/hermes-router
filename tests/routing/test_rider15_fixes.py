@@ -100,7 +100,7 @@ def test_declared_frontier_family_forms():
 # ---------------------------------------------------------------------------
 
 def _dec_cfg(monkeypatch):
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
@@ -243,3 +243,5 @@ def test_anchor_execution_exception_is_observable(r15_reset, monkeypatch):
              if f[1].get("event_detail") == "anchor_execution_exception"]
     assert fails, "exception must be OBSERVABLE at route-log level"
     assert "chain exploded" in str(fails[0][1].get("fail_kind") or "")
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

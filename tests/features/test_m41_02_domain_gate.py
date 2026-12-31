@@ -372,3 +372,5 @@ def test_e2_contract_is_data_and_resolves_by_token():
         kind="advisory")
     assert lane_registry.resolve_contract("higher-pre").kind == "consult"
     assert lane_registry.resolve_contract("higher-post").kind == "audit"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

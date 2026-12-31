@@ -1505,6 +1505,48 @@ def _lane_display_material(lane: str, material: str, session_id: str = "",
         return ""
 
 
+def _wire_attestation_armed_port() -> None:
+    """Composition-root wiring (M04-07D, ruling M04-07AR §e): hand
+    pipeline/orchestrate.py the AttestationArmed adapter. The import is
+    FUNCTION-LOCAL and resolved at CALL time, so a monkeypatch on
+    passes.dispatcher_pre.attestation_armed still bites."""
+    from ..pipeline import orchestrate as _orch
+
+    def _armed() -> bool:
+        from ..passes import dispatcher_pre as _pre
+        return bool(_pre.attestation_armed())
+
+    _orch.set_attestation_armed_port(_armed)
+
+
+def _wire_anchor_chain_port() -> None:
+    """Composition-root wiring (M04-07D, ruling M04-07AR §e): hand
+    pipeline/route/pending.py the AnchorChain adapter. Resolves
+    anchor_chain.load_anchor_chain() at CALL time, so a monkeypatch on that
+    function still bites."""
+    from ..pipeline.route import pending as _pending
+
+    class _AnchorChainAdapter:
+        def primary_model(self):
+            try:
+                from .. import anchor_chain as _ac
+                chain = _ac.load_anchor_chain()
+                ep = chain.endpoint_for("primary")
+                return ep.model if ep else None
+            except Exception:  # noqa: BLE001 — fail-closed: no chain
+                return None
+
+        def configured(self) -> bool:
+            try:
+                from .. import anchor_chain as _ac
+                chain = _ac.load_anchor_chain()
+                return chain is not None and bool(getattr(chain, "primary", None))
+            except Exception:  # noqa: BLE001
+                return False
+
+    _pending.set_anchor_chain_port(_AnchorChainAdapter())
+
+
 def _wire_complexity_level_port() -> None:
     """Composition-root wiring (M04-07CN, S5 step 2b, ruling M04-07AR §b):
     hand kernel/config/knobs.py the two root-module callables `_complexity_level`
@@ -2368,3 +2410,5 @@ def register(ctx) -> None:
 # caller (tests import the package hub, not register()).
 _wire_shown_sha_port()
 _wire_complexity_level_port()
+_wire_attestation_armed_port()
+_wire_anchor_chain_port()

@@ -191,12 +191,12 @@ def test_pair_mode_off_leaves_the_closure_arm_intact(monkeypatch):
 
 
 def test_post_pair_mode_defaults_to_worthwhile(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_cfg", lambda: {})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {})
     assert ca.post_pair_mode() == "worthwhile"
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"post_pair_mode": "always"})
     assert ca.post_pair_mode() == "always"
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"post_pair_mode": "garbage"})
     assert ca.post_pair_mode() == "worthwhile"
 
@@ -249,3 +249,5 @@ def test_a_stale_advisory_cannot_relabel_an_on_demand_turn(monkeypatch):
     ca.audit_gate(sid, WORK_RESP, ask_override=WORK_ASK)
     assert ran == [], "pairing context must not fire a POST"
     assert any(e == "higher_self_pair_trigger_from_claim" for e, _ in events), events
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

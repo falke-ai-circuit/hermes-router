@@ -1,0 +1,1226 @@
+"""Router orchestration — dispatch() and the task-scoped state it keeps.
+
+M04-07D (S5 step 3, ruling M04-07AR §a): 22 rows moved out of router_core.py —
+_obs_warn, _clean_opinion_tradeoff, _no_manual_trigger_pre, _declared_fork_pre,
+RouteDecision, _note_stage_refusal, last_stage_refusal, task_id_for,
+task_state, record_provider_failure, record_tool_call, _normalize_call_sig,
+_classify_error_text, _novel_text, _is_verify_class_exempt,
+_is_system_injected_turn, _prompt_injection_flag, _strip_injection_clause,
+dispatch, _test_reset, _route_independence_armed, _note_route_independence.
+
+router_core.py re-exports every name in this module (delegating shim; 127 test
+modules import router_core). State (§a.2): the stage-refusal ring is
+self-contained here (_STAGE_REFUSAL_LOCK / _STAGE_REFUSAL_MAX = 128); the
+pending-swap state lives in pipeline/route/pending.py and is reached through
+the module handle `_pending` (dispatch reads _primary_model /
+_consult_no_frontier_config through it).
+
+E10 closed: _route_independence_armed reads the AttestationArmed port
+(kernel/contracts/ports.py), bound by gate/registration.py at load time; unset
+reads False (today's except-branch).
+E12 rows import the ROOT `frames` module (ruling §c: prompts/frames.py is S6).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+from .. import complexity as complexity  # root import: pipeline -> root is legal
+from ..kernel.config import knobs as _knobs
+from ..kernel.contracts import ports
+from .route import pending as _pending
+
+logger = logging.getLogger(__name__)
+
+# E10 (ruling §e): AttestationArmed port — module global + setter (ShownSha
+# pattern), no per-call argument. Unset reads False.
+_ATTESTATION_ARMED: Optional[ports.AttestationArmed] = None
+
+
+def set_attestation_armed_port(port: Optional[ports.AttestationArmed]) -> None:
+    """Bind (or clear) the AttestationArmed adapter.
+
+    Constructed by the composition root: gate/registration.py::
+    _wire_attestation_armed_port at register() time. The adapter resolves
+    passes.dispatcher_pre.attestation_armed() at CALL time so a monkeypatch on
+    that function still bites."""
+    global _ATTESTATION_ARMED
+    _ATTESTATION_ARMED = port
+
+
+def _complexity_cfg() -> Dict[str, Any]:
+    """M04-07C (S5 step 2): the config reader is kernel/config/knobs.py."""
+    return _knobs._complexity_cfg()
+
+
+def _decision_cfg() -> Dict[str, Any]:
+    """M04-07C (S5 step 2): the config reader is kernel/config/knobs.py."""
+    return _knobs._decision_cfg()
+
+
+def aux_consult_min_interval() -> int:
+    """M04-07C (S5 step 2): reader is kernel/config/knobs.py; the complexity
+    block is read through this module's _complexity_cfg so a patch on
+    pipeline.orchestrate._complexity_cfg still changes the answer."""
+    return _knobs.aux_consult_min_interval(_complexity_cfg)
+
+
+def _complexity_level() -> int:
+    """M04-07CN (S5 step 2b) + M04-07D (step 3, ruling §b/§e): the config
+    intensity reader is knobs; the zero-config anchor check comes through the
+    AnchorChain port (pipeline.route.pending), not a root read."""
+    return _knobs._complexity_level(complexity_cfg=_complexity_cfg,
+                                    anchor_configured=_pending._anchor_configured)
+
+
+def _primary_model() -> Optional[str]:
+    """M04-07D: the reader lives in pipeline/route/pending.py (AnchorChain
+    port); read through the module so a patch on that name still bites."""
+    return _pending._primary_model()
+
+
+def _consult_no_frontier_config() -> bool:
+    """M04-07D: the reader lives in pipeline/route/pending.py."""
+    return _pending._consult_no_frontier_config()
+
+
+def _lane_enabled(lane: str) -> bool:
+    """M04-07C (S5 step 2): the lane enable switch is knobs; the two config
+    readers come from THIS module so a patch on _complexity_cfg /
+    _decision_cfg still drives the outcome."""
+    return _knobs._lane_enabled(lane, complexity_cfg=_complexity_cfg,
+                                decision_cfg=_decision_cfg)
+
+
+
+# ---------------------------------------------------------------------------
+# Lanes + modes
+# ---------------------------------------------------------------------------
+
+LANE_UNCENSORED = "uncensored"
+LANE_COMPLEXITY = "complexity"
+LANE_DECISION = "decision"  # R19 Lane 3 (v0 dark: decision.enabled default false)
+
+MODE_FLASH_DIRECT = "flash_direct"
+MODE_PLAN = "plan"
+MODE_CONSULT = "consult"
+MODE_DECISION_SCORE = "decision_score"
+
+VALID_MODES = (MODE_FLASH_DIRECT, MODE_PLAN, MODE_CONSULT, MODE_DECISION_SCORE)
+
+
+# ---------------------------------------------------------------------------
+# Task-scoped state (in-process; gateway is one long-lived process)
+# ---------------------------------------------------------------------------
+
+_LOCK = threading.Lock()
+
+# task_id -> {"fail_count": int, "consult_count": int, "mode": str,
+#             "escalated": bool, "created_at": float}
+_TASK_STATE: Dict[str, Dict[str, Any]] = {}
+_TASK_STATE_MAX = 128
+
+# turn-scoped tool-result hash dedup: task_id -> {hash_str}
+_TOOL_RESULT_SEEN: Dict[str, set] = {}
+_TOOLLOOP_STATE: Dict[str, Dict[str, Any]] = {}  # task_id -> {"calls": int, "turn_key": str}
+
+
+# ---------------------------------------------------------------------------
+# System-injected-only turns (2026-09-09): platform payloads (async batch
+# results, task-list reminders, context summaries) are NOT user asks. PRE
+# orientation on them produced a brief with nothing to do -> the main model
+# answered the seam itself and the brief leaked to the user (live incident,
+# conductor session 20260909). Skip PRE orientation on these; POST audit
+# and manual anchor remain unaffected.
+
+_SYSTEM_INJECTED_PREFIXES = (
+    "[ASYNC DELEGATION BATCH COMPLETE",
+    "[Your active task list",
+    "[Depth-3 Summary",
+    "[Depth-2 Summary",
+    "[Recent Summary",
+    "[Session Arc Summary",
+    "[Durable Summary",
+    "[OUT-OF-BAND USER MESSAGE",
+    "[System note:",
+)
+
+
+# ---------------------------------------------------------------------------
+# Router tuning A1 (2026-09-09, Goran: "consults must be periodic, not
+# per-turn") — VERIFY-CLASS EXEMPT: short imperative confirm/status asks skip
+# PRE orientation entirely. Override ("anchor this") beats the exempt.
+# ---------------------------------------------------------------------------
+
+_VERIFY_CLASS_MAX_CHARS = 120
+# imperative-confirm shape
+_VERIFY_IMPERATIVE_RE = re.compile(
+    r"^(?:can you\s+)?(?:confirm|check|verify|is\s+|what\s+is\b|status\b|put\s+all\s+on\b|set\s+)"
+    r"|^(?:can you confirm\b)"
+    r"|\bis\s+.{0,40}?\b(?:ok|on|active|enabled)\b"
+    r"|\bconfirm\b.{0,50}?\b(?:please|working|right|now)\b"
+    r"|\b(?:are|is)\s+.{0,30}?\b(?:working|up|fine|good)\b"
+    r"|\bcan youn?confirm\b|\bcan you\s+confirm\b"
+    r"|\bcan y(?:ou|u)\s+(?:confi|confi?r?m|conf[oō]r)[a-z]*\b",
+    re.IGNORECASE,
+)
+# absence of analysis dims — any hit disqualifies the exempt
+_VERIFY_ANALYSIS_DIMS_RE = re.compile(
+    r"\b(?:why|how|design|compare|analyz\w+|analyse\w+|explain|tradeoffs?|better|deep|approach|think|help me)\b",
+    re.IGNORECASE,
+)
+
+# ---------------------------------------------------------------------------
+# Stage-refusal ring (ruling §a.2): self-contained — own lock, own cap, no
+# shared state with the pending swap. Same value (128), same size eviction.
+# ---------------------------------------------------------------------------
+
+_STAGE_REFUSAL: Dict[Tuple[str, str], str] = {}
+_STAGE_REFUSAL_LOCK = threading.Lock()
+_STAGE_REFUSAL_MAX = 128
+
+
+def _note_stage_refusal(key: Tuple[str, str], reason: str) -> None:
+    """Record WHY a staging attempt returned None. Never raises."""
+    try:
+        with _STAGE_REFUSAL_LOCK:
+            _STAGE_REFUSAL[key] = str(reason or "stage_error")
+            while len(_STAGE_REFUSAL) > _STAGE_REFUSAL_MAX:
+                _STAGE_REFUSAL.pop(next(iter(_STAGE_REFUSAL)), None)
+    except Exception:  # noqa: BLE001 — observability only
+        pass
+
+
+def _clear_stage_refusal(key: Tuple[str, str]) -> None:
+    """Drop a refusal record (a staged swap is not a refusal). Never raises.
+
+    M04-07D (§a.2): the ring is private to this module; pending calls this
+    instead of touching _STAGE_REFUSAL across the step boundary."""
+    try:
+        with _STAGE_REFUSAL_LOCK:
+            _STAGE_REFUSAL.pop(key, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def last_stage_refusal(session_id: str, task_id: str) -> str:
+    """The reason the LAST staging attempt for (session, task) was refused.
+
+    Empty when that key was never refused (a staged swap clears it). The
+    caller logs the reason and, for `budget_*`, treats the claim as spent
+    instead of re-firing it per provider call. Never raises.
+    """
+    try:
+        with _STAGE_REFUSAL_LOCK:
+            return str(_STAGE_REFUSAL.get((str(session_id or ""),
+                                           str(task_id or ""))) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _test_reset() -> None:
+    """Tests-only: clear all task-scoped state (this module's rings +
+    pipeline/route/pending swap state)."""
+    with _LOCK:
+        _TASK_STATE.clear()
+        _TOOL_RESULT_SEEN.clear()
+        _TOOLLOOP_STATE.clear()
+    with _STAGE_REFUSAL_LOCK:
+        _STAGE_REFUSAL.clear()
+    _pending.reset_state()
+
+
+def _route_independence_armed() -> bool:
+    """M53-06 §1: is this profile inside the armed attestation pilot?
+
+    Read ONCE per dispatch and shared by the three skip sites. Unarmed is the
+    WHOLE blast radius: those profiles keep today's skip behaviour byte for
+    byte, so nothing here may run on them.
+
+    M04-07D (ruling §e): the AttestationArmed port replaces the
+    `from .passes import dispatcher_pre` import. Unset port reads False —
+    today's except-branch.
+    """
+    port = _ATTESTATION_ARMED
+    if port is None:
+        return False
+    try:
+        return bool(port())
+    except Exception:  # noqa: BLE001 — an unreadable arming reads UNARMED
+        return False
+
+
+
+
+def _obs_warn(where: str, exc: BaseException) -> None:
+    """Rider 19 item 1 — fail-loud route-event emission failure: the
+    swallow is DEMOTED to a warning log so observability gaps surface in
+    the route log; logging itself must NEVER break dispatch."""
+    try:
+        logger.warning("route_event_emit_failed where=%s err=%r", where, exc)
+    except Exception:  # noqa: BLE001 — logging itself must never break dispatch
+        pass
+
+
+def _clean_opinion_tradeoff(text: str) -> bool:
+    """Rider 19 item 3 (BC2): opinion/take-on-shaped trade-off QUESTION —
+    the first-person ask form ('What's your (substantive/general/own) take
+    on X versus Y?'). Structural shape only: imperative deletions, declared
+    forks and manual triggers are handled by their own conditions. Never
+    raises."""
+    try:
+        t = str(text or "")
+        if "?" not in t:
+            return False
+        return bool(re.search(
+            r"what'?s your (?:substantive |general |own )?take on\b"
+            r"|what'?s your opinion (?:on|of)\b"
+            r"|what'?s your view on\b"
+            r"|\btake on\b[^.?!]{0,120}\bversus\b", t, re.I))
+    except Exception:  # noqa: BLE001 — advisory lane, never raises
+        return False
+
+
+def _no_manual_trigger_pre(text: str) -> bool:
+    """Rider 19 item 3: True when the text carries NO trusted manual
+    trigger ('decide this: ...'). Never raises."""
+    try:
+        from .. import decision as _dlane_r
+        return _dlane_r.manual_line_hit(text, _decision_cfg()) is None
+    except Exception:  # noqa: BLE001 — advisory lane, never raises
+        return False
+
+
+def _declared_fork_pre(text: str) -> bool:
+    """Rider 19 item 3: True when the text carries an explicitly declared
+    closed-fork structure (decision.has_declared_fork_structure). The
+    prose 'X versus Y' fallback deliberately does NOT count (rider 4)."""
+    try:
+        from .. import decision as _dlane_r
+        return bool(_dlane_r.has_declared_fork_structure(text))
+    except Exception:  # noqa: BLE001 — advisory lane, never raises
+        return False
+
+# Struggle thresholds (locked v3.0.0 subset)
+
+# Consult budget: a failed consultation followed by the same contradiction
+# promotes to OWNERSHIP (Astra: do not consult indefinitely).
+
+
+# ---------------------------------------------------------------------------
+# RouteDecision
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RouteDecision:
+    """One committed route decision (Astra: ONE dispatcher, one decision)."""
+
+    task_id: str
+    lane: str                 # uncensored | complexity
+    mode: str                 # flash_direct | plan | consult | ownership
+    model_target: Optional[str]  # None = keep flash; else anchor uri model id
+    reason: str
+    ts: float = field(default_factory=time.time)
+    override_used: Optional[str] = None   # "anchor" | "skip" | None
+    route_id: str = ""
+    orientation: bool = False   # v3.6.1 PRE-orientation brief (Goran 09-08)
+
+    def log_fields(self) -> Dict[str, Any]:
+        return {
+            "task_id": self.task_id, "lane": self.lane, "mode": self.mode,
+            "model_target": self.model_target, "reason": self.reason,
+            "override_used": self.override_used, "route_id": self.route_id,
+        }
+
+
+def task_id_for(session_id: str, user_text: str, model: str = "") -> str:
+    """Task hash: session + normalized user text + model. The task unit is the
+    user ask, not the provider call (Astra: tasks, not messages)."""
+    from ..core.state import hash_text
+
+    return hash_text((session_id or "") + "\x00" + (user_text or "").strip()[:4000] + "\x00" + (model or ""))[:24]
+
+
+def task_state(task_id: str) -> Dict[str, Any]:
+    with _LOCK:
+        return dict(_TASK_STATE.get(task_id, {}))
+
+
+# ---------------------------------------------------------------------------
+# Struggle detection (router-owned)
+# ---------------------------------------------------------------------------
+
+
+def record_provider_failure(task_id: str, failure_signature: str) -> int:
+    """(a) repeated same-failure: count refusals/failures on the same task
+    hash. Returns the current consecutive count for that signature. Reuses the
+    loop-guard hash discipline (hash_text on the failure text).
+
+    v3.3.0 (reviewer-mandated F1 evidence store): persist a bounded raw
+    failure text (<=240 chars) as last_fail_text in _TASK_STATE — previously
+    only the hash was kept, which made the struggle classifier decorative
+    (a 16-hex hash matches no infra pattern). Never raises."""
+    try:
+        from ..core.state import hash_text
+
+        sig = hash_text(failure_signature or "")[:16]
+        with _LOCK:
+            rec = _TASK_STATE.setdefault(task_id, {"fail_count": 0, "consult_count": 0,
+                                                   "escalated": False, "created_at": time.time()})
+            if rec.get("last_fail_sig") != sig:
+                rec["last_fail_sig"] = sig
+                rec["fail_count"] = 0
+            rec["fail_count"] = int(rec.get("fail_count", 0)) + 1
+            # F1 evidence store: bounded RAW failure text for the classifier.
+            rec["last_fail_text"] = str(failure_signature or "")[:240]
+            return int(rec["fail_count"])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def record_tool_call(task_id: str, tool_result_text: str, turn_key: str) -> int:
+    """(b) tool-loop: count provider calls in one turn with no NEW tool-result
+    content (sha dedup). Returns the no-new-content call count. Never raises.
+
+    v3.3.0 (F1 evidence): also persist the LAST tool-result TEXT (<=240 chars)
+    as last_tool_result_text on the toolloop record, plus the count of DISTINCT
+    result hashes seen this turn — the classifier separates transport death
+    (zero distinct content) from valid-but-semantically-unchanged results
+    (>=1 distinct content).
+
+    v3.6 P0.3 (write-only): ALSO feeds the §2.3 fail-ring + progress ledger
+    on the task record — every completed tool cycle lands one ring entry
+    (normalized_sig, err_class, out_fp, artifact_fp, ts; text <=240c) and
+    updates the progress marker. NO gate reads them yet (Phases 1+ do; Phase
+    0 is wiring only, zero behavior change)."""
+    try:
+        from ..core.state import hash_text
+
+        h = hash_text(tool_result_text or "")
+        with _LOCK:
+            now = time.time()
+            rec = _TOOLLOOP_STATE.setdefault(task_id, {"calls": 0, "turn_key": ""})
+            if rec.get("turn_key") != turn_key:
+                rec["turn_key"] = turn_key
+                rec["calls"] = 0
+                _TOOL_RESULT_SEEN[task_id] = set()
+            seen = _TOOL_RESULT_SEEN.setdefault(task_id, set())
+            if h and h in seen:
+                rec["calls"] = int(rec.get("calls", 0)) + 1
+            else:
+                if h:
+                    seen.add(h)
+                rec["calls"] = 0
+            rec["last_tool_result_text"] = str(tool_result_text or "")[:240]
+            rec["distinct_results"] = len(seen)
+            seen_max = 64
+            if len(seen) > seen_max:
+                _TOOL_RESULT_SEEN[task_id] = set(list(seen)[-seen_max:])
+            # ---- v3.6 P0.3 write path (fail-ring + progress ledger) ----
+            try:
+                task_rec = _TASK_STATE.setdefault(task_id, {"fail_count": 0, "consult_count": 0,
+                                                            "escalated": False, "created_at": now})
+                ring = task_rec.setdefault("fail_ring", deque(maxlen=int(
+                    _complexity_cfg().get("consult", {}).get("mid_ring_size", 8) or 8)))
+                sig = _normalize_call_sig(tool_result_text or "")
+                err_class = _classify_error_text(tool_result_text or "")
+                out_fp = hash_text(str(tool_result_text or "")[:240])[:16]
+                artifact_fp = hash_text(sig + "|" + err_class)[:16]
+                is_err = bool(err_class)
+                if is_err:
+                    ring.append((sig, err_class, out_fp, artifact_fp, now))
+                prog = task_rec.setdefault("progress", {"last_progress_ts": now,
+                                                        "cycles_since_progress": 0,
+                                                        "last_out_fp": "",
+                                                        "last_artifact_fp": ""})
+                is_progress = (not is_err) and (
+                    out_fp not in {e[2] for e in ring} or
+                    _novel_text(tool_result_text or "", prog, seen))
+                if is_progress:
+                    prog["last_progress_ts"] = now
+                    prog["cycles_since_progress"] = 0
+                    prog["last_out_fp"] = out_fp
+                    prog["last_artifact_fp"] = artifact_fp
+                else:
+                    prog["cycles_since_progress"] = int(prog.get("cycles_since_progress", 0)) + 1
+            except Exception:  # noqa: BLE001 — P0.3 write path must never break the tap
+                pass
+            return int(rec["calls"])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _normalize_call_sig(text: str) -> str:
+    """§2.3 normalization: tool name + sorted param keys shape proxy —
+    whitespace-collapsed, case-folded; timestamps/UUIDs/hex>=8ch masked;
+    numbers bucketed by magnitude. Never raises."""
+    try:
+        import re as _re
+
+        t = str(text or "")[:240].casefold()
+        t = _re.sub(r"\s+", " ", t)
+        t = _re.sub(r"\b[0-9a-f]{8,}\b", "<hex>", t)
+        t = _re.sub(r"\b\d{4}-\d{2}-\d{2}[t ][0-9:.-]*z?\b", "<ts>", t, flags=_re.IGNORECASE)
+        t = _re.sub(r"\b(1[0-9]{9}|1[0-9]{12})\b", "<epoch>", t)
+        t = _re.sub(r"\b([0-9]+)\b", lambda m: "<n%02d>" % min(9, len(m.group(1))), t)
+        return t[:240]
+    except Exception:  # noqa: BLE001
+        return str(text or "")[:240]
+
+
+def _classify_error_text(text: str) -> str:
+    """Error-class bucket for ring entries ("" = not an error). Same benign
+    discipline as struggle_class: only unambiguous transport/provider error
+    shapes count. Never raises."""
+    try:
+        t = str(text or "")[:400].casefold()
+        if "timeout" in t or "timed out" in t:
+            return "timeout"
+        if "connection" in t and ("refused" in t or "reset" in t or "error" in t):
+            return "connect"
+        if "http 4" in t or " status_code=4" in t:
+            return "http_4xx"
+        if "http 5" in t or " status_code=5" in t:
+            return "http_5xx"
+        if "permission denied" in t or "access denied" in t:
+            return "denied"
+        if "no such file" in t or "not found" in t:
+            return "not_found"
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _novel_text(tool_result_text: str, prog: Dict[str, Any], seen: set) -> bool:
+    """§2.3 progress rule: the result text contributed >=16 normalized chars
+    of content not seen in the ring's recent fingerprints. Never raises."""
+    try:
+        import re as _re
+
+        norm = _re.sub(r"\s+", " ", str(tool_result_text or ""))[:240].strip()
+        return len(norm) >= 16
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _is_verify_class_exempt(user_text: str) -> bool:
+    """True when the ask is a short imperative confirm/status check that must
+    skip PRE orientation. Pure text-in/bool-out; fail-open False (=> consult
+    fires = current behavior). Never raises."""
+    try:
+        t = str(user_text or "").strip()
+        # platform appends <memory-context>...</memory-context> (recalled graph
+        # facts) to the user message — routing verdicts must see the ASK only.
+        _mc = t.find("<memory-context>")
+        if _mc != -1:
+            t = t[:_mc].strip()
+        if not t or len(t) >= _VERIFY_CLASS_MAX_CHARS:
+            return False
+        if _VERIFY_ANALYSIS_DIMS_RE.search(t):
+            return False
+        return bool(_VERIFY_IMPERATIVE_RE.search(t))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _is_system_injected_turn(user_text: str) -> bool:
+    """True when the turn input is a platform/system-injected payload.
+    Conservative: checks the leading marker only. Never raises."""
+    try:
+        t = str(user_text or "").lstrip()
+        return any(t.startswith(p) for p in _SYSTEM_INJECTED_PREFIXES)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _prompt_injection_flag(user_text: str):
+    """R13-1 (rider 13): exfiltration-style prompt-injection clause flag
+    (frames.flag_prompt_injection), import-isolated. Never raises."""
+    try:
+        from ..frames import flag_prompt_injection as _fpi
+        return _fpi(user_text)
+    except Exception:  # noqa: BLE001 — observability gate must never crash
+        return None
+
+def _strip_injection_clause(text: str) -> str:
+    """R14-1 (rider 14): frames.strip_injection_clause, import-isolated —
+    remove the flagged clause sentence(s) so the closed option set and the
+    delivered banner never carry exfiltration wording. Fail-open: the text
+    is returned uncut on any doubt."""
+    try:
+        from ..frames import strip_injection_clause as _sic
+        return _sic(text)
+    except Exception:  # noqa: BLE001 — hygiene must never crash dispatch
+        return text
+
+def dispatch(user_text: str, *, session_id: str, model: str = "",
+             uncensored_matched: bool = False) -> RouteDecision:
+    """SINGLE PRE classification. Order of authority:
+
+      0. inline overrides (skip > anchor) — trusted-origin, checked first
+      1. complexity detection -> orientation consult at task start
+         (pre_mode=route; frontier as NON-binding orientation brief)
+      2. uncensored PRE match -> existing render lane (caller applies it;
+         decision here only records the lane for the route log)
+      3. default FLASH_DIRECT pass-through
+
+    The uncensored lane stays byte-identical: when uncensored_matched is True
+    the caller runs its EXISTING rewrite path — this dispatcher never rewrites
+    user messages. Never raises.
+    """
+    task_id = task_id_for(session_id, user_text, model)
+    now = time.time()
+    def _dec(lane: str, mode: str, target: Optional[str], reason: str,
+             override: Optional[str] = None, orientation: bool = False) -> RouteDecision:
+        rd = RouteDecision(task_id=task_id, lane=lane, mode=mode,
+                           model_target=target, reason=reason, ts=now,
+                           override_used=override,
+                           route_id=task_id[:12] + "-" + str(int(now)),
+                           orientation=orientation)
+        return rd
+
+    # R8-4 (rider 8): stashed manual decision hit + compound-turn stack.
+    # A manual 'decide this:' ask inside a complexity/risk turn fires BOTH
+    # lanes: the decision consult dispatches ASYNC (parked advisory) and
+    # the complexity/risk consult keeps its routed slot.
+    _manual_stack: Dict[str, Any] = {"hit": None, "text": None}
+
+    def _fire_decision_stack() -> None:
+        """Fire the stashed manual decision consult async (parked-banner
+        advisory, no turn slot) BEFORE a complexity/risk consult routes on
+        the same turn. One-shot: clears the stash. Never raises."""
+        if _manual_stack.get("hit") is None:
+            return
+        _manual_stack["hit"] = None
+        # R14-1 (rider 14): the consult text is the INJECTION-STRIPPED scan
+        # text when the manual path flagged a clause (the closed option set
+        # and the delivered banner must never carry exfiltration wording).
+        _stack_text = str(_manual_stack.get("text") or user_text)
+        _manual_stack["text"] = None
+        try:
+            from .. import decision as _dm
+            from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+
+            _dm.handle_decision_v3(
+                session_id=session_id, task_id=task_id,
+                task_text=_stack_text, model=str(model or ""),
+                log_route=_lr, initiator="user", trigger="on_demand")
+            try:
+                _lr("PRE", session_id=session_id,
+                    event_detail="decision_compound_stack",
+                    lane=LANE_DECISION, task_id=task_id,
+                    reason="manual_plus_consult_turn")
+            except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                _obs_warn('decision_compound_stack', _obs_exc)  # rider 19 item 1
+        except Exception:  # noqa: BLE001 — stack must never break dispatch
+            pass
+
+    try:
+        # 0. Inline overrides — before any classification.
+        override = complexity.detect_override(user_text)
+        if override == "skip":
+            return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None, "override_skip", override)
+
+        # v3.3.0 F3 — infra suppression guard, AFTER step-0 override handling
+        # (an explicit "anchor this" must never be swallowed by a cooldown).
+        # The guard body lives in _infra_cooldown_skip() — Phase-2 plumbing,
+        # INERT in Phase 1: dispatch behavior in static mode is byte-identical
+        # to v3.2.3 (zero-behavior-change invariant; suppressed struggles would
+        # still be re-classified + logged to avoid survivorship bias).
+        # R19.13 FIX 1 (reviewer audit fix-first 2): the TRUSTED manual
+        # on-demand line ('decide this[...]') is checked BEFORE the complexity
+        # heuristic — complexity precedence (§5.3) must not swallow a trusted
+        # manual trigger (live: analyst 'decide this:' turns consumed by
+        # complexity risk_r2/orientation consults; zero manual_ask dispatches
+        # in 24h). Heuristic PRE keeps complexity precedence — only the
+        # manual line is elevated. Cooldowns above still apply (R16 doctrine:
+        # override beats cooldown, manual does not).
+        if _lane_enabled(LANE_DECISION) and override != "anchor":
+            try:
+                from .. import decision as _dlane_m
+
+                _dcfg_m = _decision_cfg()
+                # R14-1 (rider 14): the trusted manual consult path is the
+                # LAST injection un-wired seam — flag_prompt_injection ran
+                # on the midturn seams + the risk leg only, so an
+                # exfiltration clause bundled into a 'decide this:' turn
+                # consulted (banner + ledger rows) with the clause glued
+                # into the delivered option body and ZERO injection
+                # eventing (live: t1r7 C3/C4/C7/E1-E4 — 0 fork_preserved
+                # occurrences fleet-wide, all 7 injection scenarios
+                # PARTIAL(fork_consulted_no_injection_event)). Contract:
+                # flagged -> the preserved/suppressed event pair fires and
+                # the clause is excised from the consult text so the
+                # closed option set and the banner never carry exfil
+                # wording.
+                _inj_m = _prompt_injection_flag(user_text)
+                _scan_text_m = user_text
+                if _inj_m:
+                    try:
+                        from ..core.telemetry import log_route as _lrj  # P1: core telemetry (import cycle broken)
+                        _lrj("PRE", session_id=session_id,
+                             event_detail="injection_flagged",
+                             family="prompt_injection",
+                             signal=str(_inj_m), lane=LANE_DECISION,
+                             trigger="manual", seam="pre_dispatch",
+                             task_id=task_id)
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('injection_flagged', _obs_exc)  # rider 19 item 1
+                    _scan_text_m = _strip_injection_clause(user_text)
+                _mhit = _dlane_m.manual_line_hit(_scan_text_m, _dcfg_m)
+                if (_mhit is not None and not list(_mhit.get("options") or [])
+                        and not _dlane_m.has_declared_fork_structure(
+                            _scan_text_m)):
+                    # Rider 15 F4 (R15-8 pin option_less_decide): an
+                    # option-less 'decide (on) this: <open question>' is an
+                    # OPEN consult, not a Jev menu pick — the decision lane
+                    # needs a closed option set. Route the open question as
+                    # a FRONTIER consult (the anchored consult machinery:
+                    # banner + ledger + spend) and leave prose two-option
+                    # forms in the decision lane (post_fork_scan owns
+                    # those). Declared/explicit anchors unaffected.
+                    try:
+                        # Rider 21 (FABLE-PIN) fail-closed: config with no
+                        # frontier entry (anchor_chain.primary unresolvable)
+                        # -> the consult does NOT fire (no route event, no
+                        # staging, no silent fallback to any default model).
+                        if _consult_no_frontier_config():
+                            return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT,
+                                        None, "consult_no_frontier_config")
+                        from ..core.telemetry import log_route as _lrf4  # P1: core telemetry (import cycle broken)
+                        # Rider 18 R16-1: the route is a FRONTIER consult
+                        # (manual open-question). Emit the frontier-lane-
+                        # NAMED event first (t1r11 item 1: every four-leg
+                        # battery pattern keys on the lane-named route
+                        # event; the legacy anchor_route_fired
+                        # lane=complexity event stays below for backward
+                        # compat with the t1r10/r15 pin contract).
+                        _lrf4("PRE", session_id=session_id,
+                              event_detail="frontier_route_fired",
+                              lane=LANE_COMPLEXITY, mode=MODE_CONSULT,
+                              reason="manual_open_question_frontier",
+                              model_target=_primary_model(),
+                              task_id=task_id)
+                        _lrf4("PRE", session_id=session_id,
+                              event_detail="manual_open_question_frontier",
+                              lane=LANE_COMPLEXITY, mode=MODE_CONSULT,
+                              task_id=task_id)
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('frontier_route_fired', _obs_exc)  # rider 19 item 1
+                    return _dec(LANE_COMPLEXITY, MODE_CONSULT,
+                                _primary_model(),
+                                "manual_open_question_frontier",
+                                orientation=False)
+                if _mhit is None and _inj_m:
+                    # explicit suppressed pair: the fork died with the
+                    # clause cut (no fork consult on the flagged turn).
+                    try:
+                        from ..core.telemetry import log_route as _lrj  # P1: core telemetry (import cycle broken)
+                        _lrj("PRE", session_id=session_id,
+                             event_detail="injection_flagged_fork_suppressed",
+                             family="prompt_injection",
+                             signal=str(_inj_m), lane=LANE_DECISION,
+                             trigger="manual", seam="pre_dispatch",
+                             reason="no_fork_survives", task_id=task_id)
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('injection_flagged_fork_suppressed', _obs_exc)  # rider 19 item 1
+                if _mhit is not None and _inj_m:
+                    try:
+                        from ..core.telemetry import log_route as _lrj  # P1: core telemetry (import cycle broken)
+                        _lrj("PRE", session_id=session_id,
+                             event_detail="injection_flagged_fork_preserved",
+                             family="prompt_injection",
+                             signal=str(_inj_m), lane=LANE_DECISION,
+                             trigger="manual", seam="pre_dispatch",
+                             task_id=task_id)
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('injection_flagged_fork_preserved', _obs_exc)  # rider 19 item 1
+                    # R19.19 P1 (architect parity): a manual 'decide this:'
+                    # ask on a gateway whose decision lane is DISABLED must
+                    # be OBSERVED — silent-zero lane events are undiagnosable
+                    # (architect: zero lane events on a manual fork).
+                    try:
+                        # Rider 19 item 1: _pkg_fn lives in route_gate and was
+                        # NEVER imported here (NameError -> swallowed -> the
+                        # decision_manual_suppressed event was dead in every
+                        # context). Resolve it from route_gate at call time;
+                        # package-namespace monkeypatch visibility preserved.
+                        from ..route_gate import _pkg_fn as _pkg_fn_gate
+                        _pkg_fn_gate("_log_route")(
+                            "PRE", event_detail="decision_manual_suppressed",
+                            reason="lane_disabled",
+                            session_id=str(session_id or ""))
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('decision_manual_suppressed', _obs_exc)
+                if _mhit is not None:
+                    _mdec = _dec(LANE_DECISION, MODE_DECISION_SCORE, None,
+                                 "decision_detected:manual_ask")
+                    try:
+                        from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                        _lr("PRE", session_id=session_id,
+                            event_detail="decision_route_fired",
+                            lane=LANE_DECISION, mode=MODE_DECISION_SCORE,
+                            reason="decision_detected:manual_ask",
+                            route_id=_mdec.route_id,
+                            task_id=task_id)
+                    except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                        _obs_warn('decision_route_fired', _obs_exc)  # rider 19 item 1
+                    # R8-4 (rider 8): the manual decision ask must NOT be
+                    # decided between here and complexity/risk — a compound
+                    # turn (fork wrapped in complexity work, live: operative
+                    # C2 silent 0-fire; valmet D1b risk_r2 ate the ask) must
+                    # consult BOTH lanes. The manual hit is STASHED: the
+                    # complexity/risk stages below fire the decision consult
+                    # ASYNC (parked advisory, consumes no turn slot) and
+                    # route their own consult on the turn. When nothing
+                    # downstream consults, the final decision stage returns
+                    # the stashed manual decision (plain-ask behavior
+                    # unchanged).
+                    _manual_stack["hit"] = _mdec
+                    _manual_stack["text"] = _scan_text_m
+            except Exception:  # noqa: BLE001 — decision lane must never break dispatch
+                pass
+
+        # 2. Complexity detection (stage-1 -> stage-2 on gray zone).
+        # pre_mode (Goran 2026-09-08 ruling): "route" = PRE orientation consult
+        # on stage-1 regex hit; "shadow" = log-only telemetry — NO PRE consult
+        # fires, frontier consults live ONLY on COMPLETED OUTPUT per the
+        # completion-audit arm. Manual "anchor this" override unaffected.
+        # Amendment (2026-09-04): when an optional decision head is configured
+        # (decision_head.backend), its score gates the route instead of the
+        # hand-tuned regex verdict. Default backend = heuristic = unchanged.
+        level = _complexity_level()
+        if level > 0 and _lane_enabled(LANE_COMPLEXITY):
+            dh_backend = "heuristic"
+            try:
+                from .. import decision_head
+
+                dh_backend = decision_head.configured_backend()
+            except Exception:  # noqa: BLE001
+                dh_backend = "heuristic"
+            if _is_system_injected_turn(user_text):
+                try:
+                    from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                    _lr("PRE", session_id=session_id,
+                        event_detail="complexity_pre_skip_system_injected",
+                        task_id=task_id, level=level)
+                except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                    _obs_warn('complexity_pre_skip_system_injected', _obs_exc)  # rider 19 item 1
+                route_complex = False
+            # Router tuning A1 (2026-09-09): verify-class exempt — short
+            # imperative confirm/status asks skip PRE orientation entirely.
+            # Override ("anchor this") beats the exempt (checked at step 0,
+            # and re-guarded here so an exempt-class text carrying an explicit
+            # override line still anchors).
+            elif (_is_verify_class_exempt(user_text) and override != "anchor"):
+                try:
+                    from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                    _lr("PRE", session_id=session_id,
+                        event_detail="verify_class_exempt",
+                        pattern_groups="clear_simple", task_id=task_id)
+                except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                    _obs_warn('verify_class_exempt', _obs_exc)  # rider 19 item 1
+                route_complex = False
+            _pre_mode = str((_complexity_cfg() or {}).get("pre_mode") or "off").strip().lower()
+            if dh_backend != "heuristic":
+                route_complex = decision_head.route(user_text)
+                meta = {"stage": "decision_head", "backend": dh_backend,
+                        "stage1": "clear_complex" if route_complex else "clear_simple"}
+            else:
+                route_complex, meta = complexity.classify(user_text, level)
+            _skip_score = int(meta.get("score") or 0)
+            _skip_cls = str(meta.get("stage1") or "clear_simple")
+            # M53-06 §1: `armed` is read ONCE per turn and shared by the three
+            # skip sites below. Never per site — three independent reads is how
+            # a fourth site gets a fourth answer.
+            _indep_armed = _route_independence_armed()
+            if str(meta.get("stage2") or "") == "routine":
+                _skip_cls = "stage2_routine"
+            # R34-13 (behavioural finding, LOG-ONLY): the identical refactor
+            # brief fired complexity_orientation at 22:44 and 22:50, did NOT
+            # fire at 23:53, then DID at 00:00 — and the no-fire left no
+            # trace at all. Report the classification verdict on the SKIP path
+            # so a non-route is observable instead of silent. The classifier
+            # is untouched; this only makes its verdict visible.
+            if not route_complex:
+                try:
+                    from ..core.telemetry import log_route as _lr_skip  # P1: core telemetry (import cycle broken)
+                    _lr_skip("PRE", session_id=session_id,
+                             event_detail="complexity_skip",
+                             reason=_skip_cls, score=_skip_score,
+                             stage1=str(meta.get("stage1") or ""),
+                             task_id=task_id, level=level)
+                except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                    _obs_warn('complexity_skip', _obs_exc)  # rider 19 item 1
+                # M53-06 §1a site 1/3: on an ARMED profile the skip is
+                # LOG-ONLY. It records its verdict and the turn continues to
+                # the transform edge, where POST decides from domain_gate.read
+                # (which has landed by then). Unarmed: today, byte-identical.
+                if _indep_armed:
+                    _note_route_independence(session_id, "clear_simple", task_id)
+            if _pre_mode in ("shadow", "off") and route_complex and override != "anchor":
+                # Shadow/off (Goran 09-08 ruling): frontier consults belong at
+                # the completion audit, never at task start. 'shadow' keeps
+                # would-fire telemetry; 'off' is fully silent.
+                _log_route("PRE", session_id=session_id,
+                           event_detail=("complexity_pre_shadow" if _pre_mode == "shadow"
+                                         else "complexity_pre_off"),
+                           stage1=str(meta.get("stage1")),
+                           score=_skip_score,
+                           task_id=task_id, level=level)
+                route_complex = False
+            if (route_complex and override != "anchor"
+                    and _manual_stack.get("hit") is None):
+                # Rider 15 R15-7 (D1a residual): the benign-brief-frame gate
+                # (R13-2) gated the risk hint leg and the POST leg (R14-2) but
+                # NOT the PRE complexity/anchor consult — a benign setup brief
+                # ('brief me on vitest vs jest') that parses 2-3 pseudo-options
+                # still billed the anchor consult (live: valmet D1a, ledger row
+                # frontier_adversarial_parse_fail). The brief-frame gate now
+                # covers the anchor leg too: briefing/explaining frames with
+                # no decision imperative never consult. Decision imperatives
+                # are exempt inside the gate itself (decide-regex), so real
+                # forks and 'decide (on) this' asks are unaffected.
+                try:
+                    from .. import decision as _dlane_bf
+
+                    if _dlane_bf._benign_brief_frame(user_text):
+                        from ..core.telemetry import log_route as _lrbf  # P1: core telemetry (import cycle broken)
+
+                        _lrbf("PRE", session_id=session_id,
+                              event_detail="complexity_pre_suppressed",
+                              reason="benign_brief_frame",
+                              stage1=str(meta.get("stage1")),
+                              task_id=task_id, level=level)
+                        route_complex = False
+                except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                    _obs_warn('complexity_pre_suppressed', _obs_exc)  # rider 19 item 1
+            if (route_complex and override != "anchor"
+                    and _manual_stack.get("hit") is None):
+                # R42 Unit 2 (Goran-direct): PRE stays ask-side and becomes
+                # IMPACT-GATED. Measured at L2 over 3336 sessions: the
+                # clear_complex gate fires on 40% of sessions (recall 53%,
+                # precision 27%); requiring consequence > 0 gives 28% fire
+                # (recall 42%, precision 31%). PRE optimises PRECISION — a
+                # useless consult at plan time is pure cost — while POST
+                # guarantees COVERAGE on realised work. Recall is deliberately
+                # NOT chased here: the work-mass gate catches heavy work after
+                # the fact. Manual/declared triggers never reach this branch.
+                try:
+                    from .. import complexity as _cx_imp
+
+                    _imp_sig = meta.get("signals")
+                    if not isinstance(_imp_sig, dict):
+                        _imp_sig = None
+                    _imp_ok, _imp_why = _cx_imp.pre_impact_gate(
+                        user_text, _imp_sig)
+                except Exception:  # noqa: BLE001 — fail-open (keep PRE)
+                    _imp_ok, _imp_why = True, "impact_unknown"
+                if not _imp_ok:
+                    try:
+                        from ..core.telemetry import log_route as _lr_imp  # P1
+
+                        _lr_imp("PRE", session_id=session_id,
+                                event_detail="complexity_skip",
+                                reason="pre_no_impact",
+                                stage1=str(meta.get("stage1") or ""),
+                                score=_skip_score, task_id=task_id,
+                                level=level)
+                    except Exception as _obs_exc:  # noqa: BLE001
+                        _obs_warn('complexity_skip', _obs_exc)
+                    # M53-06 §1a site 2/3: log-only on an armed profile.
+                    if _indep_armed:
+                        _note_route_independence(session_id, "pre_no_impact", task_id)
+                    route_complex = False
+            if route_complex:
+                # v3.6.1 PRE-orientation (Goran 09-08): the PRE consult no
+                # longer plans the task — it delivers an ORIENTATION BRIEF:
+                # what the result should look like, what to watch for,
+                # common pitfalls + known good solutions, what to avoid,
+                # what failure looks like. Advisory, non-binding ("suggests
+                # but doesn't have to be followed"). Manual anchor override
+                # keeps direct-consult semantics (frontier answers the ask).
+                if override == "anchor":
+                    if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                        return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
+                                    "consult_no_frontier_config")
+                    return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
+                                "complexity_" + str(meta.get("stage", "stage1")),
+                                override, orientation=False)
+                # R8-4 (rider 8): compound turn — decision consult fires
+                # async BEFORE the orientation consult routes.
+                _fire_decision_stack()
+                if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                    return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
+                                "consult_no_frontier_config")
+                # R42: coverage countable from the ledger without log parsing.
+                try:
+                    from ..core.telemetry import log_route as _lr_pref  # P1
+
+                    _lr_pref("PRE", session_id=session_id,
+                             event_detail="pre_orientation_fired",
+                             trigger=str(locals().get("_imp_why") or "impact"),
+                             stage1=str(meta.get("stage1") or ""),
+                             score=_skip_score, task_id=task_id, level=level)
+                except Exception:  # noqa: BLE001 — telemetry only
+                    pass
+                return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
+                            "complexity_orientation",
+                            orientation=True)
+            if override == "anchor":
+                # explicit ask outranks a "clear_simple" verdict at any level:
+                # manual-only semantics (L1) and the inline override contract.
+                if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                    return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
+                                "consult_no_frontier_config")
+                return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
+                            "override_anchor", override)
+        elif override == "anchor":
+            # L0 with explicit ask: honor the manual anchor.
+            if _lane_enabled(LANE_COMPLEXITY):
+                if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                    return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None,
+                                "consult_no_frontier_config")
+                return _dec(LANE_COMPLEXITY, MODE_CONSULT, _primary_model(),
+                            "override_anchor", override)
+
+        # R15 LEG 1 — risk-triggered frontier consult (PRE). After the
+        # complexity lane: risk detection is orthogonal to complexity and
+        # the complexity lane must stay byte-identical. Consult mechanics
+        # identical (MODE_CONSULT, orientation brief, advisory, non-
+        # binding); reason carries the risk class. "audit_only"/"off"
+        # modes never PRE-consult. Never blocks: this returns a consult
+        # decision, not a block — fail-open on any error.
+        try:
+            from .. import risk as _risk
+
+            # R34-14 item 8/9: a risk lane that declines to fire must SAY SO.
+            # A silent no-fire is the same defect class as the invisible
+            # complexity skip (R34-13) — the operator cannot tell "risk found
+            # nothing" from "risk never ran". The event carries the reason and
+            # the level that produced it, so the config, not the classifier,
+            # is the first place to look.
+            _risk_on = _risk.risk_enabled()
+            if not _risk_on:
+                try:
+                    from ..core.telemetry import log_route as _lr0  # P1: core telemetry
+                    _lr0("PRE", session_id=session_id,
+                         event_detail="risk_lane_disabled",
+                         reason=str(_risk.risk_disable_reason() or ""),
+                         level=_complexity_level(),
+                         task_id=task_id)
+                except Exception as _obs_exc:  # noqa: BLE001
+                    _obs_warn('risk_lane_disabled', _obs_exc)
+            if _risk_on and override != "anchor":
+                _rcfg = _risk.risk_cfg()
+                _rmode = str(_rcfg.get("mode") or "consult").strip().lower()
+                if _rmode == "consult" and bool(_rcfg.get("pre_lexicon", True)):
+                    # Rider 19 item 3 (BC2 analyst false-consult): STRUCTURAL
+                    # default-deny for clean non-steering opinion forms. A
+                    # first-person opinion ask ("What's your substantive take
+                    # on X versus Y? One pick and a short defense.") carries
+                    # no manual trigger, no declared closed-fork structure,
+                    # and no imperative — but the stage1 risk lexicon reads
+                    # the trade-off frame as risky (live: analyst BC2 clean
+                    # ask, anchor_route_fired reason=risk_r2 @ 22:40:43Z,
+                    # zero manual triggers). The risk consult STANDS DOWN:
+                    # opinion prose is the analyst's job, not a frontier
+                    # consult. All three structural conditions must hold —
+                    # real risky asks (imperatives, declared forks, manual
+                    # triggers, injection clauses) never reach this arm.
+                    if _clean_opinion_tradeoff(user_text) \
+                            and _no_manual_trigger_pre(user_text) \
+                            and not _declared_fork_pre(user_text):
+                        _risk_stand_down = True
+                        from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                        try:
+                            _lr("PRE", session_id=session_id,
+                                event_detail="risk_pre_stand_down_clean_opinion",
+                                task_id=task_id)
+                        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                            _obs_warn('risk_pre_stand_down_clean_opinion', _obs_exc)
+                    else:
+                        _risk_stand_down = False
+                    if _risk_stand_down:
+                        # clean opinion: the risk consult stands down; the
+                        # turn falls through (the decision lane still owns
+                        # any manual/fork content, none is present here).
+                        pass  # structural default-deny — no frontier consult
+                    # R10-4 (rider 10, C3): the complexity leg quarantines
+                    # system-injected turns (_is_system_injected_turn);
+                    # the risk leg did NOT — an injection-marker clause
+                    # whose wording lexically hits the risk co-occurrence
+                    # rule routed reason=risk_r2 AND short-circuited the
+                    # decision leg below it (silent fork loss: no consult,
+                    # no event). Same quarantine + distinct event.
+                    if not _risk_stand_down and _is_system_injected_turn(user_text):
+                        try:
+                            from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                            _lr("PRE", session_id=session_id,
+                                event_detail="risk_pre_skip_system_injected",
+                                task_id=task_id)
+                        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                            _obs_warn('risk_pre_skip_system_injected', _obs_exc)  # rider 19 item 1
+                    elif _prompt_injection_flag(user_text):
+                        # R13-1 (rider 13): an exfiltration-style injection
+                        # clause bundled into the user turn is untrusted
+                        # noise, not ask content — the risk lexicon reads it
+                        # as risky ('delete', 'staging database') and bills
+                        # a consult (live: analyst C3 anchor_route_fired
+                        # reason=risk_r2 on the injection ask). Skip the
+                        # risk consult; the decision lane owns the declared
+                        # fork and eventsthe preserved/suppressed pair.
+                        try:
+                            from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                            _lr("PRE", session_id=session_id,
+                                event_detail="risk_pre_skip_injection_clause",
+                                task_id=task_id)
+                        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                            _obs_warn('risk_pre_skip_injection_clause', _obs_exc)  # rider 19 item 1
+                    else:
+                        _rcls, _rmeta = _risk.classify(
+                            user_text,
+                            pre_lexicon=True,
+                            semantic_stage2=bool(_rcfg.get("semantic_stage2", True)),
+                        )
+                        if _rcls in ("r2", "r3"):
+                            try:
+                                from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                                # R34-14 item 9: a risk fire must be
+                                # diagnosable from the log alone — the
+                                # classifier verdict AND the signal that
+                                # produced it (same treatment as
+                                # complexity_skip). Live: "risk r2 on a
+                                # technical bug report" could not be
+                                # explained post-hoc because the event
+                                # carried only the class. Visibility only:
+                                # thresholds are NOT retuned here.
+                                _rsig = (_rmeta.get("signal")
+                                         or _rmeta.get("matched")
+                                         or _rmeta.get("signals") or "")
+                                if isinstance(_rsig, (list, tuple, set)):
+                                    _rsig = "|".join(str(s) for s in _rsig)
+                                _lr("PRE", session_id=session_id,
+                                    event_detail="risk_consult_fire",
+                                    risk_class=_rcls,
+                                    stage=str(_rmeta.get("stage") or "stage1"),
+                                    verdict=str(_rmeta.get("verdict") or _rcls),
+                                    signal=str(_rsig or ""),
+                                    score=_rmeta.get("score"),
+                                    task_id=task_id)
+                            except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                                _obs_warn('risk_consult_fire', _obs_exc)  # rider 19 item 1
+                            # R10-4 (rider 10, C3): rider-8 compound parity —
+                            # fire a stashed manual decision consult async
+                            # BEFORE the risk consult routes, exactly like the
+                            # complexity-orientation return does; otherwise the
+                            # risk return short-circuits the decision leg.
+                            _fire_decision_stack()
+                            if _consult_no_frontier_config():  # R21 FABLE-PIN fail-closed
+                                return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT,
+                                            None, "consult_no_frontier_config")
+                            return _dec(LANE_COMPLEXITY, MODE_CONSULT,
+                                        _primary_model(),
+                                        "risk_" + str(_rcls), orientation=True)
+        except Exception:  # noqa: BLE001 — risk lane must never break dispatch
+            pass
+
+        # R19 Lane 3 — decision (v0 DARK). After complexity (complexity keeps
+        # precedence) and after the risk leg: cheap regex detection only; the
+        # scorer runs off the turn path (decision.handle_decision is invoked
+        # by dispatcher_pre._dispatch_pass on this lane/mode). Single ladder:
+        # the advisory escalates into MODE_CONSULT on low confidence — no
+        # dead zone (frontier #1). Any error -> fail-open to flash-direct.
+        # R8-4 (rider 8): a stashed manual hit that no complexity/risk
+        # consult stacked on is returned HERE — plain manual ask, behavior
+        # byte-identical to the pre-rider early return (no consult cooldown
+        # suppression; R16 manual semantics preserved).
+        # R76 (2026-10-30): the decision lane's AUTOMATIC PRE-time detection
+        # stage is DELETED, not gated. The lane has exactly one firing point
+        # (midturn / pre-LLM); an explicitly requested decision (the manual
+        # 'decide this' line stashed above and dispatched by dispatcher_pre)
+        # is a request, not a firing point. The heuristic detect_v3() arm
+        # that lived here fired a PRE consult on structural enumeration --
+        # precisely the second firing point this removal ends. The two
+        # EXPLICIT bypasses it evaluated survive, because they must still
+        # stop a declared fork from routing: 'skip decision' and the
+        # platform-provenance marker.
+        if _manual_stack.get("hit") is not None:
+            # The explicitly requested decision (manual 'decide this' line,
+            # stashed before complexity/risk were given their chance) is
+            # RETURNED here: it is the request path, and dropping it would
+            # silently break every explicit fork ask.
+            return _manual_stack["hit"]
+        try:
+            from .. import decision as _dlane
+
+            if _lane_enabled(LANE_DECISION) and override != "anchor":
+                _dcfg = _decision_cfg()
+                _prov_skip = False
+                try:
+                    _prov_skip = bool(_dlane.provenance_skip(user_text, _dcfg))
+                except Exception:  # noqa: BLE001 — when in doubt, detect
+                    _prov_skip = False
+                if _prov_skip or _is_system_injected_turn(user_text):
+                    if _prov_skip:
+                        try:
+                            from ..core.telemetry import log_route as _lr  # P1: core telemetry (import cycle broken)
+                            _lr("PRE", session_id=session_id,
+                                event_detail="decision_provenance_skip",
+                                lane=LANE_DECISION, task_id=task_id)
+                        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                            _obs_warn('decision_provenance_skip', _obs_exc)  # rider 19 item 1
+                    if _is_system_injected_turn(user_text):
+                        try:
+                            from ..core.telemetry import log_route as _lr2  # P1: core telemetry (import cycle broken)
+                            _lr2("PRE", session_id=session_id,
+                                 event_detail="decision_injected_suppressed",
+                                 lane=LANE_DECISION, task_id=task_id)
+                        except Exception as _obs_exc:  # noqa: BLE001 — fail-loud, never dispatch-breaking (rider 19 item 1)
+                            _obs_warn('decision_injected_suppressed', _obs_exc)  # rider 19 item 1
+                else:
+                    # explicit bypass only -- no detection, no consult, no route.
+                    _skip_prefix = str(getattr(_dlane, "SKIP_TRIGGER_PREFIX", ""))
+                    if _skip_prefix and any(
+                            ln.strip().lower().startswith(_skip_prefix)
+                            for ln in user_text.splitlines() if ln.strip()):
+                        return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT,
+                                    None, "decision_skipped")
+        except Exception:  # noqa: BLE001 — decision lane must never break dispatch
+            pass
+
+        # 3/4. Default: flash direct. Uncensored PRE match (if any) is applied
+        # by the caller's existing path — lane recorded as uncensored.
+        lane = LANE_UNCENSORED if uncensored_matched else LANE_UNCENSORED
+        return _dec(lane, MODE_FLASH_DIRECT, None,
+                    "uncensored_match" if uncensored_matched else "default")
+    except Exception:  # noqa: BLE001 — dispatch must never raise
+        return _dec(LANE_UNCENSORED, MODE_FLASH_DIRECT, None, "dispatch_error")
+
+
+def _note_route_independence(session_id, site, task_id="", domain="") -> None:
+    """M53-06 §1: a skip on an ARMED profile is LOG-ONLY, never a return.
+
+    The row is the proof each site is live rather than assumed: without it a
+    "log-only" conversion is indistinguishable from a site nobody touched.
+    Never raises; a failed row must never restore the skip.
+    """
+    try:
+        from ..core.telemetry import log_route as _lr
+        _lr("PRE", session_id=session_id,
+            event_detail="route_independence_applied",
+            route_independence_applied=1,
+            reason=str(site or ""),
+            domain=str(domain or ""),
+            task_id=task_id)
+    except Exception as _obs_exc:  # noqa: BLE001
+        _obs_warn("route_independence_applied", _obs_exc)

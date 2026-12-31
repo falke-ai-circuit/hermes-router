@@ -148,8 +148,15 @@ def _clamp_level(value: Any) -> int:
     return max(0, min(3, lvl))
 
 
-def _complexity_level() -> int:
+def _complexity_level(complexity_cfg: Optional[Callable[[], Dict[str, Any]]] = None,
+                      anchor_configured: Optional[Callable[[], bool]] = None) -> int:
     """Read intensity from config: complexity.level (0-3). Never raises.
+
+    M04-07D (S5 step 3, ruling §b): `complexity_cfg` and `anchor_configured`
+    are optional per-call sources for the callers that own a patch surface
+    (pipeline/orchestrate.py passes its own `_complexity_cfg` and the
+    AnchorChain-port-backed `anchor_configured`; router_core's wrapper passes
+    its own `_complexity_cfg`). Both default to the module-level sources.
 
     Moved verbatim from router_core.py (M04-07CN). Two root-module calls are
     injected (`set_complexity_level_sources`): `normalize_level` when a level
@@ -160,7 +167,7 @@ def _complexity_level() -> int:
     all, default to level 2 (conservative-auto). Explicit config always wins:
     complexity.enabled: false keeps the lane off; an explicit level is honored
     as-is (including 0)."""
-    block = _complexity_cfg()
+    block = (complexity_cfg or _complexity_cfg)()
     if isinstance(block, dict) and block:
         if block.get("enabled") is False:
             return 0
@@ -173,6 +180,8 @@ def _complexity_level() -> int:
         return 2
     # No complexity block anywhere: auto-enable IFF an anchor chain is configured
     try:
+        if anchor_configured is not None:
+            return 2 if anchor_configured() else 0
         _load = _LOAD_ANCHOR_CHAIN
         if _load is None:
             return 0

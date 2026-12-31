@@ -12,7 +12,7 @@ from hermes_router import frames as frames  # R8h: envelope marker constants
 def test_rule_disabled_when_both_off(monkeypatch):
     import hermes_router.router_core as rc
 
-    monkeypatch.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "off", "audit_mode": "off"})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {"pre_mode": "off", "audit_mode": "off"})
     assert pf.higher_self_rule_enabled() is False
 
 
@@ -20,9 +20,9 @@ def test_rule_disabled_when_both_off(monkeypatch):
 def test_rule_enabled_when_either_on(monkeypatch):
     import hermes_router.router_core as rc
 
-    monkeypatch.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "route", "audit_mode": "off"})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {"pre_mode": "route", "audit_mode": "off"})
     assert pf.higher_self_rule_enabled() is True
-    monkeypatch.setattr(rc, "_complexity_cfg", lambda: {"pre_mode": "off", "audit_mode": "complex"})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {"pre_mode": "off", "audit_mode": "complex"})
     assert pf.higher_self_rule_enabled() is True
 
 
@@ -64,3 +64,5 @@ def test_audit_note_carries_typed_marker():
     src = inspect.getsource(ca)
     assert "_NOTE_MARKER" in src
     assert src.count("_NOTE_MARKER") >= 2  # defined + used
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

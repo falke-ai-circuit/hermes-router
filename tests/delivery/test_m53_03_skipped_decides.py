@@ -72,9 +72,9 @@ def rows(monkeypatch):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     yield captured
     state.clear()
@@ -211,3 +211,7 @@ def test_m6b_turn_close_row_never_asserts_a_byte_count(rows, monkeypatch):
     assert row.get("observed_body_chars") == len(body), row
     assert row.get("delivered_chars_omitted") == "turn_close_is_an_observer", row
     assert len(render) != len(body)  # the fixture can tell the two apart
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

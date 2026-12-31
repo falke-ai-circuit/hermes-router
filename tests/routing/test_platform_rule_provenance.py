@@ -27,8 +27,7 @@ def _fresh_latch():
 
 def _enabled(monkeypatch, on=True):
     import hermes_router.router_core as rc
-    monkeypatch.setattr(
-        rc, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
         lambda: {"pre_mode": "route" if on else "off",
                  "audit_mode": "off"})
 
@@ -124,3 +123,5 @@ def test_non_string_rule_is_suppressed_not_appended(caplog):
     assert frames.inject_platform_rule(
         request, "bad_rule", None, session_id="s1") is False
     assert request["messages"] == [{"role": "user", "content": "hi"}]
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

@@ -7,3 +7,8 @@ from . import ports  # noqa: F401 — package re-export
 
 #: r8 E16 parity port (see ports.ShownSha).
 ShownSha = ports.ShownSha
+
+#: r8 E10 attestation-arming port (see ports.AttestationArmed).
+AttestationArmed = ports.AttestationArmed
+#: anchor-chain read port (see ports.AnchorChain).
+AnchorChain = ports.AnchorChain

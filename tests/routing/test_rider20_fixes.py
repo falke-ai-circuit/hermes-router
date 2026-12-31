@@ -173,14 +173,14 @@ def test_d3_sync_consult_hard_capped_below_runner_budget(r20_reset, monkeypatch)
     still running"), leaving the billed consult's parked banner with no
     consume edge."""
     from hermes_router import router_core as rc
-    monkeypatch.setattr(rc, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 45})
     assert ca.audit_sync_seconds() == ca.HOOK_SYNC_CAP
     assert ca.HOOK_SYNC_CAP == tp.HOOK_WORK_BUDGET_S < tp.HOST_HOOK_KILL_S
-    monkeypatch.setattr(rc, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 10})
     assert ca.audit_sync_seconds() == 10.0
-    monkeypatch.setattr(rc, "_complexity_cfg", lambda: {})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {})
     assert ca.audit_sync_seconds() == ca.HOOK_SYNC_CAP  # unset -> the cap
 
 
@@ -206,7 +206,7 @@ def test_d3_hook_budget_clamps_sync_and_revision_sum(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 5})
     ca.audit_gate(SID, RESP, ask_override="closure report: all three fixes "
                                          "landed and verified", hook_budget=12.0)
@@ -238,7 +238,7 @@ def test_d3_a_large_hook_budget_still_hosts_the_fold(r20_reset, monkeypatch):
     monkeypatch.setattr(ca, "audit_enabled", lambda: True)
     monkeypatch.setattr(ca, "eligible", lambda *a, **k: (True, "test"))
     monkeypatch.setattr(ca, "audit_topology", lambda: "sync")
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"audit_sync_seconds": 5,
                                  "audit_revision_seconds": 60})
     ca.audit_gate(SID, RESP, ask_override="closure report: all three fixes "
@@ -599,3 +599,5 @@ def test_d3_fallback_semaphored_per_session(r20_reset, monkeypatch):
     DB.park_anchor_banner(SID, "second banner segment")
     assert len(spawned) == 1, "only ONE watcher per session"
     DB.consume_parked_banner(SID)  # clean up the watcher
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

@@ -59,9 +59,9 @@ def turn(monkeypatch):
         monkeypatch.setattr(plugin, "_dry_run", lambda: False)
         monkeypatch.setattr(plugin, "_log_route", _cap)
         monkeypatch.setattr(config_access, "router_section", lambda: {})
-        monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
-        monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-        monkeypatch.setattr(router_core, "_complexity_cfg",
+        monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
+        monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+        monkeypatch.setattr(_orch, "_complexity_cfg",
                             lambda: {"pre_mode": "route"})
         monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
         monkeypatch.setattr(domain_gate, "read", lambda *_a, **_k: gate)
@@ -192,3 +192,7 @@ def test_m53_13_no_detected_domain_does_not_route(turn):
                              "s-nodom", gate=None)
     print("\nM53-13 no-domain routed=%s out=%r" % (routed, out))
     assert routed is False, "no detected unc domain => no route"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

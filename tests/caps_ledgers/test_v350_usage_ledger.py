@@ -235,7 +235,7 @@ def _anchor_rec(monkeypatch, ep, mode):
 
     rec = {"task_id": "t1", "lane": "complexity", "mode": mode,
            "endpoint": ep, "route_id": "r1"}
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     return rec
 
@@ -378,3 +378,5 @@ def test_aux_tap_ledger_failure_does_not_break_classify(monkeypatch):
 
     monkeypatch.setattr(usage_ledger, "record_tokens", _boom)
     assert sc.classify("ask", "fine response", session_id="api_aux3") == "compliant"
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

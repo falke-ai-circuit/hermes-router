@@ -195,3 +195,5 @@ def test_fallback_counter_visible_when_matcher_supplies_decision(
     bypass = _event("aux_consult_interval_bypassed")
     assert bypass is not None
     assert bypass.get("bypass_source") == "fallback"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

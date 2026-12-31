@@ -303,6 +303,7 @@ forbidden_modules =
     hermes_router.passes
     hermes_router.features
     hermes_router.lanes
+    hermes_router.router_core
 allow_indirect_imports = True
 # M04-03 S4: core/delivery_decision.py moved to pipeline/deliver.py; the two
 # function-local detection late-binds moved with it and are restated here under

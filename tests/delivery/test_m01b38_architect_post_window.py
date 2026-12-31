@@ -104,9 +104,9 @@ def _post_fixture(monkeypatch):
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"pre_render_enabled": True,
                                  "post_enrich": True})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     from hermes_router.features.detection import domain_gate
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
@@ -238,3 +238,7 @@ def test_reask_main_floor_is_unchanged(monkeypatch):
     sock, reason = reask.reask_window(pe.POST_ENRICH_CEILING_S,
                                       floor_s=pe.POST_ENRICH_MIN_WORK_S)
     assert reason == "" and sock == 10.0, (sock, reason)
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

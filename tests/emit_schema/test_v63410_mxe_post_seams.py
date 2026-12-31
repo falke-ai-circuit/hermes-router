@@ -236,9 +236,9 @@ def _post_fixture(monkeypatch):
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"pre_render_enabled": True})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     from hermes_router.features.detection import domain_gate
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
@@ -318,3 +318,7 @@ def test_e1_uncensored_post_row_from_the_real_transform(monkeypatch):
     ui.inject_turn_emit(req, sid, turn_id=2, seam="llm_request", log=_log)
     assert not [kw for ev, kw in nxt if ev == "lane_block_schema"
                 and kw.get("seam") == "post"], nxt
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

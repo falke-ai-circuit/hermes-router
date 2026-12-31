@@ -107,7 +107,7 @@ def test_uncensored_directive_executes_shadow_render(_reset, monkeypatch):
     """End-to-end through the middleware: the directive fires the shadow
     render branch (leg-8 machinery), NOT an anchor consult."""
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     monkeypatch.setattr(plugin, "_render_with_retry_ladder",
@@ -126,4 +126,4 @@ def test_uncensored_directive_executes_shadow_render(_reset, monkeypatch):
           if f.get("event_detail") == "request_routing_executed"]
     assert len(rr) == 1 and rr[0]["lane"] == "shadow"
 
-
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

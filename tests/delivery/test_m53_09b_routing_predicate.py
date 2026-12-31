@@ -49,9 +49,9 @@ def env(monkeypatch):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg", lambda: {"pre_mode": "route"})
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {"pre_mode": "route"})
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     monkeypatch.setattr(domain_gate, "read",
                         lambda *_a, **_k: {"gate": "flagged",
@@ -121,3 +121,7 @@ def test_c5_no_tag_leak(env, body):
 
 # C6 — a closed-shaped ask routes, no veto
 # C7 — tree-level: no veto on the path, no guard exported
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

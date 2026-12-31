@@ -145,7 +145,9 @@ Root `dispatcher_*.py` are re-export shims (held by `tests/test_architecture_doc
 | `completion_audit.py` | 193.8 | 3948 | 85/0 | POST completion audit: sync gate, `stash_verdict:1140`, `consume_verdict:1157`, work digest, consult budget. |
 | `anchor_exec.py` | 149.1 | 3071 | 59/0 | Frontier consult execution: prompt frame (`build_orientation_frame:2207`), backend calls, usage/cost rows. |
 | `route_gate.py` | 117.9 | 2437 | 53/1 | Phrase tables, declared-route detection, model-override detection (`detect_model_override:172`), `/router` switch semantics. |
-| `router_core.py` | 116.3 | 2335 | 63/1 | Turn core: pending consult record (`pending_model_swap:2100`, `peek_pending_swap:2115`), lane enablement, backend plumbing. |
+| `pipeline/orchestrate.py` | 64.5 | 1226 | 0/0 | M04-07D S5 step 3: 22 orchestration rows moved from router_core.py (dispatch, RouteDecision, task-scoped state, stage-refusal ring, E12 frames rows); AttestationArmed port (kernel/contracts/ports.py) wired by gate/registration._wire_attestation_armed_port. |
+| `pipeline/route/pending.py` | 14.6 | 311 | 0/0 | M04-07D S5 step 3: 5 pending-swap rows + swap state moved from router_core.py; AnchorChain port wired by gate/registration._wire_anchor_chain_port. |
+| `router_core.py` | 11.6 | 263 | 0/1 | Turn core: pending consult record (`pending_model_swap:2100`, `peek_pending_swap:2115`), lane enablement, backend plumbing. |
 | `decision_midturn.py` | 120.0 | 2565 | 54/1 | Midturn decision seams: `on_terminal_output:674` (fork detection), `on_post_tool_call:2514` (reflex, every tool); emits `DECISION.OPTIONS` + `DECISION.WEIGHTS`. |
 | `pre_render.py` | 85.4 | 1955 | 53/0 | PRE render pipeline: `enabled:372`, `ceiling_s:407` (clamp `MAX_CEILING_S = 165.0`), `run_pre_render:1436`, `inject_render:1650`, lane material (`note_lane_material:617`, `read_lane_material:670`, per-turn block accumulation), `post_turn:1857`. |
 | `reflex_lane.py` | 67.9 | 1481 | 43/0 | Reflex lane: cause -> verdict on every tool result. |

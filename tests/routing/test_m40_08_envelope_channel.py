@@ -73,7 +73,7 @@ def _request():
 def _drive(monkeypatch, swap=None, advisories=None):
     """One replayed turn through the real middleware; returns the payload the
     model would have read."""
-    monkeypatch.setattr(router_core, "peek_pending_swap",
+    monkeypatch.setattr(_pend, "peek_pending_swap",
                         lambda sid: swap, raising=True)
     monkeypatch.setattr(decision_midturn, "flush_and_scan",
                         lambda sid, req: list(advisories or []), raising=True)
@@ -197,3 +197,5 @@ def test_no_assistant_role_envelope_write_anywhere(_seam, monkeypatch):
         if frames.PLATFORM_RULE_MARKER_PREFIX in content:
             assert m.get("role") == "system", (
                 "platform block on a speaking channel: role=%r" % m.get("role"))
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

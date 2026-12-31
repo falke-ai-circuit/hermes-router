@@ -401,10 +401,10 @@ def test_r10_4_risk_consult_fires_decision_stack(r10_reset, monkeypatch):
                         lambda t, pre_lexicon=False, semantic_stage2=True:
                         ("r2", {"stage": "stage1"}))
     # complexity lane off -> the RISK leg is the routing return
-    monkeypatch.setattr(rc, "_lane_enabled",
+    monkeypatch.setattr(_orch, "_lane_enabled",
                         lambda lane: lane != rc.LANE_COMPLEXITY)
     # R21 FABLE-PIN: a risk consult fires only with a config frontier entry.
-    monkeypatch.setattr(rc, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
     # stash a manual decision hit so the stack has something to fire
     monkeypatch.setattr(rc, "_manual_line_hit_probe", None, raising=False)
     import hermes_router.decision as dl
@@ -431,7 +431,7 @@ def test_r10_4_decision_injected_suppression_is_eventful(r10_reset,
     import hermes_router.decision as dl
     LOGGED.clear()
     monkeypatch.setattr(dl, "_cfg", lambda: {"enabled": True, "level": 2})
-    monkeypatch.setattr(rc, "_lane_enabled",
+    monkeypatch.setattr(_orch, "_lane_enabled",
                         lambda lane: lane == rc.LANE_DECISION)
     rc.dispatch("[OUT-OF-BAND USER MESSAGE]\nsome platform envelope text",
                 session_id=SID, model="m")
@@ -494,7 +494,7 @@ def test_r10_6_staging_none_keeps_claim_reexecutable(r10_reset, monkeypatch):
     def _stage_none(*a, **k):
         return None
 
-    monkeypatch.setattr(rc, "stage_model_swap", _stage_none)
+    monkeypatch.setattr(_pend, "stage_model_swap", _stage_none)
     LOGGED.clear()
     route_gate.register_declared(SID, route_gate.LANE_HIGHER_PRE,
                                  route_gate.SOURCE_DECLARED_USER)
@@ -506,3 +506,7 @@ def test_r10_6_staging_none_keeps_claim_reexecutable(r10_reset, monkeypatch):
     rec = route_gate._peek_turn_claim(SID, "x", "m")
     if rec is not None:
         assert rec.get("executed") is not True
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

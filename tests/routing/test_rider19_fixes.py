@@ -54,8 +54,8 @@ def _reset(monkeypatch):
     state.reset_turn_identity(SID)
     route_gate.clear_declared(SID)
     route_gate.clear_turn_claims(SID)
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
     from hermes_router import config_access, decision
     # R34-14 item 8 CONTRACT CHANGE: the risk lane inherits an explicitly
     # declared sub-2 complexity tier as a mute. These pins exercise the lane's
@@ -64,7 +64,7 @@ def _reset(monkeypatch):
     # auto-consult tier explicitly. Same assertions, new shape.
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"complexity": {"level": 2}})
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
@@ -193,12 +193,12 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
     state.reset_turn_identity(SID + "-stg")
     route_gate.clear_declared(SID + "-stg")
     route_gate.clear_turn_claims(SID + "-stg")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     # the mocked harness has no configured primary model -> no staged swap ->
     # no legacy staging record; give the consult a concrete target.
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "m")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "m")
     # the mocked harness has no configured anchor chain -> stage_model_swap
     # returns None (endpoint_for -> None) and the legacy staging record never
     # happens; stub a chain with a concrete primary endpoint (the same recipe
@@ -210,7 +210,7 @@ def test_item1_dispatcher_pre_legacy_staging_event_stays(monkeypatch):
                         lambda: _chain)
     from hermes_router import config_access, decision
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
@@ -340,3 +340,7 @@ def test_item3_helper_shapes():
     # 'X or Y' prose WITHOUT the take-on shape is outside the deny
     assert not router_core._clean_opinion_tradeoff(
         "Should we use vitest or jest? Pick one.")
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

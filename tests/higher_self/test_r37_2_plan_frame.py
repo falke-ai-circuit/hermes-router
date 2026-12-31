@@ -68,7 +68,7 @@ def _stage(monkeypatch, reply="1. Read X\n2. Write Y", orientation=True):
     rec = {"task_id": "t37-2", "lane": "complexity", "mode": router_core.MODE_CONSULT,
            "endpoint": ep, "route_id": "r37-2", "orientation": orientation,
            "reason": "complexity_orientation"}
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     chain = anchor_chain.load_anchor_chain()
     monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda *a, **kw: chain)
@@ -159,3 +159,5 @@ def test_an_empty_reply_still_passes_the_turn_through(monkeypatch):
     _rec, _sent = _stage(monkeypatch, reply="")
     monkeypatch.setattr(ax, "_retry_anchored_async", lambda *a, **kw: None)
     assert ax.maybe_execute_anchored("api_r37_2e", _request()) is None
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

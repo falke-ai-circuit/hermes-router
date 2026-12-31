@@ -43,7 +43,7 @@ def _stage_rec(monkeypatch):
         "route_id": "r-r34-1",
         "session_id": SID,
     }
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     return rec
 
 
@@ -97,3 +97,5 @@ def test_retry_arm_names_resolve_in_source():
     body = src[start:end]
     assert "_retry_anchored_async(session_id, rec, api_kwargs, endpoint," in body
     assert "api_kwargs, ep" not in body
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

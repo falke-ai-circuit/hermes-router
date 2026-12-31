@@ -38,7 +38,7 @@ def _sink(monkeypatch):
                         raising=True)
     monkeypatch.setattr(DB, "park_anchor_banner", lambda *a, **k: None,
                         raising=True)
-    monkeypatch.setattr(router_core, "peek_pending_swap",
+    monkeypatch.setattr(_pend, "peek_pending_swap",
                         lambda sid: {"task_id": "t-12", "route_id": "r-12",
                                      "mode": "consult", "endpoint": None},
                         raising=True)
@@ -102,3 +102,5 @@ def test_small_advisory_is_not_capped(_sink, monkeypatch):
     assert not [r for r in _sink if r[1] == "anchor_advisory_capped"]
     fired = [r for r in _sink if r[1] == "anchor_route_fired"]
     assert fired and fired[0][2].get("anchor_chars") == len(small)
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

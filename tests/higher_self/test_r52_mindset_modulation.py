@@ -158,7 +158,7 @@ def _pre_run(monkeypatch, content=ADVISORY, orientation=True):
     def _call(endpoint, api_kwargs):
         return (content, 0.0, 10, 5)
 
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call", _call)
     monkeypatch.setattr(anchor_chain, "record_spend", lambda *a, **k: None)
@@ -326,3 +326,5 @@ def test_r53_t9_projection_vector_is_dict_only_no_text_path():
     assert mindset.projection_vector({"scope": 0.4}, _history())["rigour"] is None
     assert mindset.projection_vector({"scope": 1.4, "rigour": 0.0},
                                      _history())["scope"] is None
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

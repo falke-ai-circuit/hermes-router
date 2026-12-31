@@ -94,9 +94,9 @@ def _fixture(monkeypatch, *, acceptance="hedge", post_enrich=True,
     if post_enrich:
         sec["post_enrich"] = True
     monkeypatch.setattr(config_access, "router_section", lambda: dict(sec))
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     from hermes_router.features.detection import domain_gate
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
@@ -271,3 +271,7 @@ def test_audit_verdict_phases_unchanged():
     assert unc.splitlines()[0] == "[EMIT-ENVELOPE/2]"
     assert "uncensored POST assimilation (prior turn)" in unc
     print("M01B28_AP6", len(post), len(pre), len(unc))
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

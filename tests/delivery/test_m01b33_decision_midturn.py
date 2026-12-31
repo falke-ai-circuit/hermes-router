@@ -80,7 +80,7 @@ def _clean(monkeypatch, tmp_path):
     monkeypatch.setattr(decision, "option_quality", lambda *a, **k: (True, ""))
     monkeypatch.setattr(decision, "session_context_before",
                         lambda *a, **k: "")
-    monkeypatch.setattr(router_core, "peek_pending_swap", lambda s: None)
+    monkeypatch.setattr(_pend, "peek_pending_swap", lambda s: None)
     monkeypatch.setattr(ui, "_section",
                         lambda: {"emit_inject_enabled": True,
                                  "emit_inject_max_chars": 8000})
@@ -222,3 +222,5 @@ def test_midturn_seam_injects_decision_block(monkeypatch, _clean):
     print("M01B33_P4", row.get("lane"), row.get("seam"), row.get("trigger"),
           row.get("turn_id"), row.get("call_ordinal"), row["sha8"],
           parity[0]["equal"])
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

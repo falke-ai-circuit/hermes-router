@@ -50,8 +50,8 @@ def _chain():
 def _pre_env(monkeypatch):
     state.clear()
     router_core._test_reset()
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route", "mid_mode": "route"})
     monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain",
                         lambda: _chain())
@@ -105,7 +105,7 @@ def test_b_pre_fires_over_old_cap_and_no_cap_blocked_outcome(monkeypatch,
     assert rec is not None, "no cap may block staging"
 
     seen = []
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async",
                         lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call",
@@ -277,20 +277,20 @@ def test_h_pre_cooldown_gone_second_task_fires_immediately(monkeypatch):
     state.reset_turn_identity(sid)
     route_gate.clear_declared(sid)
     route_gate.clear_turn_claims(sid)
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route", "mid_mode": "route"})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "m")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "m")
     chain = mock.Mock()
     chain.endpoint_for.return_value = mock.Mock(model="frontier-x")
     monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain",
                         lambda: chain)
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda s: None)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda s: None)
     if hasattr(router_core, "pre_cooldown_seconds"):
         # Parent tree only: the suite conftest pins the knob to 0, which would
         # short-circuit the very gate this pin exists to catch. Re-arm it so
@@ -380,3 +380,7 @@ def test_j_work_mass_fires_on_any_turn_number(monkeypatch):
         fired = [kw for ev, kw in saw if ev == "post_reflection_fired"]
         assert fired, (turn, saw)
         assert str(fired[0].get("trigger", "")).startswith("work_mass_"), fired
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

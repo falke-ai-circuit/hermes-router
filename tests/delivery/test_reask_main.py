@@ -319,7 +319,7 @@ def test_g6_the_second_call_resolves_the_main_model_not_the_primary(monkeypatch)
 
     seen = []
     monkeypatch.setattr(config_access, "agent_model", lambda: "MAIN-MODEL")
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER-MODEL")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER-MODEL")
     monkeypatch.setattr(reask, "_main_client",
                         lambda timeout_seconds=30.0: (
                             _FakeClient(USED_BODY, seen), ""))
@@ -708,3 +708,5 @@ def test_the_reask_is_off_by_default(monkeypatch):
     from hermes_router.core import config_access as _ca
     monkeypatch.setattr(_ca, "router_section", lambda: {})
     assert reask.reask_main_enabled() is False
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

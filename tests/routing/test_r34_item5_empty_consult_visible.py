@@ -37,7 +37,7 @@ def _run_empty_consult(monkeypatch, content):
         "route_id": "r-r34-5",
         "session_id": SID,
     }
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async",
                         lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call",
@@ -92,3 +92,5 @@ def test_failure_banner_reaches_a_delivered_body(monkeypatch):
     monkeypatch.setattr(plugin, "_log_route", lambda e, **f: None)
     delivered = debug_banner.consume_parked_banner(SID)
     assert "consult failed" in (delivered or "")
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

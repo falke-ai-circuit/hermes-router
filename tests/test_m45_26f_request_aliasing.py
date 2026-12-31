@@ -44,7 +44,7 @@ def _seam(monkeypatch):
                         lambda seam, event_detail="", **kw: None, raising=True)
     monkeypatch.setattr(plugin, "_tap_provider_failure",
                         lambda *a, **k: None, raising=True)
-    monkeypatch.setattr(router_core, "peek_pending_swap",
+    monkeypatch.setattr(_pend, "peek_pending_swap",
                         lambda sid: {"task_id": "t-26f", "route_id": "r-26f",
                                      "task": "brief", "mode": "consult",
                                      "orientation": True},
@@ -136,3 +136,5 @@ def test_frame_reaches_the_consult_not_the_fallback(_seam, monkeypatch):
                             session_id=SID)
     assert got["last"] == BRIEF     # frame is built INSIDE the real function;
     assert _last_user(seen["msgs"]) == BRIEF
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

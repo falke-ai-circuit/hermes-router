@@ -176,7 +176,7 @@ def _anchor_rec(monkeypatch, ep, mode, session_id=SID):
     rec = {"task_id": "t-r9", "lane": "complexity", "mode": mode,
            "endpoint": ep, "route_id": "r-r9", "session_id": session_id,
            "orientation": mode == router_core.MODE_CONSULT}
-    monkeypatch.setattr(router_core, "pending_model_swap",
+    monkeypatch.setattr(_pend, "pending_model_swap",
                         lambda sid: rec)
     monkeypatch.setattr(router_core, "store_consult_result",
                         lambda *a, **kw: None)
@@ -266,7 +266,7 @@ def test_r9_7_decision_banner_missing_row_is_loud():
 
 def test_r9_8_decision_frontier_cofire_both_deliver(r9_reset, monkeypatch):
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     v3_calls = []
@@ -337,3 +337,5 @@ def test_r9_5_no_billed_consult_without_ledger_row(r9_reset, monkeypatch):
     rows = [r for r in decision.ledger_recent(limit=50)
             if r.get("trigger") == "frontier_consult"]
     assert len(rows) == 1
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

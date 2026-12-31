@@ -36,11 +36,11 @@ def _reset(monkeypatch):
         "classification": {"pre_classify": True, "post_classify": True, "match_threshold": 1},
         "log_routes": False,
     }, raising=False)
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
     # legacy-route semantics for the pre/mid gates (defaults moved to off in
     # v3.6.1 per Goran's completion-audit ruling; these tests encode the
     # legacy routing table and opt into it explicitly).
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route", "mid_mode": "route"})
     _chain = _test_anchor_chain()
     monkeypatch.setattr(router_core.anchor_chain, "load_anchor_chain", lambda: _chain)
@@ -83,14 +83,14 @@ def test_routing_table_routine_ask_passes_through():
 
 
 def test_intensity_l0_off_no_route(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     d = router_core.dispatch(PLAN_ASK, session_id="l0", model="m")
     assert d.lane == router_core.LANE_UNCENSORED
     assert d.mode == router_core.MODE_FLASH_DIRECT
 
 
 def test_intensity_l1_manual_only(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 1)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 1)
     d = router_core.dispatch(PLAN_ASK, session_id="l1", model="m")
     assert d.mode == router_core.MODE_FLASH_DIRECT
     # explicit override still routes at L1
@@ -100,7 +100,7 @@ def test_intensity_l1_manual_only(monkeypatch):
 
 
 def test_intensity_l2_conservative_planning_only(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 2)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 2)
     # planning ask routes
     d = router_core.dispatch(PLAN_ASK, session_id="l2a", model="m")
     assert d.lane == router_core.LANE_COMPLEXITY
@@ -110,7 +110,7 @@ def test_intensity_l2_conservative_planning_only(monkeypatch):
 
 
 def test_intensity_l3_aggressive_debug_and_cross_file(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
     d = router_core.dispatch(CROSS_ASK, session_id="l3a", model="m")
     assert d.lane == router_core.LANE_COMPLEXITY
     d2 = router_core.dispatch(PLAN_ASK, session_id="l3b", model="m")
@@ -131,7 +131,7 @@ def test_stage1_clear_match_skips_aux():
 
 
 def test_stage2_runs_on_borderline_only(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
     weak = "look at this weird error result sometime"  # 1 debug hit -> borderline at L3
     v, sig = complexity.stage1_verdict(weak, 3)
     assert v == "borderline"
@@ -220,7 +220,7 @@ def test_pre_middleware_dispatcher_logs_and_stages(monkeypatch):
     # a single short turn stages like any other — no floor knob to switch off.
     from hermes_router import config_access
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
     req = {"model": "m", "messages": [{"role": "user", "content": PLAN_ASK}]}
     with mock.patch.object(plugin.router, "call") as venice:
         result = plugin.on_llm_request(request=req, original_request=req, session_id="pm1")
@@ -324,3 +324,5 @@ def test_route_decision_dataclass_fields():
         assert hasattr(d, f)
     assert d.ts > 0
     assert d.route_id
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

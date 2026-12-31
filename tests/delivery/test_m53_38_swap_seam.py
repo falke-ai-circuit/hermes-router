@@ -115,9 +115,9 @@ def seam(monkeypatch, tmp_path):
     from hermes_router import debug_banner as _dbg
     monkeypatch.setattr(_dbg, "_banner_section",
                         lambda: {"debug_banner": 1, "banner_in_body": True})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     monkeypatch.setattr(domain_gate, "read", lambda *_a, **_k: _gate())
@@ -248,3 +248,7 @@ def test_d_genuine_render_is_still_marked_rendered(seam):
     route_gate.mark_shadow_rendered(sid, body=RENDER)
     assert (route_gate.claim_state(sid) or {}).get("rendered") is True, \
         "a genuine 1000+/1200+ render must keep its flag"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

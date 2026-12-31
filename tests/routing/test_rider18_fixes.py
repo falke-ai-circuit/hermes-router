@@ -102,7 +102,7 @@ def _run_turn(monkeypatch, tmp_path, text, anchor=None):
 
 
 def _dec_cfg(monkeypatch):
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
@@ -272,3 +272,5 @@ def test_catalog_cache_lane_scoped_and_corrupt_safe(monkeypatch, tmp_path):
                         lambda lane: {"nous": provider_prices.NOUS_MODELS_URL}
                         if lane == "frontier" else {})
     assert provider_prices.provider_catalog_entries("frontier") == ()
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

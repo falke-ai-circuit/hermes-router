@@ -120,7 +120,7 @@ def test_request_routing_never_denied_by_spend(monkeypatch, caps_tmp):
 def test_declare_then_gate_claims_and_stages_swap(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append((sid, rd)) or {"route_id": rd.route_id})
     dispatch_calls = []
@@ -145,7 +145,7 @@ def test_declared_shadow_stages_render_lane_not_anchor_swap(monkeypatch, caps_tm
     chain is reserved for higher lanes)."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     _rr(lane="shadow")
@@ -205,3 +205,5 @@ def test_action_counts_increment():
     _rr(lane="shadow")  # deduped second call still counts the action fire
     after = dict(router_tools._COUNTERS)
     assert after.get("request_routing", 0) - before.get("request_routing", 0) == 2
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

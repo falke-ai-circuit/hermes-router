@@ -54,7 +54,7 @@ def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "_log_route",
                         lambda e, **f: LOGGED.append((e, dict(f))))
     monkeypatch.setattr(decision, "_cfg", lambda: dict(decision.DEFAULTS))
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: dict(decision.DEFAULTS))
     monkeypatch.setattr("hermes_router.core.usage_ledger.estimate_cost",
                         lambda *a, **k: 0.0, raising=True)
@@ -82,7 +82,7 @@ def _reset(monkeypatch, tmp_path):
 def _enable(monkeypatch, **over):
     cfg = _v3_cfg(**over)
     monkeypatch.setattr(decision, "_cfg", lambda: cfg)
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: cfg)
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: cfg)
     return cfg
 
 
@@ -386,3 +386,5 @@ def test_openrouter_jev_path_unregressed(_reset, monkeypatch):
     assert reason == "ok" and len(calls) == 1
     assert meta["model"] == "typesafe/jev-router@pinned"
     assert json.loads(content)["choice"] == "opt-2"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

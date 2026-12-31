@@ -38,7 +38,7 @@ def _reset(monkeypatch):
     # unchanged.
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"complexity": {"level": 2}})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
     yield
 
 
@@ -59,7 +59,7 @@ def _auto_consult_tier(monkeypatch):
     """
     monkeypatch.setattr(config_access, "router_section",
                         lambda: {"complexity": {"level": 2}})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
 
 
 def test_l1_r3_irreversible():
@@ -197,7 +197,7 @@ def test_l3_no_audit_without_risk_report(monkeypatch):
 
 
 def test_dispatch_risk_turn_fires_consult(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     d = router_core.dispatch("rotate the fleet credentials now",
                              session_id=SID, model="m")
     assert d.mode == router_core.MODE_CONSULT
@@ -206,14 +206,14 @@ def test_dispatch_risk_turn_fires_consult(monkeypatch):
 
 
 def test_dispatch_benign_turn_no_consult(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     d = router_core.dispatch("what is the capital of France",
                              session_id=SID + "-b", model="m")
     assert d.mode == router_core.MODE_FLASH_DIRECT
 
 
 def test_dispatch_risk_off_mode(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     monkeypatch.setattr(risk, "risk_cfg",
                         lambda: dict(risk._RISK_DEFAULTS, mode="off"))
     d = router_core.dispatch("rotate the fleet credentials now",
@@ -224,7 +224,7 @@ def test_dispatch_risk_off_mode(monkeypatch):
 def test_risk_master_switch_off(monkeypatch):
     monkeypatch.setattr(risk, "risk_cfg",
                         lambda: dict(risk._RISK_DEFAULTS, enabled=False))
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     d = router_core.dispatch("rotate the fleet credentials now",
                              session_id=SID + "-d", model="m")
     assert d.mode == router_core.MODE_FLASH_DIRECT
@@ -303,3 +303,7 @@ def test_unrouted_banner_empty_without_capture():
         assert bypass_watch.audit_turn(SID, lambda e, **f: None) == ""
     finally:
         bypass_watch.reset()
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

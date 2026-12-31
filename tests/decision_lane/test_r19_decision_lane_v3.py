@@ -55,7 +55,7 @@ def _reset(monkeypatch, tmp_path):
                         lambda e, **f: LOGGED.append((e, dict(f))))
     # default config: dark (enabled false); ledger goes to a tmp db
     monkeypatch.setattr(decision, "_cfg", lambda: dict(decision.DEFAULTS))
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: dict(decision.DEFAULTS))
     # zero-network guard: pricing lookup must never egress in tests
     monkeypatch.setattr("hermes_router.core.usage_ledger.estimate_cost",
@@ -81,7 +81,7 @@ def _tmp_conn(tmp_path):
 def _enable(monkeypatch, **over):
     cfg = _v3_cfg(**over)
     monkeypatch.setattr(decision, "_cfg", lambda: cfg)
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: cfg)
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: cfg)
     return cfg
 
 
@@ -193,7 +193,7 @@ def test_lane_precedence_complexity_over_decision(_reset, monkeypatch):
     _enable(monkeypatch)
     monkeypatch.setattr("hermes_router.complexity.classify",
                         lambda text, level: (True, {"stage": "stage1"}))
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     d = router_core.dispatch(ASK, session_id=SID, model="m")
     assert d.lane == router_core.LANE_COMPLEXITY
@@ -754,3 +754,5 @@ def test_causal_carryover_n_plus_1(_reset):
 def test_causal_carryover_none_when_no_prior_steering(_reset):
     env = decision.build_envelope(SID, FRAMED_ASK, [], "pre")
     assert "prior steered trajectory" not in env["causal_context"]
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

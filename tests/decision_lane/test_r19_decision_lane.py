@@ -38,7 +38,7 @@ def _reset(monkeypatch):
                         lambda e, **f: LOGGED.append((e, dict(f))))
     # decision block default: enabled false (v0 dark) — tests opt in explicitly
     monkeypatch.setattr(decision, "_cfg", lambda: dict(decision.DEFAULTS))
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: dict(decision.DEFAULTS))
     yield
     decision.reset_limits()
@@ -48,7 +48,7 @@ def _reset(monkeypatch):
 def _enable(monkeypatch, **over):
     cfg = _enabled_cfg(**over)
     monkeypatch.setattr(decision, "_cfg", lambda: cfg)
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: cfg)
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: cfg)
     return cfg
 
 
@@ -79,10 +79,10 @@ def test_default_off_no_route(_reset):
 
 
 def test_lane_enabled_requires_explicit_true(_reset, monkeypatch):
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"level": 2})  # present but not enabled
     assert router_core._lane_enabled(router_core.LANE_DECISION) is False
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: {"enabled": True})
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: {"enabled": True})
     assert router_core._lane_enabled(router_core.LANE_DECISION) is True
 
 
@@ -442,3 +442,5 @@ def test_no_frame_suppressed(_reset, monkeypatch):
     assert esc is None
     recs = _logged("decision_suppressed")
     assert recs and recs[-1].get("reason") == "no_frame"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

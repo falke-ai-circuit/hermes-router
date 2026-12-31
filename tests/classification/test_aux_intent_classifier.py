@@ -352,3 +352,5 @@ def test_quote_blocks_stripped_from_payload(monkeypatch):
     assert "flag: shadow" not in p
     assert "consult the frontier" in p
     assert len(p) <= ic.PAYLOAD_CAP_CHARS
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

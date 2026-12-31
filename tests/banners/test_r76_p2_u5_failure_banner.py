@@ -55,7 +55,7 @@ def test_the_failure_path_parks_the_frozen_string(monkeypatch):
     rec = {"task_id": "t-u5", "lane": "complexity",
            "mode": router_core.MODE_CONSULT, "endpoint": ep, "route_id": "r-u5",
            "orientation": True, "reason": "complexity_orientation"}
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(router_core, "store_consult_result", lambda *a, **kw: None)
     chain = anchor_chain.load_anchor_chain()
     monkeypatch.setattr(anchor_chain, "load_anchor_chain", lambda *a, **kw: chain)
@@ -189,3 +189,5 @@ def test_the_normal_shape_is_untouched_by_the_new_keyword():
                                         10, 5, 0.000001, 0.3, level=1)
     assert " | tok 10/5 | " in normal and normal.endswith("$0.00000")
     assert debug_banner.BANNER_TAIL not in normal.rsplit("| tok", 1)[-1].rstrip()
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

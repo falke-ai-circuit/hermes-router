@@ -91,9 +91,9 @@ def _seam_fixture(monkeypatch, knob=True):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section", lambda: dict(section))
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     monkeypatch.setattr(domain_gate, "read",
@@ -277,3 +277,7 @@ def test_p7_mark_recovered_precedes_reask(monkeypatch):
     assert names == ["mark_recovered", "tailored_reask"], order
     assert order[0][1] == "m91-p7"
     assert order[0][2] == RECOVERED
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

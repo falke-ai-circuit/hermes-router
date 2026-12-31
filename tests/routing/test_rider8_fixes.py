@@ -133,11 +133,11 @@ def test_compound_turn_fires_both_lanes(monkeypatch):
         fired["decision"] += 1
 
     monkeypatch.setattr(dec, "handle_decision_v3", _fake_hdv3)
-    monkeypatch.setattr(rc, "_lane_enabled", lambda lane: True)
+    monkeypatch.setattr(_orch, "_lane_enabled", lambda lane: True)
     monkeypatch.setattr(rc.complexity, "classify",
                         lambda text, level: (True, {"stage1": "stage1"}))
-    monkeypatch.setattr(rc, "_complexity_level", lambda: 2)
-    monkeypatch.setattr(rc, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 2)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     import sys as _sys
     import types as _types
@@ -145,8 +145,8 @@ def test_compound_turn_fires_both_lanes(monkeypatch):
         "hermes_router.decision_head")
     _dh.configured_backend = lambda: "heuristic"
     _sys.modules["hermes_router.decision_head"] = _dh
-    monkeypatch.setattr(rc, "_is_verify_class_exempt", lambda text: False)
-    monkeypatch.setattr(rc, "_is_system_injected_turn", lambda text: False)
+    monkeypatch.setattr(_orch, "_is_verify_class_exempt", lambda text: False)
+    monkeypatch.setattr(_orch, "_is_system_injected_turn", lambda text: False)
     rd = rc.dispatch(
         "This is urgent and complex, review the whole module structure "
         "carefully AND decide this: Option A refactor. Option B keep. "
@@ -159,9 +159,11 @@ def test_compound_turn_fires_both_lanes(monkeypatch):
 def test_plain_manual_ask_unchanged(monkeypatch):
     from hermes_router import router_core as rc
 
-    monkeypatch.setattr(rc, "_lane_enabled", lambda lane: True)
-    monkeypatch.setattr(rc, "_complexity_level", lambda: 0)
+    monkeypatch.setattr(_orch, "_lane_enabled", lambda lane: True)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 0)
     rd = rc.dispatch("decide this: Option A x. Option B y. Pick.",
                      session_id="r8sess-manual", model="m")
     assert rd.lane == rc.LANE_DECISION
     assert rd.mode == rc.MODE_DECISION_SCORE
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

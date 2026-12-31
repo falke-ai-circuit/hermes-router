@@ -212,8 +212,7 @@ def test_m3_frontier_mid_row(monkeypatch):
                         raising=True)
     monkeypatch.setattr(DB, "park_anchor_banner", lambda *a, **k: None,
                         raising=True)
-    monkeypatch.setattr(
-        router_core, "peek_pending_swap",
+    monkeypatch.setattr(router_core, "peek_pending_swap",
         lambda s: {"task_id": "t-1", "route_id": "r-1", "mode": "consult",
                    "endpoint": None}, raising=True)
     monkeypatch.setattr(dmt, "flush_and_scan", lambda s, req: [], raising=True)
@@ -280,3 +279,5 @@ def test_m5_completion_verdict_rides_next_call_audit_row(monkeypatch):
            if c["lane"] == "audit" and c["turn"] == 9]
     assert cap and cap[0]["sha8"] == row["sha8"]
     ca.consume_verdict(sid)
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

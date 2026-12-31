@@ -50,9 +50,9 @@ def _reset(monkeypatch):
         "classification": {"pre_classify": True, "post_classify": True, "match_threshold": 1},
         "log_routes": False,
     }, raising=False)
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
     # legacy pre/mid route semantics (v3.6.1 defaults moved to off)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route", "mid_mode": "route"})
     monkeypatch.setattr(plugin, "_log_route", _capture_log)
     _chain = _test_anchor_chain()
@@ -241,3 +241,5 @@ def test_pre_middleware_second_new_ask_routes_normally(monkeypatch):
     assert skips == []
     assert router_core.peek_pending_swap("s6") is not None
     router_core.pending_model_swap("s6")
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

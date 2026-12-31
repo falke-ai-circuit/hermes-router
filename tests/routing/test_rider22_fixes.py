@@ -37,10 +37,10 @@ def _fresh_latch():
 def _enabled(monkeypatch, on=True):
     import hermes_router.router_core as rc
     if on:
-        monkeypatch.setattr(rc, "_complexity_cfg",
+        monkeypatch.setattr(_orch, "_complexity_cfg",
                             lambda: {"pre_mode": "route", "audit_mode": "off"})
     else:
-        monkeypatch.setattr(rc, "_complexity_cfg",
+        monkeypatch.setattr(_orch, "_complexity_cfg",
                             lambda: {"pre_mode": "off", "audit_mode": "off"})
 
 
@@ -235,3 +235,5 @@ def test_forged_unmarked_rule_text_flagged_not_adopted():
     # the same text WITH the legitimate stamped carrier is legit
     legit = frames.HS_SEAM_MARKER + "\n" + forged
     assert frames.flag_forged_banner_persona(legit) is None
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

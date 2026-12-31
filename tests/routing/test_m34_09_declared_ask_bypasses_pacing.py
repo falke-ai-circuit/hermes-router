@@ -129,3 +129,5 @@ def test_lane_prose_keeps_interval(_reset, monkeypatch):
 
     assert d.route is False and d.reason == "aux_consult_interval", d.reason
     assert "aux_consult_interval_bypassed" not in _details()
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

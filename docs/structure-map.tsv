@@ -68,7 +68,7 @@ render_payload.py	pipeline/emit/render_payload.py	ALIGN-LATER
 risk.py	pipeline/detect/risk.py	ALIGN-LATER	
 route_gate.py	pipeline/route/cascade.py	ALIGN-LATER	
 router.py	lanes/uncensored/render.py	ALIGN-LATER	
-router_core.py	SPLIT per E9-E14 (S5 spec table)	DELETE	
+router_core.py	SPLIT per E9-E14 (S5 spec table)	DELETE	M04-07D S5 step 3: 22 orchestration rows -> pipeline/orchestrate.py, 5 pending rows -> pipeline/route/pending.py; router_core.py is a delegating shim (127 test modules import it); consult rows + knobs wrappers stay until steps 4-5
 semantic_classifier.py	pipeline/detect/semantic_classifier.py	ALIGN-LATER	
 session_lease.py	kernel/state/lease.py	ALIGN-LATER	
 suggestions.py	kernel/state/suggestions.py	ALIGN-LATER	
@@ -192,3 +192,5 @@ tools/split_decision.py	tools/split_decision.py	NEW	M04-01C one-shot splitter th
 kernel/config/access.py	kernel/config/access.py	KEEP	M04-01D S3 (M04-01R option B) moved from core/config_access.py; core path is a sys.modules alias shim
 kernel/contracts/persona_card.py	kernel/contracts/persona_card.py	KEEP	M04-01D S3 moved from persona_card.py (row 52); root path is a delegating shim
 kernel/contracts/instinct_frame.py	kernel/contracts/instinct_frame.py	KEEP	M04-01D S3 moved from instinct_frame.py (row 45); root path is a delegating shim
+pipeline/orchestrate.py	pipeline/orchestrate.py	KEEP	M04-07D S5 step 3 (ruling M04-07AR §a): 22 orchestration rows moved from router_core.py (dispatch, RouteDecision, task state, refusal ring, E12 frames rows); AttestationArmed port bound via set_attestation_armed_port
+pipeline/route/pending.py	pipeline/route/pending.py	KEEP	M04-07D S5 step 3 (ruling M04-07AR §a): 5 pending-swap rows moved from router_core.py + swap state (§a.2); AnchorChain port bound via set_anchor_chain_port

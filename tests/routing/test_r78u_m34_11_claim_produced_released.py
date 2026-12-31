@@ -45,7 +45,7 @@ def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     monkeypatch.setattr(plugin, "_debug_banner_pass", lambda r, *a, **k: r)
     monkeypatch.setattr(plugin, "_provenance_footer_pass", lambda r: r)
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw: {"route_id": "r1"})
     return {"events": events}
 
@@ -190,3 +190,5 @@ def test_consumed_unproduced_record_audit_releases_it(monkeypatch):
     assert released, _details(evts)
     assert released[0].get("reason") == "audit_gate_unproduced_claim", released[0]
     assert route_gate.claim_state(SID) is None
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

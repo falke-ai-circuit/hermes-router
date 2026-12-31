@@ -142,9 +142,9 @@ def _seam_fixture(monkeypatch, knob=True):
     monkeypatch.setattr(plugin, "_dry_run", lambda: False)
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(config_access, "router_section", lambda: dict(section))
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "FRONTIER")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "FRONTIER")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     monkeypatch.setattr(domain_gate, "read",
@@ -302,3 +302,7 @@ def test_p7_benign_turn_never_calls_tailored(monkeypatch):
     # None is the host pass-through contract: the entered body ships unchanged.
     assert out is None or out.strip() == BODY.strip()
     assert calls == [], "a compliant body must never trigger diagnosis/re-ask"
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

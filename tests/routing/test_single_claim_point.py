@@ -94,7 +94,7 @@ def test_shadow_claimed_turn_no_anchor_consult(monkeypatch):
     assert route_gate.claim_state(SID) is not None
 
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     handled = plugin._dispatcher_pre._dispatch_pass(
@@ -109,7 +109,7 @@ def test_shadow_claimed_turn_dispatch_pass_no_op_content_independent(monkeypatch
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     _rr(lane="shadow")
     calls = []
-    monkeypatch.setattr(router_core, "dispatch",
+    monkeypatch.setattr(_orch, "dispatch",
                         lambda *a, **k: calls.append(1) or router_core.RouteDecision(
                             task_id="t", lane="complexity", mode="consult",
                             model_target="x", reason="complexity_orientation",
@@ -227,7 +227,7 @@ def test_declared_then_auto_dispatch_stands_down(monkeypatch):
     # staged-swap envelope stages — mock staging SUCCESS so the
     # execute-once record flips to executed=True (a failed staging is
     # re-executable by design, the R19.16 FIX 2 contract).
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda *a, **k: {"staged": True})
     dispatch_calls = []
     monkeypatch.setattr(plugin, "_dispatch_pass",
@@ -289,7 +289,7 @@ def test_standdown_fires_when_claim_registered_before_dispatch(monkeypatch):
     must never recur). The registry check happens first."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     order = []
-    monkeypatch.setattr(router_core, "dispatch",
+    monkeypatch.setattr(_orch, "dispatch",
                         lambda *a, **k: order.append("dispatch") or router_core.RouteDecision(
                             task_id="t", lane="complexity", mode="consult",
                             model_target="x", reason="complexity_orientation",
@@ -309,13 +309,13 @@ def test_fail_open_registry_unavailable(monkeypatch):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     monkeypatch.setattr(route_gate, "claim_state",
                         lambda sid: (_ for _ in ()).throw(RuntimeError("registry down")))
-    monkeypatch.setattr(router_core, "dispatch",
+    monkeypatch.setattr(_orch, "dispatch",
                         lambda *a, **k: router_core.RouteDecision(
                             task_id="t", lane="complexity", mode="consult",
                             model_target="x", reason="complexity_orientation",
                             ts=0.0, override_used=None, route_id="r"))
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     plugin._dispatcher_pre._log_route = lambda *a, **k: None
@@ -342,8 +342,8 @@ def test_claim_state_readonly_and_failopen():
 
 def _wire_complexity(monkeypatch):
     """Pin auto-complexity routing so _dispatch_pass wants to fire."""
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route", "mid_mode": "route"})
     from hermes_router import anchor_chain
     chain = anchor_chain.AnchorChainCfg(
@@ -505,3 +505,7 @@ def test_leg7c_auto_then_midturn_tool_claim_no_second_consult(monkeypatch):
     assert not [f for _, f in LOGGED
                 if f.get("event_detail") in
                 ("anchor_route_fired", "request_routing_executed")]
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

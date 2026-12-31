@@ -83,7 +83,7 @@ def _reset(monkeypatch):
 def test_declared_user_stamps_user_tag(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     d = route_gate.claim_pass("ask your higher self: what is one blind spot?",
@@ -96,7 +96,7 @@ def test_declared_user_stamps_user_tag(monkeypatch, caps_tmp):
 def test_declared_agent_stamps_agent_tag(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     _rr(lane="shadow")
@@ -133,7 +133,7 @@ def test_unclaimed_task_defaults_auto():
 def test_anchor_this_user_phrase_tags_user(monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     d = route_gate.claim_pass("anchor this: what is one blind spot?", SID,
@@ -153,7 +153,7 @@ def test_usage_ledger_record_carries_resolved_initiator(tmp_path, monkeypatch,
     initiator — asserted on the ledger record content."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     route_gate.claim_pass("ask your higher self: blind spots?", SID, "minimax-m3")
@@ -174,7 +174,7 @@ def test_usage_ledger_record_carries_resolved_initiator(tmp_path, monkeypatch,
 def test_declared_agent_bills_agent_tag(tmp_path, monkeypatch, caps_tmp):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     _rr(lane="higher-pre")
@@ -202,4 +202,4 @@ def test_consult_meta_initiator_unclaimed_is_auto(tmp_path, monkeypatch):
     # The meta contract: initiator present, defaulting via the resolver
     assert completion_audit is not None  # import-path sanity
 
-
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

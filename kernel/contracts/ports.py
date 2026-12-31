@@ -38,3 +38,34 @@ class ShownSha(Protocol):
 
     def __call__(self, lane: str, material: str, session_id: str = "",
                  blocks: Optional[Sequence[str]] = None) -> str: ...
+
+@runtime_checkable
+class AttestationArmed(Protocol):
+    """Attestation-pilot arming reader (r8 E10; ruling M04-07AR §e).
+
+    Implemented by the composition root (gate/registration.py::
+    _wire_attestation_armed_port) over passes/dispatcher_pre.py::
+    attestation_armed(). Replaces the `from .passes import dispatcher_pre`
+    upward import that pipeline/orchestrate.py::_route_independence_armed used
+    to make. Returns True when the profile is inside the armed pilot; False is
+    the unarmed / unreadable answer (fail-closed: an unreadable arming reads
+    UNARMED)."""
+
+    def __call__(self) -> bool: ...
+
+
+@runtime_checkable
+class AnchorChain(Protocol):
+    """Anchor-chain reads for pipeline/route/pending.py (ruling §e).
+
+    Implemented by the composition root (gate/registration.py::
+    _wire_anchor_chain_port) over anchor_chain.py, resolved at CALL time so a
+    test monkeypatch on anchor_chain.load_anchor_chain still bites.
+
+    primary_model() -> the anchor chain's primary model id, or None when no
+    chain / no primary endpoint is configured. configured() -> True when an
+    anchor chain is configured and carries a primary endpoint."""
+
+    def primary_model(self) -> Optional[str]: ...
+
+    def configured(self) -> bool: ...

@@ -91,9 +91,9 @@ def rows(monkeypatch):
     monkeypatch.setattr(plugin, "_log_route", _cap)
     monkeypatch.setattr(att, "retry_once", lambda *a, **k: None)
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "_primary_model", lambda: "z-ai/glm-5.3")
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_pend, "_primary_model", lambda: "z-ai/glm-5.3")
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     monkeypatch.setattr(domain_gate, "start", lambda *a, **k: None)
     yield captured
@@ -251,3 +251,7 @@ def test_control_no_render_keeps_the_unavailability_stamp(rows, monkeypatch):
     tokens = _acceptances(rows)
     assert UNAVAILABLE in tokens, tokens
     assert _events(rows, "declaration_enforced_miss")
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

@@ -122,3 +122,5 @@ def test_state_bounded_256(_reset, monkeypatch):
                             raising=False)
         route_gate._aux_intent_decision("text", sid)
     assert len(route_gate._AUX_CONSULT_LAST) <= 256
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

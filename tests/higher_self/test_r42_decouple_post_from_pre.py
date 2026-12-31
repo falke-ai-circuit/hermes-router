@@ -159,14 +159,14 @@ def test_a_session_pays_the_work_mass_consult_once(monkeypatch):
 
 
 def test_work_mass_knob_clamps(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"work_mass_min_tools": 1,
                                  "work_impact_min_files": 999,
                                  "work_impact_min_mutations": 0})
     assert ca.work_mass_min_tools() == 10
     assert ca.work_impact_min_files() == 100
     assert ca.work_impact_min_mutations() == 1
-    monkeypatch.setattr(router_core, "_complexity_cfg", lambda: {})
+    monkeypatch.setattr(_orch, "_complexity_cfg", lambda: {})
     assert ca.work_mass_min_tools() == 40
     assert ca.work_impact_min_files() == 5
     assert ca.work_impact_min_mutations() == 10
@@ -298,3 +298,5 @@ def test_pre_payload_still_advises_the_approach_not_the_answer():
     assert "do not comment on answer" in low
     post = ca._audit_payload(ASK, "WROTE THE THING", LONG_RESP, 2400)[1]["content"]
     assert "FINAL RESPONSE ABOUT TO BE DELIVERED" in post
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

@@ -131,7 +131,7 @@ def test_anchored_failure_logs_route_skipped(r16_reset, monkeypatch):
 
 
 def _dec_cfg(monkeypatch):
-    monkeypatch.setattr(router_core, "_decision_cfg",
+    monkeypatch.setattr(_orch, "_decision_cfg",
                         lambda: {"enabled": True, "level": 3})
     monkeypatch.setattr(decision, "_cfg",
                         lambda: {"enabled": True, "level": 3})
@@ -254,7 +254,7 @@ def test_second_identical_manual_ask_consults_nothing(r16_reset, ledger_tmp,
             "suite before committing. Option B: commit first and let the "
             "suite catch it. Which and why?")
     _dec_cfg = {"enabled": True, "level": 3}
-    monkeypatch.setattr(router_core, "_decision_cfg", lambda: _dec_cfg)
+    monkeypatch.setattr(_orch, "_decision_cfg", lambda: _dec_cfg)
     monkeypatch.setattr(decision, "_cfg", lambda: _dec_cfg)
     anchored = []
     monkeypatch.setattr(anchor_exec, "anchored_call",
@@ -470,3 +470,5 @@ def test_anchor_retry_parks_verdict_banner(r16_reset, monkeypatch):
     parked = DB.consume_parked_banner(SID)
     assert parked and "RETRY VERDICT" in parked, parked
     assert "consult_retry" in parked
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

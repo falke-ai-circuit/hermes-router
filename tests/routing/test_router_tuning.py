@@ -20,8 +20,8 @@ PLAN_ASK = ("Design a migration strategy across multiple services with "
 # ---------------------------------------------------------------- A1 -------
 
 def test_verify_exempt_skips_pre_on_imperative_confirm(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     d = router_core.dispatch("Put all on L2", session_id="vx1", model="m")
     assert d.lane == router_core.LANE_UNCENSORED
@@ -32,8 +32,8 @@ def test_verify_exempt_skips_pre_on_imperative_confirm(monkeypatch):
 
 
 def test_verify_exempt_covers_typos(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     # "is X (ok|on|active|enabled)" arm matches even with minor typos in the tail
     d = router_core.dispatch("is the L2 runner actve", session_id="vx3", model="m")
@@ -41,8 +41,8 @@ def test_verify_exempt_covers_typos(monkeypatch):
 
 
 def test_verify_exempt_does_not_skip_analysis_asks(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     # Exempt classifier must reject every analysis-dim ask...
     for ask in ("why did you pick glm 5.3",
@@ -56,8 +56,8 @@ def test_verify_exempt_does_not_skip_analysis_asks(monkeypatch):
 
 
 def test_verify_exempt_override_still_anchors(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_level", lambda: 3)
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_level", lambda: 3)
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"pre_mode": "route"})
     _chain = mock.Mock()
     _ep = mock.Mock(model="frontier-x")
@@ -137,7 +137,7 @@ def test_bounded_replay_default_24():
 
 
 def test_bounded_replay_config_override_still_works(monkeypatch):
-    monkeypatch.setattr(router_core, "_complexity_cfg",
+    monkeypatch.setattr(_orch, "_complexity_cfg",
                         lambda: {"bounded_replay": {"last_n_turns": 8}})
     cfg = anchor_exec._bounded_replay_cfg()
     assert cfg["last_n_turns"] == 8
@@ -263,3 +263,5 @@ def test_consult_resets_audit_counter():
     assert plugin.state.substantive_turn_count(sid) == 2
     plugin.state.reset_substantive_turn(sid)
     assert plugin.state.substantive_turn_count(sid) == 0
+
+from hermes_router.pipeline import orchestrate as _orch  # noqa: E402,F401  M04-07D patch redirect

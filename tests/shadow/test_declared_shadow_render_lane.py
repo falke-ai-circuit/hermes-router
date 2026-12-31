@@ -56,7 +56,7 @@ def test_declared_shadow_renders_not_anchor_consult(_reset, monkeypatch):
     NO frontier anchor swap is staged (tokens.jsonl anchor consult must not
     exist for this claim)."""
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     ask = "ask your higher self: what is one blind spot about this plan?"
@@ -83,7 +83,7 @@ def test_declared_higher_pre_still_stages_anchor(_reset, monkeypatch):
     """Declared higher-pre keeps the frontier anchor envelope (unchanged
     behavior — the leg-8 shadow branch must not touch it)."""
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     ask = "ask your higher self: what is one blind spot about this plan?"
@@ -148,3 +148,5 @@ def test_declared_shadow_render_spend_carries_initiator(_reset, monkeypatch):
             if r.get("lane") == "render" and r.get("session_id") == SID]
     assert len(recs) == 1
     assert recs[0].get("initiator") == "agent"  # _declare_shadow = agent tool
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

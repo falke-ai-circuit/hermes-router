@@ -40,7 +40,7 @@ def _run(monkeypatch, user_text, orientation=True):
         "session_id": SID,
         "orientation": orientation,
     }
-    monkeypatch.setattr(router_core, "pending_model_swap", lambda sid: rec)
+    monkeypatch.setattr(_pend, "pending_model_swap", lambda sid: rec)
     monkeypatch.setattr(anchor_exec, "_retry_anchored_async", lambda *a, **k: None)
     monkeypatch.setattr(anchor_exec, "anchored_call",
                         lambda endpoint, api_kwargs: (CONTENT, 0.0, 10, 5))
@@ -85,3 +85,5 @@ def test_plain_consultation_not_framed(monkeypatch):
                orientation=False)
     assert out[1].get("kind") == "consultation"
     assert "instruction" not in out[1]
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect

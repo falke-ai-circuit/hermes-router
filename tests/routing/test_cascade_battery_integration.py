@@ -104,7 +104,7 @@ def test_on_demand_matrix_kill_switch_off_blocks_all_lanes(monkeypatch, caps_tmp
 def test_on_demand_matrix_shadow_lane_claims(monkeypatch, caps_tmp, model):
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     _rr(lane="shadow")
@@ -120,7 +120,7 @@ def test_on_demand_higher_post_claim_consumed_without_pre_envelope(monkeypatch, 
     still stages (frontier endpoint via anchor lane) — orientation OFF."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
     staged = []
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw:
                         staged.append(rd) or {"route_id": rd.route_id})
     _rr(lane="higher-post")
@@ -164,7 +164,7 @@ def test_consult_output_carries_higher_self_frame(monkeypatch, caps_tmp):
         captured["frame"] = HS_ORIENTATION_MARKER if rd.orientation else ""
         return {"route_id": rd.route_id}
 
-    monkeypatch.setattr(router_core, "stage_model_swap", _fake_stage)
+    monkeypatch.setattr(_pend, "stage_model_swap", _fake_stage)
     _rr(lane="higher-pre")
     d = route_gate.claim_pass("ask for orientation", SID, "minimax-m3")
     assert d.route is True
@@ -197,7 +197,7 @@ def test_double_declare_agent_then_user_via_middleware(monkeypatch, caps_tmp):
     """Agent request_routing THEN user phrase in the same turn: ONE claim,
     the user phrase dedupes into the agent's claim (H7.5)."""
     monkeypatch.setattr(config_access, "router_section", lambda: {})
-    monkeypatch.setattr(router_core, "stage_model_swap",
+    monkeypatch.setattr(_pend, "stage_model_swap",
                         lambda sid, rd, role="primary", **kw: {"route_id": rd.route_id})
     # Leg 8: the declared shadow claim executes via the render chain — stub
     # the ladder so the test never egresses.
@@ -266,3 +266,5 @@ def test_baseline_records_shape():
     assert isinstance(base, list) and base
     for rec in base:
         assert {"scenario", "turn", "pass", "detail"} <= set(rec)
+
+from hermes_router.pipeline.route import pending as _pend  # noqa: E402,F401  M04-07D patch redirect
