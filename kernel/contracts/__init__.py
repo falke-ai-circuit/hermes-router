@@ -14,3 +14,6 @@ AttestationArmed = ports.AttestationArmed
 AnchorChain = ports.AnchorChain
 #: lane envelope builder port (see ports.EnvelopeBuild).
 EnvelopeBuild = ports.EnvelopeBuild
+
+#: persona card/thread/method source (see ports.PersonaCardSource).
+PersonaCardSource = ports.PersonaCardSource

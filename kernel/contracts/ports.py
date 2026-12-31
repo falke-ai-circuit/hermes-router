@@ -87,3 +87,35 @@ class EnvelopeBuild(Protocol):
     def build_request(self, **kwargs: Any) -> Dict[str, Any]: ...
 
     def build_assimilation(self, **kwargs: Any) -> Dict[str, Any]: ...
+
+
+@runtime_checkable
+class PersonaCardSource(Protocol):
+    """Narrow persona source for kernel/config/knobs.py::_persona_system_prompt
+    (M04-07FA, S5 step 5a).
+
+    The kernel may not import persona_card / method_card, so the composition
+    root (gate/registration.py::_wire_knob_sources) installs an adapter that
+    resolves both modules at CALL time (a monkeypatch on
+    persona_card.build_persona_context / method_card.build_method_context
+    still bites). Only the six calls the prompt builder makes are declared:
+
+      chars_budget()                  -> persona card char budget (int)
+      enriched_context(budget, ...)   -> budget-aware persona card text
+      base_context()                  -> the plain persona card text
+      thread_digest(msgs, max_chars, arc_asks) -> thread arc digest (or "")
+      continuity_stub(msgs)           -> continuity stub when no digest
+      method_context(ask=...)         -> skill-derived method card (or "")
+    """
+
+    def chars_budget(self) -> int: ...
+
+    def enriched_context(self, budget: int, messages: Any = None) -> str: ...
+
+    def base_context(self) -> str: ...
+
+    def thread_digest(self, messages: Any, *, max_chars: int, arc_asks: int) -> str: ...
+
+    def continuity_stub(self, messages: Any) -> str: ...
+
+    def method_context(self, *, ask: str) -> str: ...

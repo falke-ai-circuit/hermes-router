@@ -25,6 +25,22 @@ except ImportError:  # orphan load: this FILE imported with no parent package
         return ""
 
 
+try:  # M04-07FA: the 22 knob readers live in kernel/config/knobs.py
+    from ..kernel.config import knobs as _knobs
+except ImportError:  # orphan load (no parent package — tests/test_gateway_ctx_contract)
+    class _OrphanKnobs:
+        """Inert stand-in: _hub() resolves to None in an orphan load, so every
+        orchestrator returns pass-through before a knob read matters."""
+
+        def __getattr__(self, name):
+            def _inert(*args, **kwargs):
+                return None
+
+            return _inert
+
+    _knobs = _OrphanKnobs()  # type: ignore[assignment]
+
+
 def _hub() -> Any:
     """Late-bound package hub (call time — no import cycle).
 
@@ -63,75 +79,93 @@ def _hub() -> Any:
 
 
 def _persona_system_prompt(request: Optional[dict]) -> str:
-    return _hub()._dispatcher_knobs._persona_system_prompt(request)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._persona_system_prompt(request)
 
 
 def _cfg() -> Dict[str, Any]:
-    return _hub()._dispatcher_knobs._cfg()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._cfg()
 
 
 def _classification_cfg() -> Dict[str, Any]:
-    return _hub()._dispatcher_knobs._classification_cfg()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._classification_cfg()
 
 
 def _enabled() -> bool:
-    return _hub()._dispatcher_knobs._enabled()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._enabled()
 
 
 def _dry_run() -> bool:
-    return _hub()._dispatcher_knobs._dry_run()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._dry_run()
 
 
 def _flinch_reason_gate() -> bool:
-    return _hub()._dispatcher_knobs._flinch_reason_gate()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._flinch_reason_gate()
 
 
 def _pre_patterns() -> List[str]:
-    return _hub()._dispatcher_knobs._pre_patterns()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._pre_patterns()
 
 
 def _post_patterns() -> List[str]:
-    return _hub()._dispatcher_knobs._post_patterns()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._post_patterns()
 
 
 def _match_threshold() -> int:
-    return _hub()._dispatcher_knobs._match_threshold()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._match_threshold()
 
 
 def _doctrine_verdict_enabled() -> bool:
-    return _hub()._dispatcher_knobs._doctrine_verdict_enabled()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._doctrine_verdict_enabled()
 
 
 def _aux_classify_enabled() -> bool:
-    return _hub()._dispatcher_knobs._aux_classify_enabled()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._aux_classify_enabled()
 
 
 def _aux_mode() -> str:
-    return _hub()._dispatcher_knobs._aux_mode()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._aux_mode()
 
 
 def _pending_ttl() -> float:
-    return _hub()._dispatcher_knobs._pending_ttl()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._pending_ttl()
 
 
 def thread_digest_chars() -> int:
-    return _hub()._dispatcher_knobs.thread_digest_chars()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs.thread_digest_chars()
 
 
 def thread_digest_asks() -> int:
-    return _hub()._dispatcher_knobs.thread_digest_asks()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs.thread_digest_asks()
 
 
 def render_max_chars() -> int:
-    return _hub()._dispatcher_knobs.render_max_chars()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs.render_max_chars()
 
 
 def cap_render(text: str, limit: int) -> str:
-    return _hub()._dispatcher_knobs.cap_render(text, limit)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs.cap_render(text, limit)
 
 
 def _substance_frame() -> str:
-    return _hub()._dispatcher_knobs._substance_frame()
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._substance_frame()
 
 
 def _log_path() -> str:
@@ -187,11 +221,13 @@ def _decision_wait_before_consume(budget: float = 0.0) -> None:
 
 
 def _extract_last_user_message(request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    return _hub()._dispatcher_knobs._extract_last_user_message(request)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._extract_last_user_message(request)
 
 
 def _extract_text_from_message(msg: Dict[str, Any]) -> str:
-    return _hub()._dispatcher_knobs._extract_text_from_message(msg)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._extract_text_from_message(msg)
 
 
 def _in_tool_loop(msgs: List[Any]) -> bool:
@@ -223,11 +259,13 @@ def _in_tool_loop(msgs: List[Any]) -> bool:
 
 
 def _replace_last_user_message(request: Dict[str, Any], new_text: str) -> Dict[str, Any]:
-    return _hub()._dispatcher_knobs._replace_last_user_message(request, new_text)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._replace_last_user_message(request, new_text)
 
 
 def _session_id_from_context(**context: Any) -> str:
-    return _hub()._dispatcher_knobs._session_id_from_context(**context)
+    """M04-07FA (S5 step 5a): reader lives in kernel/config/knobs.py."""
+    return _knobs._session_id_from_context(**context)
 
 
 def _tap_task_identity(*args: Any, **kwargs: Any) -> "tuple[str, str]":

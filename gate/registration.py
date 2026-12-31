@@ -1526,6 +1526,87 @@ def _wire_envelope_build_port() -> None:
     _consult.set_envelope_build_port(_EnvelopeBuildAdapter())
 
 
+def _wire_knob_sources() -> None:
+    """Composition-root wiring (M04-07FA, S5 step 5a): hand
+    kernel/config/knobs.py the six sources its 22 dispatcher knob readers
+    need. Every adapter resolves its root attribute at CALL time, so the hub
+    patch surface keeps biting: `plugin._cfg` (the config section),
+    `plugin._log_route`, `plugin.RENDER_TRUNCATION_MARKER`,
+    `plugin.DEFAULT_PENDING_TTL`, `persona_card.*` / `method_card.*` and
+    `lanes.builtins.PRE_PATTERNS_DEFAULT`. Imports stay FUNCTION-LOCAL.
+    """
+    from ..kernel.config import knobs as _knobs
+
+    def _config_section():
+        root = _sys.modules.get(_ROOT_NAME)
+        fn = getattr(root, "_cfg", None) if root is not None else None
+        if fn is None:
+            return {}
+        val = fn()
+        return val if isinstance(val, dict) else {}
+
+    def _pre_patterns_default():
+        from ..lanes import builtins as _lb
+        return list(_lb.PRE_PATTERNS_DEFAULT)
+
+    def _log_route(*args, **kwargs):
+        root = _sys.modules.get(_ROOT_NAME)
+        fn = getattr(root, "_log_route", None) if root is not None else None
+        if fn is None:
+            return None
+        return fn(*args, **kwargs)
+
+    def _render_marker() -> str:
+        root = _sys.modules.get(_ROOT_NAME)
+        val = getattr(root, "RENDER_TRUNCATION_MARKER", None) if root is not None else None
+        return str(val) if isinstance(val, str) else ""
+
+    def _default_pending_ttl() -> float:
+        root = _sys.modules.get(_ROOT_NAME)
+        val = getattr(root, "DEFAULT_PENDING_TTL", 300) if root is not None else 300
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return 300.0
+
+    class _PersonaCardAdapter:
+        """PersonaCardSource over persona_card + method_card, CALL-time."""
+
+        def chars_budget(self) -> int:
+            from .. import persona_card as _pc
+            return int(_pc.persona_card_chars_budget())
+
+        def enriched_context(self, budget: int, messages=None) -> str:
+            from .. import persona_card as _pc
+            return _pc._build_enriched_persona_context(budget, messages=messages)
+
+        def base_context(self) -> str:
+            from .. import persona_card as _pc
+            return _pc.build_persona_context()
+
+        def thread_digest(self, messages, *, max_chars: int, arc_asks: int) -> str:
+            from .. import persona_card as _pc
+            return _pc.build_thread_digest(messages, max_chars=max_chars,
+                                           arc_asks=arc_asks) or ""
+
+        def continuity_stub(self, messages) -> str:
+            from .. import persona_card as _pc
+            return _pc.build_continuity_stub(messages)
+
+        def method_context(self, *, ask: str) -> str:
+            from .. import method_card as _mc
+            return _mc.build_method_context(ask=ask)
+
+    _knobs.set_knob_sources(
+        config_section=_config_section,
+        pre_patterns_default=_pre_patterns_default,
+        persona=_PersonaCardAdapter(),
+        log_route=_log_route,
+        render_marker=_render_marker,
+        default_pending_ttl=_default_pending_ttl,
+    )
+
+
 def _wire_attestation_armed_port() -> None:
     """Composition-root wiring (M04-07D, ruling M04-07AR §e): hand
     pipeline/orchestrate.py the AttestationArmed adapter. The import is
@@ -2434,3 +2515,4 @@ _wire_complexity_level_port()
 _wire_envelope_build_port()
 _wire_attestation_armed_port()
 _wire_anchor_chain_port()
+_wire_knob_sources()

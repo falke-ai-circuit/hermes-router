@@ -33,7 +33,7 @@ decision_log.py	lanes/decision/log.py	ALIGN-LATER
 decision_midturn.py	lanes/decision/midturn.py	ALIGN-LATER	
 decision_miner.py	lanes/decision/miner.py	ALIGN-LATER	
 decision_signatures.py	lanes/decision/signatures.py	ALIGN-LATER	
-dispatcher_knobs.py	DELETE (root re-export shim; body is passes/dispatcher_knobs.py)	ALIGN-LATER	
+dispatcher_knobs.py	DELETE (root re-export shim; body is kernel/config/knobs.py after M04-07FA)	ALIGN-LATER	M04-07FA: shim repointed to kernel.config.knobs; kept for features/detection/semantic_judge.py (C10)
 dispatcher_post.py	DELETE (root re-export shim; body is passes/dispatcher_post.py)	ALIGN-LATER	
 dispatcher_pre.py	DELETE (root re-export shim; body is passes/dispatcher_pre.py)	ALIGN-LATER	
 echo_guard.py	DELETE (root re-export shim; body is pipeline/echo.py PART 1)	ALIGN-LATER	M04-03 S4 moved to pipeline/echo.py (guard part); root path is a delegating shim
@@ -85,7 +85,7 @@ core/delivery_decision.py	pipeline/deliver.py (moved)	deleted	M04-03 S4 moved to
 pipeline/deliver.py	pipeline/deliver.py	KEEP	M04-03 S4 moved from core/delivery_decision.py (rows 81); reason token REASON_MAIN_COMPLIED re-exported from kernel/contracts/decision.py
 kernel/contracts/decision.py	kernel/contracts/decision.py	NEW	M04-03 S4 (r8 E15) reason token REASON_MAIN_COMPLIED moved out of the decision table so core/turn_provenance.py needs no kernel -> pipeline edge
 kernel/contracts/lane.py	kernel/contracts/lane.py	KEEP	M04-07B S5 step 1 (E9): lane registry data moved from lanes/registry.py into the L0 contract layer; stdlib-only, no hermes_router import
-kernel/config/knobs.py	kernel/config/knobs.py	KEEP	M04-07C S5 step 2 + M04-07CN step 2b (ruling M04-07AR §b): config-only knob readers (_int_knob, aux_consult_min_interval, _complexity_cfg, _decision_cfg, _lane_enabled, _complexity_level) moved from router_core.py; _complexity_level takes complexity.normalize_level + anchor_chain.load_anchor_chain as INJECTED callables wired by gate/registration.py; reads kernel/config/access only
+kernel/config/knobs.py	kernel/config/knobs.py	KEEP	M04-07C S5 step 2 + M04-07CN step 2b (ruling M04-07AR §b): config-only knob readers (_int_knob, aux_consult_min_interval, _complexity_cfg, _decision_cfg, _lane_enabled, _complexity_level) moved from router_core.py; _complexity_level takes complexity.normalize_level + anchor_chain.load_anchor_chain as INJECTED callables wired by gate/registration.py; reads kernel/config/access only; M04-07FA S5 step 5a: the 22 dispatcher knob readers (_cfg, _classification_cfg, _enabled, _dry_run, _flinch_reason_gate, _pre_patterns, _post_patterns, _match_threshold, _doctrine_verdict_enabled, _aux_classify_enabled, _aux_mode, _pending_ttl, thread_digest_chars, thread_digest_asks, render_max_chars, cap_render, _substance_frame, _persona_system_prompt, _extract_last_user_message, _extract_text_from_message, _replace_last_user_message, _session_id_from_context) moved from passes/dispatcher_knobs.py; six sources injected by gate/registration._wire_knob_sources
 core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
 core/endpoint_authority.py	kernel/config/endpoint_authority.py	ALIGN-LATER	
 core/lane_payload.py	pipeline/emit/payload.py	ALIGN-LATER	
@@ -137,7 +137,7 @@ api/config_writer.py	kernel/config/writer.py	ALIGN-LATER
 api/router_tools.py	surfaces/tools.py	ALIGN-LATER	
 scripts/gen_config.py	kernel/config/generate.py + tools/gen_config_schema.py	ALIGN-LATER	
 scripts/archive/calibrate_struggle.py	tools/archive/calibrate_struggle.py	ALIGN-LATER	
-passes/dispatcher_knobs.py	kernel/config/knobs.py	DEDUPE	
+passes/dispatcher_knobs.py	kernel/config/knobs.py (moved)	deleted	M04-07FA S5 step 5a: the 22 dispatcher knob readers moved to kernel/config/knobs.py; root dispatcher_knobs.py shim repointed to kernel.config.knobs
 passes/dispatcher_post.py	harness/seam_llm_output.py	ALIGN-LATER	
 passes/dispatcher_pre.py	harness/seam_llm_request.py	ALIGN-LATER	
 tools/baseline_check.py	tools/baseline_check.py	ALIGN-NOW	r8 row was scripts/baseline_check.py; D2 moved it here (target == src now)

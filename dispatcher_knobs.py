@@ -1,12 +1,14 @@
-"""Thin re-export shim (R23 leg 1) — implementation moved to
-passes/dispatcher_knobs.py; this path remains for importers not yet migrated. ALL
-attribute reads AND writes delegate to the real module so late-binding
-consumers and tests that patch attributes through the old path keep
-working. A later rider deletes this shim once zero importers remain."""
+"""Thin re-export shim (R23 leg 1 → M04-07FA) — the 22 knob readers now live in
+kernel/config/knobs.py (passes/dispatcher_knobs.py deleted, structure-map row
+140 DEDUPE). This path remains for the importers that still spell
+`hermes_router.dispatcher_knobs` (features/detection/semantic_judge.py, the
+C10 contract ignore). ALL attribute reads AND writes delegate to the real
+module so late-binding consumers and tests that patch attributes through the
+old path keep working. Deleted in a later rider once zero importers remain."""
 import sys as _sys
 import types as _types
 
-from .passes import dispatcher_knobs as _impl  # noqa: F401 — the implementation
+from .kernel.config import knobs as _impl  # noqa: F401 — the implementation
 
 
 class _ShimModule(_types.ModuleType):

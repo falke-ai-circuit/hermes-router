@@ -167,3 +167,98 @@ def _test_reset() -> None:
     consult-result envelopes in lanes/frontier/consult.py)."""
     _orchestrate._test_reset()
     _consult.reset_state()
+
+
+# ---------------------------------------------------------------------------
+# M04-07FA (S5 step 5a): the 22 dispatcher knob readers now live in
+# kernel/config/knobs.py; these one-line delegating wrappers keep the
+# `hermes_router.router_core.<name>` spelling alive for one milestone. They
+# read `_knobs.<name>` at CALL time, so a patch on either module bites.
+# ---------------------------------------------------------------------------
+
+def _persona_system_prompt(request: Optional[dict] = None) -> str:
+    return _knobs._persona_system_prompt(request)
+
+
+def _cfg() -> Dict[str, Any]:
+    return _knobs._cfg()
+
+
+def _classification_cfg() -> Dict[str, Any]:
+    return _knobs._classification_cfg()
+
+
+def _enabled() -> bool:
+    return _knobs._enabled()
+
+
+def _dry_run() -> bool:
+    return _knobs._dry_run()
+
+
+def _flinch_reason_gate() -> bool:
+    return _knobs._flinch_reason_gate()
+
+
+def _pre_patterns() -> List[str]:
+    return _knobs._pre_patterns()
+
+
+def _post_patterns() -> List[str]:
+    return _knobs._post_patterns()
+
+
+def _match_threshold() -> int:
+    return _knobs._match_threshold()
+
+
+def _doctrine_verdict_enabled() -> bool:
+    return _knobs._doctrine_verdict_enabled()
+
+
+def _aux_classify_enabled() -> bool:
+    return _knobs._aux_classify_enabled()
+
+
+def _aux_mode() -> str:
+    return _knobs._aux_mode()
+
+
+def _pending_ttl() -> float:
+    return _knobs._pending_ttl()
+
+
+def thread_digest_chars() -> int:
+    return _knobs.thread_digest_chars()
+
+
+def thread_digest_asks() -> int:
+    return _knobs.thread_digest_asks()
+
+
+def render_max_chars() -> int:
+    return _knobs.render_max_chars()
+
+
+def cap_render(text: str, limit: int) -> str:
+    return _knobs.cap_render(text, limit)
+
+
+def _substance_frame() -> str:
+    return _knobs._substance_frame()
+
+
+def _extract_last_user_message(request: Dict[str, Any]):
+    return _knobs._extract_last_user_message(request)
+
+
+def _extract_text_from_message(msg: Dict[str, Any]) -> str:
+    return _knobs._extract_text_from_message(msg)
+
+
+def _replace_last_user_message(request: Dict[str, Any], new_text: str) -> Dict[str, Any]:
+    return _knobs._replace_last_user_message(request, new_text)
+
+
+def _session_id_from_context(**context: Any) -> str:
+    return _knobs._session_id_from_context(**context)
