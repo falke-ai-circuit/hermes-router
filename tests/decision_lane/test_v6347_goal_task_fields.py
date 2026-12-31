@@ -123,16 +123,17 @@ def _seed(tmp_path):
     return db
 
 
-def test_5_differing_ask_keeps_the_baseline(tmp_path):
+def test_5_differing_ask_rebases_the_baseline(tmp_path):
+    """M04B-01 (owner ruling 2026-12-31): a genuinely different ask rebases."""
     db = _seed(tmp_path)
     out = {"final_objective": GOAL_B}
     d._goal_guard(out, SID, db, GOAL_B, GOAL_B, GOAL_B)
-    assert out["final_objective"] == GOAL_A
+    assert out["final_objective"] == GOAL_B
     assert out["rolling_task"] == GOAL_B[:d.SESSION_TASK_CHARS]
     assert out["goal_guard"] == "drift"
-    assert out["goal_guard_action"] == "task_advanced"
+    assert out["goal_guard_action"] == "rebased"
     stored = d._goal_read(SID, db)
-    assert stored["objective_sha"] == d._goal_sha(GOAL_A)
+    assert stored["objective_sha"] == d._goal_sha(GOAL_B)
 
 
 def test_5_supersede_still_rebases(tmp_path):

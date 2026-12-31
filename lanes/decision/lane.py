@@ -3488,6 +3488,67 @@ def _goal_write(session_id: str, objective: str, rolling_text: str,
         return False
 
 
+# ---------------------------------------------------------------------------
+# M04B-01 (owner ruling 2026-12-31): a GENUINE TOPIC CHANGE rebases the goal.
+#
+# The 2026-12-24 ruling was absolute — GOAL stays, TASK moves for every
+# differing ask. Live (2026-12-31, decision_goal_task goal_basis=model): a
+# session opened 2026-12-29 on "check what orch deployed" kept that text as
+# DECISION.GOAL while DECISION.TASK tracked the 2026-12-31 ask. The guard now
+# asks whether the current ask and the stored objective are the SAME TOPIC:
+#   * reworded restatement of the same objective -> baseline KEPT, TASK moves
+#     (goal_guard="drift", goal_guard_action="task_advanced");
+#   * a different topic -> baseline REBASED to the current ask
+#     (goal_guard="drift", goal_guard_action="rebased").
+# Metric: Jaccard over content tokens (stopwords / 1-char tokens dropped),
+# threshold 0.34. An ask carrying fewer than 3 content tokens is a continuation
+# ("and do the docs too") and never rebases. Never raises.
+# ---------------------------------------------------------------------------
+_GOAL_TOPIC_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "you", "your", "are", "was",
+    "were", "have", "has", "had", "please", "can", "could", "would", "should",
+    "now", "then", "than", "too", "also", "just", "but", "not", "all", "any",
+    "from", "into", "onto", "about", "what", "when", "where", "which", "who",
+    "how", "why", "its", "it's", "our", "out", "off", "over", "under", "again",
+    "still", "some", "more", "most", "very", "will", "shall", "may", "might",
+    "must", "let", "lets", "get", "got", "make", "made", "use", "using",
+    "need", "want", "like", "see", "look", "check", "there", "here", "they",
+    "them", "their", "she", "his", "her", "him", "one", "two", "doing", "does",
+    "did", "done", "being", "been", "say", "saying", "said", "please",
+})
+_GOAL_TOPIC_MIN_JACCARD = 0.34
+_GOAL_TOPIC_MIN_TOKENS = 3
+
+
+def _goal_topic_tokens(text: Any) -> set:
+    """Content tokens of an ask/objective (lowercase, stopwords dropped)."""
+    try:
+        words = re.findall(r"[a-z0-9]+", str(text or "").lower())
+    except Exception:  # noqa: BLE001 — the metric must never break a consult
+        return set()
+    return {w for w in words
+            if len(w) >= 2 and w not in _GOAL_TOPIC_STOPWORDS}
+
+
+def _goal_topic_same(current_ask: Any, stored_objective: Any) -> bool:
+    """True when the ask is the SAME TOPIC as the stored objective.
+
+    Fail-safe direction: True (keep the baseline) when the ask carries fewer
+    than _GOAL_TOPIC_MIN_TOKENS content tokens or nothing parses — a rebase
+    needs positive evidence of a different topic."""
+    try:
+        new = _goal_topic_tokens(current_ask)
+        old = _goal_topic_tokens(stored_objective)
+        if len(new) < _GOAL_TOPIC_MIN_TOKENS or not old:
+            return True
+        union = len(new | old)
+        if not union:
+            return True
+        return (len(new & old) / union) >= _GOAL_TOPIC_MIN_JACCARD
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _goal_guard(out: Dict[str, Any], session_id: str, db_path: str,
                 newest_row: str, derived_task: str = "",
                 objective_full: str = "",
@@ -3655,9 +3716,24 @@ def _goal_guard(out: Dict[str, Any], session_id: str, db_path: str,
                                             else "unverified")
                 out["goal_guard_tokens"] = lost
                 return
-            # Owner ruling 2026-12-24: GOAL stays, TASK moves. A differing ask is
-            # the derived CURRENT task, not a new goal — the baseline is NOT
-            # touched. Only the stored rolling text advances.
+            # M04B-01 (owner ruling 2026-12-31): a GENUINE TOPIC CHANGE rebases
+            # the baseline onto this turn's ask; a reworded restatement of the
+            # SAME goal keeps it (GOAL stays, TASK moves).
+            if not _goal_topic_same(current_ask, stored["objective"]):
+                logger.info("goal_guard_rebased session_id=%s", session_id)
+                baseline = current_ask[:SESSION_OBJECTIVE_CHARS]
+                out["final_objective"] = baseline
+                out["rolling_task"] = current_ask[:SESSION_TASK_CHARS]
+                wrote = _goal_write(session_id, baseline, out["rolling_task"],
+                                    q, db_path,
+                                    baseline_ts=stored["baseline_ts"] or None)
+                out["goal_guard"] = "drift"
+                out["goal_guard_action"] = ("rebased" if wrote is True
+                                            else "unverified")
+                out["goal_guard_tokens"] = lost
+                return
+            # Same topic (reworded): GOAL stays, TASK moves — the baseline is
+            # NOT touched. Only the stored rolling text advances.
             out["final_objective"] = stored["objective"]
             out["rolling_task"] = current_ask[:SESSION_TASK_CHARS]
             wrote = True
