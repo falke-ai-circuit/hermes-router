@@ -31,6 +31,7 @@ the patched reader is passed in, never re-resolved here.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Dict, Optional
 
 from . import access as _access
@@ -476,15 +477,47 @@ def _persona_system_prompt(request: Optional[dict]) -> str:
         return ""
 
 
+_COMPACTION_HANDOFF = re.compile(
+    r"\[\s*CONTEXT COMPACTION\b"
+    r"|\bCONTEXT COMPACTION\s*[\u2014\u2013-]\s*REFERENCE ONLY\b"
+    r"|\bEarlier turns were compacted\b"
+    r"|^\s*HANDOFF FROM PREVIOUS CONTEXT WINDOW\b"
+    r"|^\s*## Historical Task Snapshot\b"
+    r"|^\s*## Context Recovery\b",
+    re.IGNORECASE | re.MULTILINE)
+
+
+def _is_compaction_handoff(content: Any) -> bool:
+    """M04B-02: a CONTEXT COMPACTION handoff rides role='user' — not an ask.
+
+    Checks string content and content-part lists; never raises."""
+    try:
+        if isinstance(content, str):
+            txt = content
+        elif isinstance(content, list):
+            txt = " ".join(
+                str(p.get("text") or "") if isinstance(p, dict) else str(p)
+                for p in content)
+        else:
+            txt = str(content or "")
+        return bool(_COMPACTION_HANDOFF.search(txt))
+    except Exception:  # noqa: BLE001 — when in doubt it is a user message
+        return False
+
+
 def _extract_last_user_message(request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Return the LAST message with role=user, or None."""
+    """Return the LAST message with role=user, or None.
+
+    M04B-02: compaction handoffs carry role='user' in the API copy — skip them
+    so the last REAL human message is read."""
     if not isinstance(request, dict):
         return None
     messages = request.get("messages")
     if not isinstance(messages, list) or not messages:
         return None
     for msg in reversed(messages):
-        if isinstance(msg, dict) and msg.get("role") == "user":
+        if (isinstance(msg, dict) and msg.get("role") == "user"
+                and not _is_compaction_handoff(msg.get("content"))):
             return msg
     return None
 

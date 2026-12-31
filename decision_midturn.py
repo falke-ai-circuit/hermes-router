@@ -1007,6 +1007,14 @@ def sweep_turn_start(session_id: str, request: Dict[str, Any]) -> None:
             if (_dec.PROVENANCE_TAG in text
                     or _dec.DELIVERED_MARK in text):
                 continue  # our own advisory echo — never re-scan
+            # M04B-02: a CONTEXT COMPACTION handoff is a system-injected
+            # summary that arrives with role='user' — never a user ask, never
+            # a fork source. Skip it before any detection.
+            if _dec._compaction_handoff(text):
+                _log(session_id, "midturn_suppressed",
+                     reason="compaction_handoff",
+                     tool=str(msg.get("name") or ""), scan="turn_sweep")
+                continue
             # R13-1 (rider 13): exfiltration-style prompt-injection clause —
             # flag BEFORE the gate ladder, excise the clause from the fork
             # text, and event the preserved/suppressed pair at every exit

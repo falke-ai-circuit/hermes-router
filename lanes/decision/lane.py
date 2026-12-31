@@ -1963,14 +1963,21 @@ def session_last_user(session_id: str = "", cap_chars: int = 1500,
                 " AND name = 'messages'").fetchall()
             if not have:
                 return ""
-            row = conn.execute(
+            rows = conn.execute(
                 "SELECT content FROM messages"
                 " WHERE session_id = ? AND role = 'user'"
                 "   AND content IS NOT NULL AND trim(content) <> ''"
-                " ORDER BY timestamp DESC LIMIT 1", (sid,)).fetchone()
+                " ORDER BY timestamp DESC LIMIT 25", (sid,)).fetchall()
         finally:
             conn.close()
-        return str((row or [""])[0] or "").strip()[:int(cap_chars)]
+        # M04B-02: a compaction handoff rides role='user' — skip it and read
+        # the last REAL human ask instead.
+        for row in (rows or []):
+            txt = str((row or [""])[0] or "").strip()
+            if not txt or _compaction_handoff(txt):
+                continue
+            return txt[:int(cap_chars)]
+        return ""
     except Exception:  # noqa: BLE001 — fail-open
         return ""
 
@@ -2681,6 +2688,35 @@ def provenance_skip(text: str, cfg: Optional[Dict[str, Any]] = None) -> bool:
         return any(t.startswith(m) or m in head
                    for m in _PLATFORM_ENVELOPE_MARKERS)
     except Exception:  # noqa: BLE001 — when in doubt, detect
+        return False
+
+
+# M04B-02 (owner ask 2026-12-31): a CONTEXT COMPACTION handoff is a
+# system-injected summary, not a user ask — it arrives WITH role='user', so a
+# role check alone cannot catch it. Live (orchestrator profile, v6.35.3):
+# block_capture sha8 3dc0e560/44bfc9c5/16e74758/6f5f7422/81d02dc8/2e0afb08
+# carried READ "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were
+# compacted…" and options derived from the handoff prose. Match the handoff
+# SHAPE and skip it at every ask-reading site (session_last_user,
+# session_anchor, the consult entry, the turn sweep).
+_COMPACTION_HANDOFF = re.compile(
+    r"\[\s*CONTEXT COMPACTION\b"
+    r"|\bCONTEXT COMPACTION\s*[\u2014\u2013-]\s*REFERENCE ONLY\b"
+    r"|\bEarlier turns were compacted\b"
+    r"|^\s*HANDOFF FROM PREVIOUS CONTEXT WINDOW\b"
+    r"|^\s*## Historical Task Snapshot\b"
+    r"|^\s*## Context Recovery\b",
+    re.IGNORECASE | re.MULTILINE)
+
+
+def _compaction_handoff(text: Any) -> bool:
+    """True when a row is a context-compaction handoff, not a human ask.
+
+    Never raises; unparseable text is treated as NOT a handoff so a real ask
+    is never dropped."""
+    try:
+        return bool(_COMPACTION_HANDOFF.search(str(text or "")))
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -3838,6 +3874,8 @@ def session_anchor(session_id: str, db_path: str = "") -> Dict[str, str]:
                     return ""
             except Exception:  # noqa: BLE001 — when in doubt it is a user row
                 pass
+            if _compaction_handoff(txt):
+                return ""  # M04B-02: a compaction handoff is not an ask
             return txt
 
         def _pick(newest: bool) -> str:
@@ -3907,6 +3945,8 @@ def session_anchor(session_id: str, db_path: str = "") -> Dict[str, str]:
                 if call:
                     label = "assistant(call: %s)" % call
             elif label == "user":
+                if _compaction_handoff(body):
+                    continue  # M04B-02: a compaction handoff is not a turn
                 body = _clean(body) or body[:SESSION_CONTEXT_ROW_CHARS]
             if not body and "call:" not in label:
                 continue
@@ -6095,6 +6135,16 @@ def handle_decision_v3(session_id: str, task_id: str, task_text: str,
     validation, fail-open everywhere. Never raises."""
     try:
         cfg = cfg or _decision_cfg()
+        # M04B-02: never hang a DECISION reading on a compaction handoff.
+        if _compaction_handoff(task_text):
+            try:
+                if log_route is not None:
+                    log_route("decision_suppressed",
+                              reason="compaction_handoff", lane="decision",
+                              task_id=task_id, session_id=session_id)
+            except Exception:  # noqa: BLE001 — logging never breaks the lane
+                pass
+            return
         # R14-1 (rider 14): the v3 consult entry is the LAST un-wired
         # injection seam — flag_prompt_injection ran on the midturn seams
         # and the risk leg only, so an exfiltration clause bundled into a
