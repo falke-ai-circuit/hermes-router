@@ -84,6 +84,7 @@ core/decisions.py	kernel/state/decisions.py	DELETE
 core/delivery_decision.py	pipeline/deliver.py (moved)	deleted	M04-03 S4 moved to pipeline/deliver.py (no root shim; importers path-updated)
 pipeline/deliver.py	pipeline/deliver.py	KEEP	M04-03 S4 moved from core/delivery_decision.py (rows 81); reason token REASON_MAIN_COMPLIED re-exported from kernel/contracts/decision.py
 kernel/contracts/decision.py	kernel/contracts/decision.py	NEW	M04-03 S4 (r8 E15) reason token REASON_MAIN_COMPLIED moved out of the decision table so core/turn_provenance.py needs no kernel -> pipeline edge
+kernel/contracts/lane.py	kernel/contracts/lane.py	KEEP	M04-07B S5 step 1 (E9): lane registry data moved from lanes/registry.py into the L0 contract layer; stdlib-only, no hermes_router import
 core/delivery_integrity.py	pipeline/integrity.py	ALIGN-LATER	
 core/endpoint_authority.py	kernel/config/endpoint_authority.py	ALIGN-LATER	
 core/lane_payload.py	pipeline/emit/payload.py	ALIGN-LATER	
@@ -163,7 +164,7 @@ benchmarks/battery_predicates.py	benchmarks/battery_predicates.py (stays)	KEEP
 benchmarks/battery_run.py	benchmarks/battery_run.py (stays)	KEEP	
 benchmarks/behavioral_battery.py	benchmarks/behavioral_battery.py (stays)	KEEP	
 lanes/builtins.py	lanes/builtins.py (stays)	KEEP	
-lanes/registry.py	lanes/registry.py (stays) + FOLD of features/envelope/registry.py	DEDUPE	
+lanes/registry.py	RE-EXPORT shim -> kernel/contracts/lane.py (M04-07B S5 step 1 E9; retires M04-07H)	DEDUPE	registry data (LaneContract, LaneSpec, _IDS, accessors, vocabularies) moved to kernel/contracts/lane.py; this path re-exports the whole surface
 pipeline/emit/inject.py	pipeline/emit/inject.py	NEW	M03-02 moved the emit carrier from features/banners/unified_inject.py (spec §13 placement); unchanged body
 kernel/schema/declaration.py	kernel/schema/declaration.py	NEW	M03-02 r9' declaration types (FieldSpec / LaneDeclaration)
 kernel/schema/declarations.py	kernel/schema/declarations.py	NEW	M03-02 frozen lane/field DATA literals (§4.7, §5 inputs, per-lane aliases)
