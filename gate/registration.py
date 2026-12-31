@@ -1505,6 +1505,29 @@ def _lane_display_material(lane: str, material: str, session_id: str = "",
         return ""
 
 
+def _wire_complexity_level_port() -> None:
+    """Composition-root wiring (M04-07CN, S5 step 2b, ruling M04-07AR §b):
+    hand kernel/config/knobs.py the two root-module callables `_complexity_level`
+    needs — `complexity.normalize_level` and `anchor_chain.load_anchor_chain`.
+
+    Each adapter resolves its root module attribute at CALL time, so a
+    monkeypatch on `complexity.normalize_level` / `anchor_chain.load_anchor_chain`
+    (tests/routing/test_rider19_fixes.py, test_router_core_v3.py) still lands.
+    Import stays function-local.
+    """
+    from ..kernel.config import knobs as _knobs
+
+    def _normalize_level(value):
+        from .. import complexity as _cx
+        return _cx.normalize_level(value)
+
+    def _load_anchor_chain():
+        from .. import anchor_chain as _ac
+        return _ac.load_anchor_chain()
+
+    _knobs.set_complexity_level_sources(_normalize_level, _load_anchor_chain)
+
+
 def _wire_shown_sha_port() -> None:
     """Composition-root wiring (r8 E16): hand the display edge to the injector.
 
@@ -2344,3 +2367,4 @@ def register(ctx) -> None:
 # never imports gate. Runs at import so the parity oracle is wired before any
 # caller (tests import the package hub, not register()).
 _wire_shown_sha_port()
+_wire_complexity_level_port()
