@@ -36,8 +36,9 @@ decision_signatures.py	lanes/decision/signatures.py	ALIGN-LATER
 dispatcher_knobs.py	DELETE (root re-export shim; body is passes/dispatcher_knobs.py)	ALIGN-LATER	
 dispatcher_post.py	DELETE (root re-export shim; body is passes/dispatcher_post.py)	ALIGN-LATER	
 dispatcher_pre.py	DELETE (root re-export shim; body is passes/dispatcher_pre.py)	ALIGN-LATER	
-echo_guard.py	pipeline/echo.py	ALIGN-LATER	
-echo_reprompt.py	pipeline/echo.py (fold)	ALIGN-LATER	
+echo_guard.py	DELETE (root re-export shim; body is pipeline/echo.py PART 1)	ALIGN-LATER	M04-03 S4 moved to pipeline/echo.py (guard part); root path is a delegating shim
+echo_reprompt.py	DELETE (root re-export shim; body is pipeline/echo.py PART 2)	ALIGN-LATER	M04-03 S4 folded into pipeline/echo.py (reprompt part); root path is a delegating shim
+pipeline/echo.py	pipeline/echo.py	KEEP	M04-03 S4 fold of echo_guard.py (guard) + echo_reprompt.py (reprompt recovery); both root paths are delegating shims
 element_citation.py	pipeline/emit/element.py	DEDUPE	
 flinch_reason.py	pipeline/detect/flinch_reason.py	ALIGN-LATER	
 fork_sources.py	lanes/decision/sources.py	ALIGN-LATER	
