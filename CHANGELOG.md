@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.35.6 — M04B-12: decision-lane import fix (M04B-11 at a95c1b5) — PATCH
+
+- PATCH for the v6.35.5 canary finding (M04B-09): the decision lane was dead under the
+  gateway package name — importing the decision module raised `AttributeError: BANNER_HEAD`
+  from `debug_banner.py`'s absolute `_MODNAMES` (and the same absolute-name lookups in
+  `decision.py`, `kernel/state/decision_store.py`, `lanes/decision/lane.py`).
+- Fix (M04B-11 at `a95c1b5`): shim + decision `_MODNAMES`/`_ALIASES` are now `__package__`-based;
+  decision_store miner lookup + lane.py mindset import package-relative with logged fallback.
+  Probe under `hermes_plugins.hermes_router`: PLUGIN LOAD OK, BANNER_HEAD resolved,
+  DELIVERED_MARK resolved; 3 pin tests, 134 passed.
+
 ## 6.35.5 — M04B-08: plugin-load fix (M04B-07 at 346d2a7) — PATCH
 
 - PATCH for the v6.35.4 canary block (M04B-06): the built image failed to load the plugin,
