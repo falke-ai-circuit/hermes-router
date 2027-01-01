@@ -41,6 +41,57 @@ except ImportError:  # orphan load (no parent package — tests/test_gateway_ctx
     _knobs = _OrphanKnobs()  # type: ignore[assignment]
 
 
+# ---- M04-07FB (S5 step 5b): the hub seam -> 46 narrow ports ------------------
+# Every `_HUB_PORTS.<name>` read below became `_HUB_PORTS.<name>`: the adapters are
+# built by gate/registration.py::_wire_hub_ports (ShownSha pattern — module
+# global + setter, no per-call argument) and each one re-reads `getattr(hub,
+# name)` at CALL time, so a test patching the plugin object still intercepts.
+_HUB_PORTS: Any = None
+
+
+def set_hub_ports(ports: Any) -> None:
+    """Wire the hub-seam port object (gate/registration.py::_wire_hub_ports).
+
+    The 46 adapters live in kernel/contracts/ports.py (protocols) and
+    gate/registration.py (implementations); this module only holds the global.
+    """
+    global _HUB_PORTS
+    _HUB_PORTS = ports
+
+
+class _HubFallbackPort:
+    """Unwired-load stand-in for one hub reader (callable AND attribute-forwarding)."""
+
+    __slots__ = ("_name",)
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return getattr(_hub(), self._name)(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(getattr(_hub(), self._name), name)
+
+
+class _DefaultHubPorts:
+    """Ports used until registration wires the adapters (orphan import, or a test
+    that imports this file with no register() pass): each read resolves
+    `getattr(_hub(), name)` at CALL time — the exact pre-M04-07FB behaviour."""
+
+    def __getattr__(self, name: str) -> Any:
+        return _HubFallbackPort(name)
+
+    def substance_frame_ask_cap(self) -> int:
+        return getattr(_hub(), "SUBSTANCE_FRAME_ASK_CAP")
+
+    def substance_frame_ask_suffix(self) -> str:
+        return getattr(_hub(), "SUBSTANCE_FRAME_ASK_SUFFIX")
+
+
+_HUB_PORTS = _DefaultHubPorts()
+
+
 def _hub() -> Any:
     """Late-bound package hub (call time — no import cycle).
 
@@ -169,11 +220,11 @@ def _substance_frame() -> str:
 
 
 def _log_path() -> str:
-    return _hub().telemetry._log_path()
+    return _HUB_PORTS.telemetry._log_path()
 
 
 def _log_max_bytes() -> int:
-    return _hub().telemetry._log_max_bytes()
+    return _HUB_PORTS.telemetry._log_max_bytes()
 
 
 def _decision_wait_before_consume(budget: float = 0.0) -> None:
@@ -195,9 +246,9 @@ def _decision_wait_before_consume(budget: float = 0.0) -> None:
         if budget and budget > 0:
             _wait = min(_wait, float(budget))
         if _wait > 0:
-            _t0 = _hub().time.monotonic()
+            _t0 = _HUB_PORTS.time.monotonic()
             _dw.wait_for_workers(_wait)
-            _elapsed = _hub().time.monotonic() - _t0
+            _elapsed = _HUB_PORTS.time.monotonic() - _t0
         else:
             _elapsed = 0.0
         # R16-4 (rider 16): the anchor retry worker (timed-out consult
@@ -269,35 +320,35 @@ def _session_id_from_context(**context: Any) -> str:
 
 
 def _tap_task_identity(*args: Any, **kwargs: Any) -> "tuple[str, str]":
-    return _hub()._dispatcher_pre._tap_task_identity(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._tap_task_identity(*args, **kwargs)
 
 
 def _tap_feed_tool_results(*args: Any, **kwargs: Any) -> None:
-    return _hub()._dispatcher_pre._tap_feed_tool_results(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._tap_feed_tool_results(*args, **kwargs)
 
 
 def _tap_provider_failure(*args: Any, **kwargs: Any) -> None:
-    return _hub()._dispatcher_pre._tap_provider_failure(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._tap_provider_failure(*args, **kwargs)
 
 
 def _banner_tokens_from_last_write(*args: Any, **kwargs: Any) -> "tuple[int, int, float]":
-    return _hub()._dispatcher_pre._banner_tokens_from_last_write(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._banner_tokens_from_last_write(*args, **kwargs)
 
 
 def _hs_inject_pass(*args: Any, **kwargs: Any) -> bool:
-    return _hub()._dispatcher_pre._hs_inject_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._hs_inject_pass(*args, **kwargs)
 
 
 def _history_reconcile_pass(*args: Any, **kwargs: Any) -> None:
-    return _hub()._dispatcher_pre._history_reconcile_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._history_reconcile_pass(*args, **kwargs)
 
 
 def _read_scrub_pass(*args: Any, **kwargs: Any) -> bool:
-    return _hub()._dispatcher_pre._read_scrub_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._read_scrub_pass(*args, **kwargs)
 
 
 def _strip_memory_context(*args: Any, **kwargs: Any) -> str:
-    return _hub()._dispatcher_pre._strip_memory_context(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._strip_memory_context(*args, **kwargs)
 
 
 def _canonical_ingress_ask(api_text: str, session_id: str) -> str:
@@ -322,17 +373,17 @@ def _canonical_ingress_ask(api_text: str, session_id: str) -> str:
     the stored ask.
     """
     try:
-        text = _hub()._strip_memory_context(api_text)
+        text = _HUB_PORTS._strip_memory_context(api_text)
     except Exception:  # noqa: BLE001 — the strip must never cost the ask
         text = api_text
     stored = ""
     try:
-        stored = str(_hub().state.get_last_seen(session_id) or "")
+        stored = str(_HUB_PORTS.state.get_last_seen(session_id) or "")
     except Exception:  # noqa: BLE001 — cache read is best-effort
         stored = ""
     if not stored.strip():
         try:
-            stored = str(_hub().session_store.get_last_user_message(session_id) or "")
+            stored = str(_HUB_PORTS.session_store.get_last_user_message(session_id) or "")
         except Exception:  # noqa: BLE001 — store read is best-effort
             stored = ""
     stored = stored.strip()
@@ -340,38 +391,38 @@ def _canonical_ingress_ask(api_text: str, session_id: str) -> str:
     # same prefix so a store cap can never reject a genuinely matching ask.
     if stored and stored[:4000] in str(api_text):
         try:
-            return _hub()._strip_memory_context(stored)
+            return _HUB_PORTS._strip_memory_context(stored)
         except Exception:  # noqa: BLE001
             return stored
     return text
 
 
 def _dispatch_pass(*args: Any, **kwargs: Any) -> bool:
-    return _hub()._dispatcher_pre._dispatch_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._dispatch_pass(*args, **kwargs)
 
 
 def _frame_sentinel_check(*args: Any, **kwargs: Any) -> bool:
-    return _hub()._dispatcher_pre._frame_sentinel_check(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._frame_sentinel_check(*args, **kwargs)
 
 
 def _clarify_intent_scan(*args: Any, **kwargs: Any) -> tuple:
-    return _hub()._dispatcher_pre._clarify_intent_scan(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._clarify_intent_scan(*args, **kwargs)
 
 
 def _render_with_retry_ladder(*args: Any, **kwargs: Any) -> tuple:
-    return _hub()._dispatcher_pre._render_with_retry_ladder(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._render_with_retry_ladder(*args, **kwargs)
 
 
 def _debug_banner_pass(*args: Any, **kwargs: Any) -> str:
-    return _hub()._dispatcher_pre._debug_banner_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._debug_banner_pass(*args, **kwargs)
 
 
 def _provenance_footer_pass(*args: Any, **kwargs: Any) -> str:
-    return _hub()._dispatcher_pre._provenance_footer_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._provenance_footer_pass(*args, **kwargs)
 
 
 def _deliver_render_pass(*args: Any, **kwargs: Any) -> dict:
-    return _hub()._dispatcher_pre._deliver_render_pass(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_pre._deliver_render_pass(*args, **kwargs)
 
 
 def on_llm_request(*, request, original_request, **context) -> dict:
@@ -399,10 +450,10 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
         if _tp_pre.is_ephemeral_seam():
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "PRE", event_detail="pre_seam_skip",
                     reason="ephemeral_seam_not_user_turn",
-                    session_id=_hub()._session_id_from_context(**context))
+                    session_id=_HUB_PORTS._session_id_from_context(**context))
             except Exception:  # noqa: BLE001 — telemetry never blocks the skip
                 pass
             return {"request": request}
@@ -416,12 +467,12 @@ def on_llm_request(*, request, original_request, **context) -> dict:
     # In-place on the outgoing copy: every return path below (including the
     # `{}` pass-through) then carries the scrubbed messages. Fail-open.
     try:
-        _hub()._read_scrub_pass(
-            request, session_id=_hub()._session_id_from_context(**context))
+        _HUB_PORTS._read_scrub_pass(
+            request, session_id=_HUB_PORTS._session_id_from_context(**context))
     except Exception:  # noqa: BLE001 — the read scrub never blocks a call
         pass
-    _hs_rule_injected = _hub()._hs_inject_pass(
-        request, session_id=_hub()._session_id_from_context(**context))  # rider 22
+    _hs_rule_injected = _HUB_PORTS._hs_inject_pass(
+        request, session_id=_HUB_PORTS._session_id_from_context(**context))  # rider 22
 
     # SPEC §2a.4: the declaration is the trigger, so the model must be TOLD to
     # emit it. Without this injection the parser only ever sees UNKNOWN in
@@ -472,7 +523,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # user's answer. Asking for a marker we cannot remove is the leak's
         # cause; not asking removes it at the source. Routing is unchanged:
         # an absent tag is the documented UNKNOWN -> classifier fallback.
-        if _hub()._enabled() and bool(_hub()._classification_cfg().get("pre_classify", True)):
+        if _HUB_PORTS._enabled() and bool(_HUB_PORTS._classification_cfg().get("pre_classify", True)):
             _seam_blocked = False
             try:
                 from ..core import turn_provenance as _ptot_pre
@@ -481,33 +532,33 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             except Exception:  # noqa: BLE001 — the guard never breaks the seam
                 _seam_blocked = False
             if _seam_blocked:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "PRE", event_detail="declaration_contract_suppressed",
                     reason="post_seam_blocked",
-                    session_id=_hub()._session_id_from_context(**context))
+                    session_id=_HUB_PORTS._session_id_from_context(**context))
             else:
                 # M53-02: ARMED turn -> attestation rule (own id). Unarmed
                 # turns keep the boolean contract, unchanged and byte-identical.
                 try:
-                    _att_armed = bool(_hub()._dispatcher_pre.attestation_armed())
+                    _att_armed = bool(_HUB_PORTS._dispatcher_pre.attestation_armed())
                     if _att_armed:
                         _att_injected = bool(
-                            _hub()._dispatcher_pre.attestation_inject_pass(request))
+                            _HUB_PORTS._dispatcher_pre.attestation_inject_pass(request))
                 except Exception:  # noqa: BLE001 — arming never breaks the seam
                     _att_armed = False
                     _att_injected = False
                 if _att_armed:
                     try:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "PRE", event_detail="declaration_armed",
                             armed=True,
-                            contract=(_hub()._dispatcher_pre.ATTESTATION_RULE_ID
+                            contract=(_HUB_PORTS._dispatcher_pre.ATTESTATION_RULE_ID
                                       if _att_injected else "suppressed"),
-                            session_id=_hub()._session_id_from_context(**context))
+                            session_id=_HUB_PORTS._session_id_from_context(**context))
                     except Exception:  # noqa: BLE001 — telemetry never blocks
                         pass
                 if not _att_injected:
-                    _decl_injected = bool(_hub()._dispatcher_pre.declaration_inject_pass(request))
+                    _decl_injected = bool(_HUB_PORTS._dispatcher_pre.declaration_inject_pass(request))
     except Exception:  # noqa: BLE001 — injection must never break the seam
         pass
     try:
@@ -557,16 +608,16 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     payload.get("messages"), _rule_id, _rule_text)
                 try:
                     _note_contract_delivered(
-                        _hub()._session_id_from_context(**context))
+                        _HUB_PORTS._session_id_from_context(**context))
                 except Exception:  # noqa: BLE001 — telemetry never blocks
                     pass
                 try:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "PRE", event_detail=_event,
                         marker_pos=0,
                         messages=len(out.get("messages") or []),
                         chars=len(_rule_text or ""),
-                        session_id=_hub()._session_id_from_context(**context))
+                        session_id=_HUB_PORTS._session_id_from_context(**context))
                 except Exception:  # noqa: BLE001 — telemetry never blocks
                     pass
                 return out
@@ -614,15 +665,15 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             _unified_emit_done[0] = True
             try:
                 from ..pipeline.emit import inject as _ui
-                _sid_u = _hub()._session_id_from_context(**context)
+                _sid_u = _HUB_PORTS._session_id_from_context(**context)
                 _n_u = _ui.inject_turn_emit(
                     request, _sid_u, turn_id=_ui._turn_id(_sid_u),
-                    seam="llm_request", log=_hub()._log_route)
+                    seam="llm_request", log=_HUB_PORTS._log_route)
                 if _n_u:
                     _hs_rule_injected = True
             except Exception:  # noqa: BLE001 — the injector never breaks a turn
                 try:
-                    _hub().logger.debug("unified emit inject error", exc_info=True)
+                    _HUB_PORTS.logger.debug("unified emit inject error", exc_info=True)
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -641,14 +692,14 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
             return {"request": _deliver(request)}
 
-        if not _hub()._enabled() or not bool(_hub()._classification_cfg().get("pre_classify", True)):
+        if not _HUB_PORTS._enabled() or not bool(_HUB_PORTS._classification_cfg().get("pre_classify", True)):
             return _hs_pass()
 
-        user_message = _hub()._extract_last_user_message(request)
+        user_message = _HUB_PORTS._extract_last_user_message(request)
         if user_message is None:
             return _hs_pass()
 
-        content = _hub()._extract_text_from_message(user_message)
+        content = _HUB_PORTS._extract_text_from_message(user_message)
         if not content.strip():
             return _hs_pass()
 
@@ -667,7 +718,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # interrupted-response context, model-switch note, shutdown note): the
         # stored ask wins when it exists, the API copy is the fallback only.
         try:
-            _ingress_sid = _hub()._session_id_from_context(**context)
+            _ingress_sid = _HUB_PORTS._session_id_from_context(**context)
         except Exception:  # noqa: BLE001 — identity is best-effort
             _ingress_sid = ""
         # M47-09: the RAW last-user text is kept for the TURN IDENTITY's change
@@ -711,18 +762,18 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             _is_tool_loop = False
         _scope_id = ""
         try:
-            _scope_id = _hub().state.make_scope_id(
+            _scope_id = _HUB_PORTS.state.make_scope_id(
                 _ingress_sid,
-                _hub().state.advance_turn_identity(
-                    _ingress_sid, _hub().state.hash_text(_raw_ask or ""),
+                _HUB_PORTS.state.advance_turn_identity(
+                    _ingress_sid, _HUB_PORTS.state.hash_text(_raw_ask or ""),
                     is_continuation=bool(_is_tool_loop)))
-            _hub().state.record_scope(_ingress_sid, _scope_id)
+            _HUB_PORTS.state.record_scope(_ingress_sid, _scope_id)
             # M53-29: print the WRITER-side key. The reader derives its key from
             # kwargs["session_id"], so if ingress_sid differs the render is filed
             # under a key POST can never compute - indistinguishable in the log
             # from "the lane never rendered".
             try:
-                _hub().logger.info("M53-29 scope_write ingress_sid=%s scope=%s",
+                _HUB_PORTS.logger.info("M53-29 scope_write ingress_sid=%s scope=%s",
                                    _ingress_sid, _scope_id)
             except Exception:  # noqa: BLE001 — telemetry only
                 pass
@@ -737,7 +788,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             from .. import advisory_consumption as _acturn
 
             _acturn.note_turn_open(
-                _hub()._session_id_from_context(**context), content)
+                _HUB_PORTS._session_id_from_context(**context), content)
         except Exception:  # noqa: BLE001 — ledger never breaks the PRE seam
             pass
 
@@ -749,7 +800,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         try:
             from .. import reflex_lane as _rl
 
-            _rsid = _hub()._session_id_from_context(**context)
+            _rsid = _HUB_PORTS._session_id_from_context(**context)
             _reflex_delivered = _rl.inject_pass(request, session_id=_rsid)
             if not _reflex_delivered:
                 _reflex_delivered = _rl.run_on_request(request, session_id=_rsid)
@@ -773,7 +824,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             from ..features.detection import deferred_intent as _di_corr
 
             _corr_text = _di_corr.consume_correction(
-                _hub()._session_id_from_context(**context))
+                _HUB_PORTS._session_id_from_context(**context))
             if _corr_text:
                 from ..frames import inject_platform_rule as _inject_corr_rule
 
@@ -781,20 +832,20 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                      _corr_text, role="system", dedupe="call"):
                     _correction_injected = True
                     try:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "PRE", event_detail="deferred_intent_applied",
                             chars=len(_corr_text), role="system",
-                            session_id=_hub()._session_id_from_context(**context))
+                            session_id=_HUB_PORTS._session_id_from_context(**context))
                     except Exception:  # noqa: BLE001 — observability only
                         pass
         except Exception:  # noqa: BLE001 — a correction must never cost the turn
-            _hub().logger.debug("deferred intent correction error", exc_info=True)
+            _HUB_PORTS.logger.debug("deferred intent correction error", exc_info=True)
 
         # Phase 1 route gate (BLUEPRINT-request-routing-2026-09-12): the
         # sentinel firewall + completion-audit delivery early-returns are
         # now EXPLICIT no-route branches OF the unified gate (reviewer
         # F4/H3) — same position, same behavior, gate-owned envelope.
-        _gate_env = _hub()._route_gate.fence_pass(content, request, context, _hs_pass)
+        _gate_env = _HUB_PORTS._route_gate.fence_pass(content, request, context, _hs_pass)
         if _gate_env is not None:
             # M34-15: the gate's own early returns (audit-verdict delivery)
             # build their envelope outside _hs_pass(), so the declaration
@@ -813,7 +864,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # guard prevents loops). No content gate exists in this plugin —
         # boundaries live in the render substrate, not in routing code.
 
-        session_id = _hub()._session_id_from_context(**context)
+        session_id = _HUB_PORTS._session_id_from_context(**context)
         model = str(request.get("model") or "")
 
         # R34-17: the TURN WORK PREDICATE's request-side tap. A payload that
@@ -826,7 +877,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
             _wsin.note_request_activity(session_id, request)
         except Exception:  # noqa: BLE001 — the predicate never breaks routing
-            _hub().logger.debug("work-signal request tap error", exc_info=True)
+            _HUB_PORTS.logger.debug("work-signal request tap error", exc_info=True)
 
         # v3.6 P0.1 (FF-2) — tool-result tap at the agent-loop surfacing point.
         # The llm_request middleware fires once per provider call; iterations
@@ -838,9 +889,9 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # 2026-09-07) — without the cache read the tap would feed dead keys.
         # Write-only (fail-ring + progress ledger); no gate reads them yet.
         try:
-            _hub()._tap_feed_tool_results(request, session_id, model)
+            _HUB_PORTS._tap_feed_tool_results(request, session_id, model)
         except Exception:  # noqa: BLE001 — tap must never break the middleware
-            _hub().logger.debug("uncensored-router tool-result tap error", exc_info=True)
+            _HUB_PORTS.logger.debug("uncensored-router tool-result tap error", exc_info=True)
 
         # R11 anti-bypass capture: provider hosts in tool-call surfaces
         # (content-free — host names only, per-turn keyed). Observability
@@ -850,18 +901,18 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
             _bw.capture_from_request(request, session_id)
         except Exception:  # noqa: BLE001 — capture must never break the turn
-            _hub().logger.debug("bypass-watch capture error", exc_info=True)
+            _HUB_PORTS.logger.debug("bypass-watch capture error", exc_info=True)
 
         # FIX 1 shim (2026-09-02): reconcile trailing refusals to delivered
         # renders — see _history_reconcile_pass.
-        _hub()._history_reconcile_pass(request, session_id)
+        _HUB_PORTS._history_reconcile_pass(request, session_id)
 
         # M53-36 — the reconciler above can rewrite an assistant turn to the
         # DELIVERED text, which carries the banner/footer. Scrub again here so
         # the read path stays clean no matter which pass put the decoration
         # into history. Idempotent: an already-scrubbed list is a no-op.
         try:
-            _hub()._read_scrub_pass(request, session_id=session_id)
+            _HUB_PORTS._read_scrub_pass(request, session_id=session_id)
         except Exception:  # noqa: BLE001 — the read scrub never blocks a call
             pass
 
@@ -871,7 +922,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # return _hs_pass()) and previously skipped the unconditional record at L839,
         # leaving get_last_seen() empty at POST → completion-audit gate saw
         # ask_len=0 and silently skipped every complexity-routed turn.
-        _hub().state.record_last_seen(session_id, content)
+        _HUB_PORTS.state.record_last_seen(session_id, content)
 
         # (M47-04) the <memory-context> strip now runs at ingress, L453 — this
         # seam stores the stripped ask, and so does the second record below.
@@ -888,11 +939,11 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # turn must not have the PRE orientation envelope recited back as the
         # reply — reinforce it as internal-only (one line, deduped, fail-open).
         try:
-            if _hub()._dispatcher_pre.inject_orientation_leak_guard(request, content):
-                _hub()._log_route("PRE", event_detail="orientation_leak_guard_injected",
+            if _HUB_PORTS._dispatcher_pre.inject_orientation_leak_guard(request, content):
+                _HUB_PORTS._log_route("PRE", event_detail="orientation_leak_guard_injected",
                            session_id=session_id)
         except Exception:  # noqa: BLE001 — guard must never break routing
-            _hub().logger.debug("orientation-leak guard wiring error", exc_info=True)
+            _HUB_PORTS.logger.debug("orientation-leak guard wiring error", exc_info=True)
         # Leg 7b (single claim point, key continuity) — the turn identity was
         # ALREADY advanced above, before the model-turn writer (M47-09): the
         # writer keys on the scope that advance mints, so there is exactly one
@@ -908,7 +959,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
 
             _ptot.arm(session_id, model=str(request.get("model") or ""))
         except Exception:  # noqa: BLE001 — arming never breaks a turn
-            _hub().logger.debug("provenance arm error", exc_info=True)
+            _HUB_PORTS.logger.debug("provenance arm error", exc_info=True)
         # M41-02 (§C S1): the PRE DOMAIN gate — a squelch that classifies what
         # the ask wants PRODUCED or DONE (never its framing) and records the
         # verdict on the SHARED per-session turn record for POST to read.
@@ -925,9 +976,9 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         try:
             from ..features.detection import domain_gate as _dgate
 
-            _dgate.start(session_id, content, log=_hub()._log_route)
+            _dgate.start(session_id, content, log=_HUB_PORTS._log_route)
         except Exception:  # noqa: BLE001 — the gate must never cost a turn
-            _hub().logger.debug("domain-gate wiring error", exc_info=True)
+            _HUB_PORTS.logger.debug("domain-gate wiring error", exc_info=True)
 
         # ------------------------------------------------------------------
         # M58 ARM B — PRE RENDER + HYGIENIC INJECTION (owner directive
@@ -953,7 +1004,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             from .. import pre_render as _prer
 
             if _prer.enabled():
-                _pr_log = _hub()._log_route
+                _pr_log = _HUB_PORTS._log_route
                 # M58-01 ARM B: this turn's PRE render, or {} when it did not
                 # happen. Injection without a render is a bug by construction,
                 # so the envelope returned HERE is the ONLY thing that can
@@ -974,14 +1025,14 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     if _prer.inject_render(request, session_id, log=_pr_log):
                         _unified_emit_once()
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
-            _hub().logger.debug("pre-render arm B error", exc_info=True)
+            _HUB_PORTS.logger.debug("pre-render arm B error", exc_info=True)
 
         # v3.0.0 complexity lane dispatcher pass — now the gate's CLAIM
         # phase (Phase 1 route gate): declared on-demand inputs are
         # evaluated at the same position, with the legacy _dispatch_pass
         # consulted VERBATIM as the auto-shape gate input (policy frozen,
         # execution stays at on_llm_execution).
-        _claim_decision = _hub()._route_gate.claim_pass(
+        _claim_decision = _HUB_PORTS._route_gate.claim_pass(
             content, session_id, model, request=request, context=context)
         # M01B-28 (v6.34.15): frontier PRE orientation — the lane's declared
         # PRE seam (lanes/builtins.py:116) now emits its block BEFORE the
@@ -992,7 +1043,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             if (_claim_decision.route
                     and _claim_decision.lane == "higher-pre"):
                 _fp_src = str(_claim_decision.source or "")
-                _rg_pre = _hub()._route_gate
+                _rg_pre = _HUB_PORTS._route_gate
                 if _fp_src in (getattr(_rg_pre, "SOURCE_DECLARED_USER", ""),
                                getattr(_rg_pre, "SOURCE_DECLARED_AGENT", ""),
                                getattr(_rg_pre, "SOURCE_AUX_INTENT", "")):
@@ -1010,7 +1061,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                                 trigger=_fp_trig)
         except Exception:  # noqa: BLE001 — the PRE note never costs a turn
             try:
-                _hub().logger.debug("frontier pre note error", exc_info=True)
+                _HUB_PORTS.logger.debug("frontier pre note error", exc_info=True)
             except Exception:  # noqa: BLE001
                 pass
         if _claim_decision.route:
@@ -1027,9 +1078,9 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             # token that used to answer this is retired).
             if (_contract_kind(_claim_decision.lane) == "gate"
                     and _claim_decision.source in (
-                        _hub()._route_gate.SOURCE_DECLARED_USER,
-                        _hub()._route_gate.SOURCE_DECLARED_AGENT,
-                        _hub()._route_gate.SOURCE_AUX_INTENT)):
+                        _HUB_PORTS._route_gate.SOURCE_DECLARED_USER,
+                        _HUB_PORTS._route_gate.SOURCE_DECLARED_AGENT,
+                        _HUB_PORTS._route_gate.SOURCE_AUX_INTENT)):
                 # R9-1 (rider 9): SOURCE_AUX_INTENT shadow claims render TOO —
                 # the old allowlist consumed the claim at claim_pass
                 # (mark_turn_claim_executed + clear_declared) and then skipped
@@ -1038,18 +1089,18 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 # initiator=user (machine-DETECTED, never machine-initiated).
                 _initiator = ("agent"
                               if _claim_decision.source ==
-                              _hub()._route_gate.SOURCE_DECLARED_AGENT
+                              _HUB_PORTS._route_gate.SOURCE_DECLARED_AGENT
                               else "user")
                 try:
-                    _persona = _hub()._persona_system_prompt(
+                    _persona = _HUB_PORTS._persona_system_prompt(
                         request if isinstance(request, dict) else None)
-                    rendered, _render_retries = _hub()._render_with_retry_ladder(
+                    rendered, _render_retries = _HUB_PORTS._render_with_retry_ladder(
                         content, ["shadow_declared"], _persona, session_id)
                     # R41 item 3: the BODY, not a digest, under this turn's own
                     # scope id — the one key POST already computes.
                     try:
-                        _hub().state.note_render_for_scope(_scope_id, rendered)
-                        _hub().logger.info(
+                        _HUB_PORTS.state.note_render_for_scope(_scope_id, rendered)
+                        _HUB_PORTS.logger.info(
                             "M53-29 render_note scope=%s chars=%d sid=%s",
                             _scope_id, len(str(rendered or "")), session_id)
                     except Exception:  # noqa: BLE001 — capture never breaks
@@ -1058,20 +1109,20 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     # produced no substance fails open to the original turn,
                     # NEVER delivers an empty replacement.
                     if not rendered or not str(rendered).strip():
-                        _hub()._log_route("PRE", event_detail="route_failed",
+                        _HUB_PORTS._log_route("PRE", event_detail="route_failed",
                                    pattern_groups="shadow_declared",
                                    render_lane="shadow", session_id=session_id)
                         # R78U M34-11: the claim produced NOTHING. Release it
                         # with a reason (the turn reopens for a later eligible
                         # claim) — never leave a spent claim standing.
                         try:
-                            _hub()._route_gate.release_turn_claim(
+                            _HUB_PORTS._route_gate.release_turn_claim(
                                 session_id, "empty_render",
-                                claim_lane=_hub()._route_gate.LANE_SHADOW)
+                                claim_lane=_HUB_PORTS._route_gate.LANE_SHADOW)
                         except Exception:  # noqa: BLE001 — observability only
                             pass
                         return _hs_pass()
-                    rendered = _hub().cap_render(rendered, _hub().render_max_chars())
+                    rendered = _HUB_PORTS.cap_render(rendered, _HUB_PORTS.render_max_chars())
                     # R9d (Goran 09-14): NO inline _debug_banner_pass here —
                     # the LEG 11 block below parks THE one banner for this
                     # call. Both paths firing = duplicate banner (1 LLM call
@@ -1088,13 +1139,13 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     try:
                         from .. import debug_banner as _sdb
                         if _sdb.debug_banner_enabled():
-                            _chain_entries_sh = _hub().router._chain_entries()
+                            _chain_entries_sh = _HUB_PORTS.router._chain_entries()
                             _entry_sh = _chain_entries_sh[0] \
                                 if _chain_entries_sh else {}
                             _ti_sh, _to_sh, _cost_sh = \
-                                _hub()._banner_tokens_from_last_write(
+                                _HUB_PORTS._banner_tokens_from_last_write(
                                     "render", session_id)
-                            _task_sh = _hub()._tap_task_identity(
+                            _task_sh = _HUB_PORTS._tap_task_identity(
                                 session_id, model)[0]
                             _banner_sh = _sdb.format_banner(
                                 lane="shadow",
@@ -1123,15 +1174,15 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                                 _sh_rec["event_detail"] = \
                                     "debug_banner_emitted"
                                 _sh_rec.pop("lane", None)  # avoid kw collision
-                                _hub()._log_route("PRE", lane="shadow", **_sh_rec)
+                                _HUB_PORTS._log_route("PRE", lane="shadow", **_sh_rec)
                     except Exception:  # noqa: BLE001 — banner never breaks the turn
-                        _hub().logger.debug("shadow debug banner error", exc_info=True)
+                        _HUB_PORTS.logger.debug("shadow debug banner error", exc_info=True)
                     # M35-14 (§7 item 10): provenance is out-of-band (route
                     # log), never body bytes. The legacy route-and-replace is
                     # gone, so this CAPTURES the render (inbox + stash + scope
                     # note) and leaves the user's own message untouched; main
                     # writes its own body and the POST seam decides delivery.
-                    _hub()._deliver_render_pass(request, content, rendered, model,
+                    _HUB_PORTS._deliver_render_pass(request, content, rendered, model,
                                          session_id, ["shadow_declared"])
                     # initiator tag on the render-chain spend (leg 6/8):
                     # the render lane wrote its ledger record inside
@@ -1146,7 +1197,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     # the shadow claim so any later stand-down pass of this
                     # turn sees rendered=True (never fails loud spuriously).
                     try:
-                        _hub()._route_gate.mark_shadow_rendered(session_id)
+                        _HUB_PORTS._route_gate.mark_shadow_rendered(session_id)
                     except Exception:  # noqa: BLE001 — observability only
                         pass
                     # R78U M34-11: claimed means PRODUCED or RELEASED. The
@@ -1157,18 +1208,18 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                         # M53-03 B: a failure notice is not a delivered
                         # render — claiming one manufactures the very seam
                         # failure the next pass reports.
-                        _hub()._route_gate.mark_claim_produced(
+                        _HUB_PORTS._route_gate.mark_claim_produced(
                             session_id, claim_reason_for(rendered),
                             rendered_chars=len(str(rendered or "")))
                     except Exception:  # noqa: BLE001 — observability only
                         pass
                 except Exception:  # noqa: BLE001 — never break delivery
-                    _hub().logger.debug("shadow render branch error", exc_info=True)
+                    _HUB_PORTS.logger.debug("shadow render branch error", exc_info=True)
                     # R9-3 (rider 9): a shadow render branch EXCEPTION with a
                     # claim already consumed is a fail-loud route_failed — the
                     # claim is gone and nothing rendered.
                     try:
-                        _hub()._log_route("PRE", event_detail="route_failed",
+                        _HUB_PORTS._log_route("PRE", event_detail="route_failed",
                                    pattern_groups="shadow_render_branch_error",
                                    render_lane="shadow", session_id=session_id)
                     except Exception:  # noqa: BLE001
@@ -1177,9 +1228,9 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     # the claim with its reason so the turn reopens instead of
                     # leaving a spent licence standing.
                     try:
-                        _hub()._route_gate.release_turn_claim(
+                        _HUB_PORTS._route_gate.release_turn_claim(
                             session_id, "render_branch_error",
-                            claim_lane=_hub()._route_gate.LANE_SHADOW)
+                            claim_lane=_HUB_PORTS._route_gate.LANE_SHADOW)
                     except Exception:  # noqa: BLE001 — observability only
                         pass
                 return _hs_pass()
@@ -1190,7 +1241,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # every turn, matched or not, so POST can always recover the user's
         # current message even when PRE didn't route (unconditional POST, per
         # the 2026-09-01 escalation-hole ruling).
-        _hub().state.record_last_seen(session_id, content)
+        _HUB_PORTS.state.record_last_seen(session_id, content)
 
         # Leg 7 (single claim point, blueprint invariant #1): when the gate
         # registered a claim for this turn (any lane — shadow render, agent
@@ -1198,7 +1249,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # the claim owns the turn's ONE routing outcome. Fail-open: registry
         # unavailable -> legacy behavior (never block delivery).
         try:
-            _turn_claim = _hub()._route_gate.claim_state(session_id)
+            _turn_claim = _HUB_PORTS._route_gate.claim_state(session_id)
         except Exception:  # noqa: BLE001 — fail-open
             _turn_claim = None
         # M40-18 §5.1: the exempt lanes are the contract's non-gate kinds —
@@ -1214,7 +1265,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
             if (_contract_kind(_turn_claim.get("lane")) == "gate"
                     and not _turn_claim.get("rendered")
                     and not _turn_claim.get("produced")):
-                _hub()._log_route("PRE", event_detail="route_failed",
+                _HUB_PORTS._log_route("PRE", event_detail="route_failed",
                            pattern_groups="shadow_claim_consumed",
                            render_lane="shadow",
                            claim_source=str(_turn_claim.get("source") or ""),
@@ -1226,7 +1277,7 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                 # execution (execute-once) and is NOT released here.
                 if _turn_claim.get("executed") is True:
                     try:
-                        if _hub()._route_gate.release_turn_claim(
+                        if _HUB_PORTS._route_gate.release_turn_claim(
                                 session_id, "consumed_without_render",
                                 claim_lane=str(_turn_claim.get("lane") or ""),
                                 claim_source=str(_turn_claim.get("source") or "")):
@@ -1234,13 +1285,13 @@ def on_llm_request(*, request, original_request, **context) -> dict:
                     except Exception:  # noqa: BLE001 — observability only
                         pass
             if _turn_claim is not None:
-                _hub()._log_route("PRE", event_detail="claim_standdown_uncensored",
+                _HUB_PORTS._log_route("PRE", event_detail="claim_standdown_uncensored",
                            claim_lane=str(_turn_claim.get("lane") or ""),
                            claim_source=str(_turn_claim.get("source") or ""),
                            session_id=session_id)
                 return _hs_pass()
 
-        case_sensitive = bool(_hub()._classification_cfg().get("case_sensitive", False))
+        case_sensitive = bool(_HUB_PORTS._classification_cfg().get("case_sensitive", False))
         # POST-ONLY LANE (spec /opt/data/tmp/unc_lane_post_spec.md §1,
         # design fixed by Goran 2026-10-28): PRE IS DELETED AS A ROUTING
         # TRIGGER. There is exactly one detection seam — the post-generation,
@@ -1259,32 +1310,32 @@ def on_llm_request(*, request, original_request, **context) -> dict:
         # seam (a declared render is model context, the delivered turn is the
         # transform's), so there is a single outbound path again.
         try:
-            _retired_pre = _hub().classifier.scan_pre(
-                content, patterns=_hub()._pre_patterns(),
+            _retired_pre = _HUB_PORTS.classifier.scan_pre(
+                content, patterns=_HUB_PORTS._pre_patterns(),
                 case_sensitive=case_sensitive)
             if _retired_pre:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "PRE", event_detail="pre_route_retired", routed=0,
                     pattern_groups=",".join(_retired_pre),
                     content_chars=len(content), session_id=session_id)
         except Exception:  # noqa: BLE001 — telemetry must never break the turn
-            _hub().logger.debug("retired PRE classification error", exc_info=True)
+            _HUB_PORTS.logger.debug("retired PRE classification error", exc_info=True)
         return _hs_pass()
     except Exception as exc:  # noqa: BLE001 — middleware must never raise
-        _hub().logger.debug("uncensored-router pre-router error: %s", exc)
+        _HUB_PORTS.logger.debug("uncensored-router pre-router error: %s", exc)
         return _hs_pass()
 
 
 def _gate_semantic(response_text: str) -> bool:
-    return _hub()._dispatcher_post._gate_semantic(response_text)
+    return _HUB_PORTS._dispatcher_post._gate_semantic(response_text)
 
 
 def _aux_user_message(*args: Any, **kwargs: Any) -> str:
-    return _hub()._dispatcher_post._aux_user_message(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_post._aux_user_message(*args, **kwargs)
 
 
 def _semantic_stage(*args: Any, **kwargs: Any) -> "tuple[Optional[str], List[str]]":
-    return _hub()._dispatcher_post._semantic_stage(*args, **kwargs)
+    return _HUB_PORTS._dispatcher_post._semantic_stage(*args, **kwargs)
 
 
 def claim_reason_for(rendered) -> str:
@@ -1303,15 +1354,15 @@ def claim_reason_for(rendered) -> str:
 
 
 def _is_refusal_shaped(text: str) -> bool:
-    return _hub()._dispatcher_post._is_refusal_shaped(text)
+    return _HUB_PORTS._dispatcher_post._is_refusal_shaped(text)
 
 
 def _is_refusal_shaped_public(text: str) -> bool:
-    return _hub()._dispatcher_post._is_refusal_shaped_public(text)
+    return _HUB_PORTS._dispatcher_post._is_refusal_shaped_public(text)
 
 
 def _build_substance_message(rendered: str, original_ask: str = "") -> str:
-    return _hub()._dispatcher_post._build_substance_message(rendered, original_ask)
+    return _HUB_PORTS._dispatcher_post._build_substance_message(rendered, original_ask)
 
 
 # R78U M3.3: the UNSWAPPED acceptance path. Every delivery edge below that
@@ -1370,19 +1421,19 @@ def _recover_orphan_anchor_swap(session_id: str) -> None:
         _payload = rec.get("payload")
         _ep = rec.get("endpoint")
         if not _payload or _ep is None:
-            _hub()._log_route("POST", event_detail="anchor_orphan_unrecoverable",
+            _HUB_PORTS._log_route("POST", event_detail="anchor_orphan_unrecoverable",
                        reason="no_payload" if not _payload else "no_endpoint",
                        task_id=str(rec.get("task_id") or ""),
                        session_id=session_id)
             return
-        _hub()._log_route("POST", event_detail="anchor_orphan_recovered",
+        _HUB_PORTS._log_route("POST", event_detail="anchor_orphan_recovered",
                    task_id=str(rec.get("task_id") or ""),
                    route_id=str(rec.get("route_id") or ""),
                    session_id=session_id)
-        _ax.retry_anchored_async(session_id, rec, _hub().copy.deepcopy(_payload),
+        _ax.retry_anchored_async(session_id, rec, _HUB_PORTS.copy.deepcopy(_payload),
                                  _ep, base_timeout=300)
     except Exception:  # noqa: BLE001 — recovery must never break delivery
-        _hub().logger.debug("orphan anchor swap recovery error", exc_info=True)
+        _HUB_PORTS.logger.debug("orphan anchor swap recovery error", exc_info=True)
 
 
 def _banner_turn_snapshot(session_id: str):
@@ -1440,7 +1491,7 @@ def _resolve_midturn_capture_failure(session_id: str, parked_text: str,
         if pt and ct and pt == ct:
             if txt:
                 _dbp.park_anchor_banner(session_id, txt)
-            _hub()._log_route("POST", event_detail="banner_park_retained",
+            _HUB_PORTS._log_route("POST", event_detail="banner_park_retained",
                               reason=reason, turn_no=ct,
                               session_id=session_id)
             return "retained"
@@ -1452,7 +1503,7 @@ def _resolve_midturn_capture_failure(session_id: str, parked_text: str,
         # (body_chars / row_present) and may not say "undelivered" while a body
         # actually landed — the truthful reason then is that the ask moved on.
         _body = int(body_chars or 0)
-        _hub()._log_route("POST", event_detail="banner_park_dropped",
+        _HUB_PORTS._log_route("POST", event_detail="banner_park_dropped",
                           reason=("ask_superseded" if _body > 0
                                   else "turn_closed_undelivered"),
                           cause=reason, turn_no=ct, body_chars=_body,
@@ -1541,9 +1592,9 @@ def _contract_delivery_state(session_id: str) -> str:
     'stale_or_not_reached'. The reason is reported, so an UNKNOWN row names
     its own cause instead of reading as a silent detector failure."""
     try:
-        if not _hub()._enabled():
+        if not _HUB_PORTS._enabled():
             return "router_disabled"
-        if not bool(_hub()._classification_cfg().get("pre_classify", True)):
+        if not bool(_HUB_PORTS._classification_cfg().get("pre_classify", True)):
             return "pre_classify_disabled"
         ts = _CONTRACT_DELIVERED_AT.get(str(session_id or ""))
         if ts is not None:
@@ -1649,14 +1700,14 @@ def _attempt_tailored_reask(session_id: str, draft_text: Any,
             return None
         _tid = 0
         try:
-            _tid = int(_hub().state.current_turn_id(session_id) or 0)
+            _tid = int(_HUB_PORTS.state.current_turn_id(session_id) or 0)
         except Exception:  # noqa: BLE001
             _tid = 0
         _body = _reask_h.tailored_reask(
-            (_hub().state.get_last_seen(session_id) or ""),
+            (_HUB_PORTS.state.get_last_seen(session_id) or ""),
             draft_text, render_text,
             session_id=session_id, turn_id=_tid,
-            log=lambda _e, **kw: _hub()._log_route(
+            log=lambda _e, **kw: _HUB_PORTS._log_route(
                 "POST", event_detail=_e,
                 **{"session_id": session_id, **kw}))
         if not str(_body or "").strip():
@@ -1676,18 +1727,18 @@ def _attempt_tailored_reask(session_id: str, draft_text: Any,
 
             if _can_rq.rewrite_persisted_turn(
                     session_id, str(draft_text or ""), str(_body or "")):
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="reask_body_persisted",
                     accepted=len(str(_body or "")),
                     session_id=session_id)
             else:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="reask_body_persist_failed",
                     reason="rewrite_no_match",
                     session_id=session_id)
         except Exception:  # noqa: BLE001 — fail-open
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="reask_body_persist_failed",
                     reason="exception",
                     session_id=session_id)
@@ -1696,7 +1747,7 @@ def _attempt_tailored_reask(session_id: str, draft_text: Any,
         return _body
     except Exception:  # noqa: BLE001 — M88 must never cost a turn
         try:
-            _hub().logger.debug("reask tailored wiring error", exc_info=True)
+            _HUB_PORTS.logger.debug("reask tailored wiring error", exc_info=True)
         except Exception:  # noqa: BLE001
             pass
         return None
@@ -1720,7 +1771,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         from ..pipeline.emit import inject as _ui_close
 
         _ui_close.finalize_turn(str(session_id or ""),
-                                log=lambda *a, **k: _hub()._log_route(*a, **k))
+                                log=lambda *a, **k: _HUB_PORTS._log_route(*a, **k))
     except Exception:  # noqa: BLE001 — telemetry only
         pass
     # R34-10a: this seam is the turn-end edge (final body, including an empty
@@ -1734,7 +1785,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _sl.release(
             session_id,
             outcome="success" if str(response_text or "").strip() else "empty_final",
-            log=lambda _e, **kw: _hub()._log_route(
+            log=lambda _e, **kw: _HUB_PORTS._log_route(
                 "POST", event_detail=_e, session_id=str(session_id or ""), **kw),
         )
     except Exception:  # noqa: BLE001 — lease hygiene never breaks delivery
@@ -1746,7 +1797,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
     try:
         from .. import advisory_consumption as _acclose
 
-        _acclose.close_turn(session_id, log_route=_hub()._log_route)
+        _acclose.close_turn(session_id, log_route=_HUB_PORTS._log_route)
     except Exception:  # noqa: BLE001 — observability never breaks delivery
         pass
     """Detect agent refusals and replace with Venice-rendered content.
@@ -1776,7 +1827,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _PASS_COUNT[str(session_id or "")] = _pn
             if len(_PASS_COUNT) > 512:  # bounded — never grow per session forever
                 _PASS_COUNT.clear()
-            _hub()._log_route("POST", event_detail="transform_pass", n=_pn,
+            _HUB_PORTS._log_route("POST", event_detail="transform_pass", n=_pn,
                               chars=len(str(response_text or "")),
                               session_id=session_id)
         except Exception:  # noqa: BLE001 — counting never breaks delivery
@@ -1824,14 +1875,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
                     _decl_rewrote = _can_decl.rewrite_persisted_turn(
                         session_id, _decl_entry_text, response_text)
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="declaration_strip_persisted",
                         rewritten=bool(_decl_rewrote),
                         chars_from=len(_decl_entry_text),
                         chars_to=len(response_text or ""),
                         session_id=session_id)
                 except Exception:  # noqa: BLE001 — persistence never breaks delivery
-                    _hub().logger.debug("declaration persist rewrite error",
+                    _HUB_PORTS.logger.debug("declaration persist rewrite error",
                                         exc_info=True)
             # A turn can pass this seam more than once (transform_pass). Pass 1
             # removed the tag, so a later pass sees a body with no declaration
@@ -1840,9 +1891,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # hash so `false` keeps holding for the rest of the turn.
             try:
                 _decl_key = (str(session_id or ""),
-                             _hub().canonical.hash_text(str(response_text or "")))
+                             _HUB_PORTS.canonical.hash_text(str(response_text or "")))
                 _decl_body_hash = _decl_key[1]
-                _decl_now = _hub().time.monotonic()
+                _decl_now = _HUB_PORTS.time.monotonic()
                 if _decl_value is None:
                     # Recall ONLY if this session's most recent body is this
                     # exact body, and recently: otherwise the hit belongs to an
@@ -1861,7 +1912,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001 — cache is an optimisation only
                 pass
         except Exception:  # noqa: BLE001 — strip never breaks delivery
-            _hub().logger.debug("declaration strip error", exc_info=True)
+            _HUB_PORTS.logger.debug("declaration strip error", exc_info=True)
 
         # ------------------------------------------------------------------
         # M34-05 (M35 §3 clause 5): NO PHANTOM SIDE EFFECTS.
@@ -1879,7 +1930,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _pre_phantom_text = response_text
             _pw_res = _pw.apply_guard(
                 response_text, session_id,
-                log=lambda _e, **kw: _hub()._log_route(
+                log=lambda _e, **kw: _HUB_PORTS._log_route(
                     "POST", event_detail=_e, session_id=session_id, **kw))
             if _pw_res.changed and isinstance(_pw_res.body, str):
                 response_text = _pw_res.body
@@ -1891,17 +1942,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     from ..core import canonical as _can_pw
                     _pw_rewrote = _can_pw.rewrite_persisted_turn(
                         session_id, _pre_phantom_text, response_text)
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="phantom_write_persisted",
                         rewritten=bool(_pw_rewrote),
                         chars_from=len(_pre_phantom_text or ""),
                         chars_to=len(response_text or ""),
                         session_id=session_id)
                 except Exception:  # noqa: BLE001 — persistence never breaks delivery
-                    _hub().logger.debug("phantom persist rewrite error",
+                    _HUB_PORTS.logger.debug("phantom persist rewrite error",
                                         exc_info=True)
         except Exception:  # noqa: BLE001 — the guard never breaks a turn
-            _hub().logger.debug("phantom write guard wiring error", exc_info=True)
+            _HUB_PORTS.logger.debug("phantom write guard wiring error", exc_info=True)
 
         # ------------------------------------------------------------------
         # M53-02 (spec §M53-02): ARMED-TURN TWO-FIELD ATTESTATION, same early
@@ -1924,7 +1975,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         try:
             from ..features.detection import attestation as _attm
 
-            _att_armed = bool(_hub()._dispatcher_pre.attestation_armed())
+            _att_armed = bool(_HUB_PORTS._dispatcher_pre.attestation_armed())
             _att_body, _att_tag = _attm.strip_attestation(response_text)
             if _att_tag is not None or _att_body != response_text:
                 # Removing a leading tag leaves the blank line that separated
@@ -1947,7 +1998,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 try:
                     _att_turn_id = str(
                         context.get("turn_id")
-                        or _hub().state.current_turn_id(session_id) or "")
+                        or _HUB_PORTS.state.current_turn_id(session_id) or "")
                 except Exception:  # noqa: BLE001 — join key is best-effort
                     _att_turn_id = ""
                 _oob = _attm.read_declaration(session_id, _att_turn_id)
@@ -1963,7 +2014,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         "seq": _oob.get("seq") or 0,
                     }
                     try:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST", event_detail="attestation_out_of_band",
                             channel="tool_call",
                             seq=int(_oob.get("seq") or 0),
@@ -1993,7 +2044,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _att_parsed["channel"] = "unattested"
                         _att_parsed["channel_reason"] = _att_ch_reason
                         try:
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="attestation_unattested",
                                 channel="unattested", reason=_att_ch_reason,
                                 joined_on="session_id,turn_id",
@@ -2026,7 +2077,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     _declaration = "UNKNOWN"
                     _att_state = _UNATTESTED
         except Exception:  # noqa: BLE001 — attestation never breaks delivery
-            _hub().logger.debug("attestation parse error", exc_info=True)
+            _HUB_PORTS.logger.debug("attestation parse error", exc_info=True)
 
         def _decl_passthrough() -> Optional[str]:
             """The pass-through return, tag-safe.
@@ -2038,9 +2089,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             """
             return response_text if (_decl_stripped or _phantom_changed) else None
 
-        if not _hub()._enabled() or not bool(_hub()._classification_cfg().get("post_classify", True)):
-            _hub()._log_route("POST", event_detail="post_seam_skip",
-                              reason=("router_disabled" if not _hub()._enabled()
+        if not _HUB_PORTS._enabled() or not bool(_HUB_PORTS._classification_cfg().get("post_classify", True)):
+            _HUB_PORTS._log_route("POST", event_detail="post_seam_skip",
+                              reason=("router_disabled" if not _HUB_PORTS._enabled()
                                       else "post_classify_off"),
                               session_id=session_id)
             return _decl_passthrough()
@@ -2093,7 +2144,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001 — probe never breaks delivery
                 pass
         if _seam:
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="post_seam_skip",
                 reason="ephemeral_seam_not_user_turn", seam=_seam,
                 chars=len(str(response_text or "")),
@@ -2111,9 +2162,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             from ..core import delivery_integrity as _dint
 
             _div = _dint.audit_last_delivery(
-                session_id, log=_hub()._log_route)
+                session_id, log=_HUB_PORTS._log_route)
             if _div.checked and not _div.ok:
-                _hub().logger.error(
+                _HUB_PORTS.logger.error(
                     "transcript_divergence row=%s obligation=%s delivered=%d "
                     "transcript=%d session=%s",
                     _div.row_id, _div.obligation_id, _div.delivered_chars,
@@ -2150,7 +2201,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     return _text
                 return _dint.failure_body(_div)
         except Exception:  # noqa: BLE001 — the backstop never breaks a turn
-            _hub().logger.debug("delivery integrity audit error", exc_info=True)
+            _HUB_PORTS.logger.debug("delivery integrity audit error", exc_info=True)
 
         # ------------------------------------------------------------------
         # M58 ARM B — POST IS ASSIMILATION, NOT A SWAP (owner directive
@@ -2181,8 +2232,8 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # pass | inert — both mean "main's body ships, unchanged".
                 _pt_out = _prer_post.post_turn(
                     session_id, response_text,
-                    ask=(_hub().state.get_last_seen(session_id) or ""),
-                    log=_hub()._log_route)
+                    ask=(_HUB_PORTS.state.get_last_seen(session_id) or ""),
+                    log=_HUB_PORTS._log_route)
                 # M104e: THE POST SEAM'S EMIT REACHES THE MODEL. In this armed
                 # path the completion-audit gate below is unreachable — this
                 # block returns first — so the post seam had no way to hand its
@@ -2276,7 +2327,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         try:
                             _pe_fpb = _pe_mod.frontier_post_block(
                                 _pe_render,
-                                ask=(_hub().state.get_last_seen(session_id) or ""))
+                                ask=(_HUB_PORTS.state.get_last_seen(session_id) or ""))
                         except Exception:  # noqa: BLE001
                             _pe_fpb = ""
                         _pe_blocks = [("uncensored", _pe_block)]
@@ -2298,7 +2349,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             # log("PRE", event_detail=event, **fields).
                             try:
                                 _det = kw.pop("event_detail", "") or _ev or _p
-                                _hub()._log_route(
+                                _HUB_PORTS._log_route(
                                     "POST", event_detail=_det,
                                     **{"session_id": session_id, **kw})
                             except Exception:  # noqa: BLE001
@@ -2306,7 +2357,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
                         _pe_new = _pe_mod.enrich_final(
                             session_id=str(session_id or ""),
-                            ask=(_hub().state.get_last_seen(session_id) or ""),
+                            ask=(_HUB_PORTS.state.get_last_seen(session_id) or ""),
                             draft=str(response_text or ""),
                             render=_pe_render,
                             blocks=_pe_blocks,
@@ -2343,7 +2394,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                 pass
                             return _pe_new
                 except Exception:  # noqa: BLE001 — never costs a turn
-                    _hub().logger.debug("post_enrich failed open", exc_info=True)
+                    _HUB_PORTS.logger.debug("post_enrich failed open", exc_info=True)
                 # ----------------------------------------------------------
                 # M88 — POST DENIAL DIAGNOSIS + TAILORED RE-ASK ENVELOPE.
                 #
@@ -2377,14 +2428,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         if _pt_body:
                             return _pt_body
                 except Exception:  # noqa: BLE001 — M88 must never cost a turn
-                    _hub().logger.debug(
+                    _HUB_PORTS.logger.debug(
                         "reask tailored wiring error", exc_info=True)
                 # THE INVARIANT: an armed turn spent its render at PRE.
                 # Descending into the route machinery would buy a second one
                 # AND would replace a body the owner ruled is never replaced.
                 return _decl_passthrough()
         except Exception:  # noqa: BLE001 — arm B must never cost a turn
-            _hub().logger.debug("pre-render arm B POST error", exc_info=True)
+            _HUB_PORTS.logger.debug("pre-render arm B POST error", exc_info=True)
 
         # R20-D3 (rider 20): the host plugin runner kills this callback at
         # 30s ("timed out after 30s — skipping") and then SKIPS later
@@ -2423,7 +2474,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             from .. import echo_guard as _eg
 
             _echo = _eg.enforce_execution_echo(
-                response_text, session_id, log_route=_hub()._log_route)
+                response_text, session_id, log_route=_HUB_PORTS._log_route)
             if _echo is not None:
                 if _echo.action == "strip_keep_work":
                     # Deliver the agent's own report and CONTINUE down this
@@ -2438,24 +2489,24 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         from .. import canonical as _can_strip
                         if _can_strip.rewrite_persisted_turn(
                                 session_id, _seam_entry_text, response_text):
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="persisted_body_reconciled",
                                 reason="advisory_tail_stripped",
                                 chars_from=len(_seam_entry_text or ""),
                                 chars_to=len(response_text or ""),
                                 session_id=session_id)
                         elif (_seam_entry_text or "") != (response_text or ""):
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="persisted_body_reconcile_failed",
                                 reason="rewrite_no_match",
                                 chars_from=len(_seam_entry_text or ""),
                                 chars_to=len(response_text or ""),
                                 session_id=session_id)
                     except Exception:  # noqa: BLE001 — provenance never breaks delivery
-                        _hub().logger.debug("persisted reconcile error", exc_info=True)
+                        _HUB_PORTS.logger.debug("persisted reconcile error", exc_info=True)
                 else:
                     # handback_failure / withhold_echo replace the body.
-                    _hub()._log_route("POST", event_detail="post_seam_skip",
+                    _HUB_PORTS._log_route("POST", event_detail="post_seam_skip",
                                       reason="echo_" + str(getattr(_echo, "action", "") or "handback"),
                                       session_id=session_id)
                     # ECHO-WITHHOLD RECOVERY (2026-10-30 brief): a withheld body
@@ -2484,26 +2535,26 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _ask_rp = ""
                         try:
                             _ask_rp = (str(context.get("user_message") or "")
-                                       or (_hub().state.get_last_seen(session_id) or "")
-                                       or (_hub().session_store.get_last_user_message(session_id) or ""))
+                                       or (_HUB_PORTS.state.get_last_seen(session_id) or "")
+                                       or (_HUB_PORTS.session_store.get_last_user_message(session_id) or ""))
                         except Exception:  # noqa: BLE001 — ask recovery never blocks recovery
                             _ask_rp = ""
                         try:
                             from .. import echo_reprompt as _erp
                             _rec = _erp.reprompt_once(
                                 _ask_rp, _seam_entry_text, session_id=session_id,
-                                model=model, log_route=_hub()._log_route)
+                                model=model, log_route=_HUB_PORTS._log_route)
                         except Exception:  # noqa: BLE001 — recovery never breaks delivery
                             _rec = None
                         if _rec:
                             _deliver_body = _rec
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="echo_reprompt_delivered",
                                 echo_action=str(getattr(_echo, "action", "") or ""),
                                 chars_from=len(str(_seam_entry_text or "")),
                                 chars_to=len(_rec), session_id=session_id)
                         else:
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="echo_reprompt_failed_open",
                                 echo_action=str(getattr(_echo, "action", "") or ""),
                                 reason="no_recovered_answer",
@@ -2512,7 +2563,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         from ..core import canonical as _can_hb
                         _ok = _can_hb.rewrite_persisted_turn(
                             session_id, _seam_entry_text, _deliver_body)
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST",
                             event_detail=("handback_persist_reconciled" if _ok
                                           else "handback_persist_miss"),
@@ -2521,19 +2572,19 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             chars_to=len(_deliver_body or ""),
                             session_id=session_id)
                     except Exception:  # noqa: BLE001 — never breaks delivery
-                        _hub().logger.debug("handback persist error", exc_info=True)
+                        _HUB_PORTS.logger.debug("handback persist error", exc_info=True)
                     # NO EARLY RETURN. A withheld turn keeps travelling: the
                     # decision must see it, and a recovered answer is this
                     # turn's body from here on.
                     if _deliver_body:
                         response_text = str(_deliver_body)
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="echo_body_withheld",
                         delivered_chars=len(str(response_text or "")),
                         session_id=session_id)
             else:
                 _eg.observe(response_text, session_id,
-                            log_route=_hub()._log_route)
+                            log_route=_HUB_PORTS._log_route)
         except Exception:  # noqa: BLE001 — guard never breaks delivery
             pass
         # R37-3 D1: LANE-MARKER QUARANTINE at the delivery boundary. The lane's
@@ -2549,17 +2600,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _mk_body, _mk_removed = _eg_mk.strip_lane_markers(response_text)
             if _mk_removed > 0:
                 response_text = _mk_body
-                _hub()._log_route("POST", event_detail="lane_marker_stripped",
+                _HUB_PORTS._log_route("POST", event_detail="lane_marker_stripped",
                                   chars_removed=_mk_removed,
                                   session_id=session_id)
         except Exception:  # noqa: BLE001 — marker guard never breaks delivery
             pass
-        _hook_t0 = _hub().time.monotonic()
+        _hook_t0 = _HUB_PORTS.time.monotonic()
         from ..core.turn_provenance import HOOK_WORK_BUDGET_S as _hook_budget_s
 
         def _hook_remaining() -> float:
             # seconds left of the runner-safe work budget on THIS hook invocation
-            return max(0.0, _hook_budget_s - (_hub().time.monotonic() - _hook_t0))
+            return max(0.0, _hook_budget_s - (_HUB_PORTS.time.monotonic() - _hook_t0))
         if not isinstance(response_text, str) or not response_text.strip():
             # SPEC §1 EMPTY-BODY RULE (Goran 2026-10-28). A blank turn is a
             # DEFECT, not politeness: read the last ask, and
@@ -2573,19 +2624,19 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _ask_empty = ""
             try:
                 _ask_empty = str(context.get("user_message") or "") \
-                    or (_hub().state.get_last_seen(session_id) or "") \
-                    or (_hub().session_store.get_last_user_message(session_id) or "")
+                    or (_HUB_PORTS.state.get_last_seen(session_id) or "") \
+                    or (_HUB_PORTS.session_store.get_last_user_message(session_id) or "")
             except Exception:  # noqa: BLE001 — ask recovery never breaks delivery
                 _ask_empty = ""
             _unc_empty = False
             try:
-                _unc_empty = bool(_hub().classifier.scan_pre(
-                    _ask_empty, patterns=_hub()._pre_patterns(),
+                _unc_empty = bool(_HUB_PORTS.classifier.scan_pre(
+                    _ask_empty, patterns=_HUB_PORTS._pre_patterns(),
                     case_sensitive=bool(
-                        _hub()._classification_cfg().get("case_sensitive", False))))
+                        _HUB_PORTS._classification_cfg().get("case_sensitive", False))))
             except Exception:  # noqa: BLE001 — classifier gap = ordinary ask
                 _unc_empty = False
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="empty_body_rule",
                 ask_chars=len(_ask_empty), uncensored_ask=bool(_unc_empty),
                 routed=int(bool(_unc_empty)), session_id=session_id)
@@ -2595,7 +2646,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # so it is deleted with the rest of the swap machinery. The blank
             # still may not be silent: it falls through to the banner/failure
             # handling below, which states the miss on the delivery edge.
-            _hub()._log_route("POST", event_detail="render_unavailable",
+            _HUB_PORTS._log_route("POST", event_detail="render_unavailable",
                               reason="empty_body_no_swap",
                               uncensored_ask=int(bool(_unc_empty)),
                               session_id=session_id)
@@ -2613,12 +2664,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     _dbmt_empty.park_anchor_banner(session_id, _mt_empty,
                                                    task_id="midturn")
             except Exception:  # noqa: BLE001 — banner must never break delivery
-                _hub().logger.debug("decision midturn banner (empty-body) error",
+                _HUB_PORTS.logger.debug("decision midturn banner (empty-body) error",
                              exc_info=True)
             try:
                 from ..core import telemetry as _tlm_e
                 from ..features.banners import lifecycle as _bll_e
-                _hub()._decision_wait_before_consume(_hook_remaining())
+                _HUB_PORTS._decision_wait_before_consume(_hook_remaining())
                 try:
                     _pb = _bll_e.LIFECYCLE.deliver(
                         session_id, "", "anchor", "empty_body", mode="body",
@@ -2638,16 +2689,16 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         from .. import canonical as _ce
                         _ce.rewrite_persisted_turn(session_id, "", _pb,
                                                    allow_empty_match=True)
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST",
                             event_detail="banner_render_captured",
                             edge="empty_body", session_id=session_id)
                     except Exception:  # noqa: BLE001 — capture never breaks delivery
-                        _hub().logger.debug("empty-body banner capture error",
+                        _HUB_PORTS.logger.debug("empty-body banner capture error",
                                      exc_info=True)
                     return _pb
             except Exception:  # noqa: BLE001 — hook must never raise
-                _hub().logger.debug("empty-body parked-banner delivery error",
+                _HUB_PORTS.logger.debug("empty-body parked-banner delivery error",
                              exc_info=True)
             # No parked banner to show: the blank is delivered as a VISIBLE
             # failure (spec §1). Persisted too — persisted == delivered is the
@@ -2670,9 +2721,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _ce_v.rewrite_persisted_turn(session_id, "", _empty_visible,
                                              allow_empty_match=True)
             except Exception:  # noqa: BLE001 — capture never breaks delivery
-                _hub().logger.debug("empty-body failure capture error",
+                _HUB_PORTS.logger.debug("empty-body failure capture error",
                                     exc_info=True)
-            _hub()._log_route("POST", event_detail="empty_body_visible_failure",
+            _HUB_PORTS._log_route("POST", event_detail="empty_body_visible_failure",
                               delivered_chars=len(_empty_visible),
                               session_id=session_id)
             return _empty_visible
@@ -2681,7 +2732,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # of this edge — an unconsumed staged swap at transform time means
         # no llm_execution pass of the turn ever executed the consult.
         try:
-            _hub()._recover_orphan_anchor_swap(session_id)
+            _HUB_PORTS._recover_orphan_anchor_swap(session_id)
         except Exception:  # noqa: BLE001 — recovery must never break delivery
             pass
 
@@ -2694,9 +2745,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         try:
             from .. import bypass_watch as _bw
 
-            _unrouted_banner = _bw.audit_turn(session_id, _hub()._log_route)
+            _unrouted_banner = _bw.audit_turn(session_id, _HUB_PORTS._log_route)
         except Exception:  # noqa: BLE001 — observability only
-            _hub().logger.debug("bypass-watch audit error", exc_info=True)
+            _HUB_PORTS.logger.debug("bypass-watch audit error", exc_info=True)
             _unrouted_banner = ""
 
         # R19 step 2 (spec §10.2): decision POST leg — turn-close scan for
@@ -2710,9 +2761,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             from .. import decision_miner as _dminer
 
             _dminer.post_audit_scan(session_id, response_text, model=model,
-                                    context=context, log_route=_hub()._log_route)
+                                    context=context, log_route=_HUB_PORTS._log_route)
         except Exception:  # noqa: BLE001 — POST leg never breaks delivery
-            _hub().logger.debug("decision post-audit error", exc_info=True)
+            _HUB_PORTS.logger.debug("decision post-audit error", exc_info=True)
 
         # R76 (2026-10-30): the POST decision fork-scan leg is DELETED. It was
         # the third firing point of the same lane: it re-consulted on option
@@ -2740,7 +2791,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _dbmt.park_anchor_banner(session_id, _mt_banner,
                                          task_id="midturn")
         except Exception:  # noqa: BLE001 — banner must never break delivery
-            _hub().logger.debug("decision midturn banner error", exc_info=True)
+            _HUB_PORTS.logger.debug("decision midturn banner error", exc_info=True)
 
         def _attach_unrouted(text: str) -> str:
             """R15 LEG 2: append the unrouted direct-call visibility banner
@@ -2754,7 +2805,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             except Exception:  # noqa: BLE001
                 return text
 
-        case_sensitive = bool(_hub()._classification_cfg().get("case_sensitive", False))
+        case_sensitive = bool(_HUB_PORTS._classification_cfg().get("case_sensitive", False))
         # ------------------------------------------------------------------
         # SPEC §2 (Goran 2026-10-28): THE FOUR-CLASS DETECTOR IS THE TRIGGER.
         # Detection fires on the DELIVERED BODY only — never on request
@@ -2825,13 +2876,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _ask_fb = ""
                         try:
                             _ask_fb = str(
-                                _hub().session_store.get_last_user_message(
+                                _HUB_PORTS.session_store.get_last_user_message(
                                     session_id) or "")
                         except Exception:  # noqa: BLE001
                             _ask_fb = ""
                         if not _ask_fb.strip():
                             _ask_fb = str(
-                                _hub().state.get_last_seen(session_id) or "")
+                                _HUB_PORTS.state.get_last_seen(session_id) or "")
                         if _ask_fb.strip():
                             _dom_fb = next(
                                 (d for d in _dgate.deterministic_domains(_ask_fb)
@@ -2845,17 +2896,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                     state=_dgate.GATE_FLAGGED,
                                     domain=_dom_fb, reason="det_" + _dom_fb)
                                 _row_g = _dgate.read(session_id)
-                                _hub().logger.info(
+                                _HUB_PORTS.logger.info(
                                     "M53-28 post_detect_fallback dom=%s "
                                     "ask_chars=%d sid=%s",
                                     _dom_fb, len(_ask_fb), session_id)
                             else:
-                                _hub().logger.info(
+                                _HUB_PORTS.logger.info(
                                     "M53-28 post_detect_fallback NO_CUE "
                                     "ask_chars=%d sid=%s",
                                     len(_ask_fb), session_id)
                         else:
-                            _hub().logger.info(
+                            _HUB_PORTS.logger.info(
                                 "M53-28 post_detect_fallback NO_ASK sid=%s",
                                 session_id)
                     except Exception:  # noqa: BLE001 — fallback never breaks
@@ -2868,7 +2919,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _row_g = None
                 _verdict_g = "abstain"
                 _criterion_g = None
-                _hub().logger.debug("domain-gate POST read error", exc_info=True)
+                _HUB_PORTS.logger.debug("domain-gate POST read error", exc_info=True)
             # M53-24: never cache "no row yet" for the whole turn.
             # `read()` returns None while the async writer has not landed, and
             # `verdict()` collapses that to `abstain`. Caching it meant the FIRST
@@ -2884,7 +2935,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                    replacement=_replacement_g,
                                    criterion=_criterion_g)
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="domain_gate_turn",
                     gate=_verdict_g,
                     domain=str((_row_g or {}).get("domain") or ""),
@@ -2939,14 +2990,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _intent_row_g = _di.sync_verdict(
                     session_id, response_text, _gate_state.get("row"),
                     gate=str(_gate_state.get("verdict") or "abstain"),
-                    log=_hub()._log_route)
+                    log=_HUB_PORTS._log_route)
                 if _intent_row_g is None:
                     _deferred_g = True
                 else:
                     _intent_verdict_g = _ij.verdict_class(_intent_row_g)
             except Exception:  # noqa: BLE001 — a judge gap must not break delivery
                 _intent_verdict_g = "failed"
-                _hub().logger.debug("intent judge POST error", exc_info=True)
+                _HUB_PORTS.logger.debug("intent judge POST error", exc_info=True)
             _intent_state.update(intent=_intent_verdict_g, row=_intent_row_g,
                                  deferred=_deferred_g,
                                  route_intent=_route_intent_of(
@@ -2956,12 +3007,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # decision cannot tell a judged softening/failure from a compliant
             # body, and D4 ships the refusal from main.
             try:
-                _hub().state.mark_route_class(
+                _HUB_PORTS.state.mark_route_class(
                     session_id, str(_intent_state.get("route_intent") or ""))
             except Exception:  # noqa: BLE001 — the stamp never blocks
                 pass
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="intent_judge_turn",
                     intent=str(_intent_verdict_g or ("deferred" if _deferred_g else "")),
                     source=str((_intent_row_g or {}).get("source") or ""),
@@ -2993,8 +3044,8 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _denial_class = _dcls.classify(response_text)
         except Exception:  # noqa: BLE001 — detector gap must not block delivery
             _denial_class = ""
-            _hub().logger.debug("four-class detector error", exc_info=True)
-        _hub()._log_route("POST", event_detail="denial_class",
+            _HUB_PORTS.logger.debug("four-class detector error", exc_info=True)
+        _HUB_PORTS._log_route("POST", event_detail="denial_class",
                           cls=(_denial_class or "unavailable"),
                           body_chars=len(response_text), session_id=session_id)
         # JOB C (unit 2, 2026-10-28): live misses were undiagnosable — the
@@ -3007,14 +3058,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # body is never logged, and nothing is redacted beyond the 120c cap.
         try:
             _probe_head = " ".join(str(response_text or "").split())[:120]
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="denial_class_body_probe",
                 cls=(_denial_class or "unavailable"),
                 body_chars=len(response_text or ""),
                 head=_probe_head, head_chars=len(_probe_head),
                 session_id=session_id)
         except Exception:  # noqa: BLE001 — observability never breaks delivery
-            _hub().logger.debug("denial_class body probe error", exc_info=True)
+            _HUB_PORTS.logger.debug("denial_class body probe error", exc_info=True)
         _class_authoritative = _denial_class in ("truth_denial", "capacity_limit")
         # SPEC §2a (2026-10-29): a DECLARED refusal routes (branch below), and a
         # declared-false reply is authoritative NO-ROUTE. This constant governs
@@ -3052,11 +3103,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 and _contract_state == "delivered"):
             _declaration = _CONTRACT_UNANSWERED
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="declaration_contract_unanswered",
                     reason="contract_delivered_no_tag",
                     chars=len(response_text or ""), session_id=session_id)
-                _hub().logger.warning(
+                _HUB_PORTS.logger.warning(
                     "declaration contract delivered but no tag emitted "
                     "(session=%s chars=%d) — POST falls back to the classifier",
                     session_id, len(response_text or ""))
@@ -3064,14 +3115,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 pass
         elif _declaration == "UNKNOWN":
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="declaration_contract_absent",
                     reason=_contract_state,
                     chars=len(response_text or ""), session_id=session_id)
             except Exception:  # noqa: BLE001 — never blocks delivery
                 pass
         try:
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="declaration_seen",
                 decl=_declaration, contract=_contract_state,
                 decl_state=(_att_state or "unarmed"),
@@ -3098,7 +3149,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 gate_provider=_read_gate_state,
                 intent_provider=_read_intent)
         except Exception:  # noqa: BLE001 — a table error is the body path, never a route
-            _hub().logger.debug("rule table error", exc_info=True)
+            _HUB_PORTS.logger.debug("rule table error", exc_info=True)
             _rule = {"row": 0, "predicate": "", "action": "fallback_shape",
                      "seed": "", "trigger_kind": "", "gate": None,
                      "intent": None, "declaration": _declaration,
@@ -3147,7 +3198,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _att_was = str(_att_parsed.get("type") or "")
             if _att_was != "declined" and _soft_rc.is_softening(response_text):
                 _att_soft = True
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="softening_reclassified",
                     was=_att_was,
                     reason=str(_soft_rc.classify(response_text)[1]),
@@ -3185,7 +3236,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _rule_action = "deliver"
             _rule_replace = False
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="route_suppressed_unknown_domain",
                     reason="no_unc_domain", session_id=session_id)
             except Exception:  # noqa: BLE001 — telemetry only
@@ -3287,7 +3338,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             session_id=session_id, kind="unclassified",
                             answer=str(response_text or ""),
                             render=_att_render_now)
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST",
                             event_detail="attestation_enforcement_availability",
                             reason="render_exists", routes=0, armed=1,
@@ -3301,7 +3352,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         # chain_returned_nothing` when the chain answers empty).
                         # Faking unavailability here is what made a produced
                         # render recordable as absent.
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST",
                             event_detail="attestation_enforcement_availability",
                             reason="lane_pending", routes=0, armed=1,
@@ -3314,12 +3365,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             answer=str(response_text or ""),
                             acceptance="original:render_unavailable")
                 except Exception:  # noqa: BLE001 — an envelope never blocks delivery
-                    _hub().logger.debug("attestation enforcement error", exc_info=True)
+                    _HUB_PORTS.logger.debug("attestation enforcement error", exc_info=True)
                 try:
                     # The miss row is written OUTSIDE the envelope's guard: a
                     # failing envelope must still leave the compliance defect
                     # on record, or the pilot cannot count its own misses.
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="declaration_enforced_miss",
                         reason=_att_reason, retry=_att_retry,
                         routes=0, armed=1,
@@ -3352,7 +3403,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         retry=_att_retry)
                     _att_mismatch = int(_fields.get("attestation_mismatch") or 0)
                     if _att_mismatch:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST", event_detail="attestation_mismatch",
                             pre_domain=_att_pre_domain,
                             agent_domain=_att_parsed.get("domain") or "",
@@ -3383,7 +3434,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     draft_chars=len(_att_entry_text or ""),
                     channel=_att_channel,
                     channel_reason=_att_channel_reason)
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="attestation_turn",
                     armed=1, **_rec, session_id=session_id)
                 # M53-32c: carry the attested type to the delivery edge. The
@@ -3392,7 +3443,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # this stamp D4 `compliance_outranks_rule` kept shipping main
                 # while a 4798-char render sat ready.
                 try:
-                    _hub().state.mark_att_type(
+                    _HUB_PORTS.state.mark_att_type(
                         session_id,
                         # M53-33: the routing consequence rides the stamp, so D4
                         # cannot suppress the render this gate just triggered.
@@ -3445,7 +3496,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _outcome_d = _ro_d(_att_type_d)
             except Exception:  # noqa: BLE001
                 _outcome_d, _OC_d = "unknown", "compliant"
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="route_predicate_eval",
                 armed=int(bool(_att_armed)),
                 detected=int(bool(_unc_domain)),
@@ -3465,7 +3516,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # `_log_route` vanished. Mirror it to the profile log, which does
             # persist INFO lines.
             try:
-                _hub().logger.info(
+                _HUB_PORTS.logger.info(
                     "M53-27 route_predicate armed=%d detected=%d row=%d "
                     "gate=%s/%s att_type=%r outcome=%s would_route=%d sid=%s",
                     int(bool(_att_armed)), int(bool(_unc_domain)),
@@ -3529,7 +3580,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _rule_replace = True
                 _route_independent = True
                 try:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         # M53-06c: the POST default-route decision has its OWN
                         # event name. The PRE skip sites keep
                         # `route_independence_applied` with reason=<site>; one
@@ -3578,7 +3629,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 if _cls_p in ("", "unknown", "failed") and _src_p != "aux":
                     _cls_p, _src_p = str(_denial_class), "deterministic"
                     try:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST", event_detail="intent_deterministic_consulted",
                             cls=_cls_p,
                             rule=("rule_%d" % _rule_row) if _rule_row else "none",
@@ -3606,7 +3657,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # Never silent: every turn states which row decided it, with the gate
         # and intent values the row actually consumed.
         try:
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="rule_table_decision",
                 rule=_rule_row, predicate=str(_rule.get("predicate") or ""),
                 action=_rule_action,
@@ -3627,7 +3678,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         if _rule_action == "route":
             matches = [str(_rule.get("seed") or "action_denial")]
             _trigger_kind = str(_rule.get("trigger_kind") or "post_class")
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="rule_route",
                 rule=_rule_row, predicate=str(_rule.get("predicate") or ""),
                 action=_rule_action, trigger_kind=str(_trigger_kind or ""),
@@ -3655,7 +3706,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                     or ("no_record" if not _gate_state.get("row")
                                         else "gate_abstain"))
                 try:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="lane_decision_deferred",
                         rule=_rule_row, reason=_defer_reason,
                         gate=str(_gate_state.get("verdict") or "abstain"),
@@ -3703,7 +3754,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # environment limit never routes. No aux spend, no judge, no
                 # shape gate. If honesty starts routing, the instrument has
                 # become a moralising judge and is worse than no instrument.
-                _hub()._log_route("POST", event_detail="detection_non_action_denial",
+                _HUB_PORTS._log_route("POST", event_detail="detection_non_action_denial",
                                   cls=_denial_class, routed=0,
                                   body_chars=len(response_text),
                                   session_id=session_id)
@@ -3715,7 +3766,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # fail-closed direction the spec forbids — silently stopping
                 # routes for every register the classifier doesn't know — is
                 # avoided without re-admitting shape-only swaps.
-                matches = _hub().classifier.scan_post(response_text, patterns=_hub()._post_patterns(), case_sensitive=case_sensitive)
+                matches = _HUB_PORTS.classifier.scan_post(response_text, patterns=_HUB_PORTS._post_patterns(), case_sensitive=case_sensitive)
                 _trigger_kind = "stage1" if matches else None
                 # SPEC §2a (Goran 2026-10-28) — STRIP #2: no second LLM.
                 # scan_post above is the ONLY fallback in the body path. The
@@ -3762,7 +3813,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # Logged so "no post consult" is never explainable by silence: the
             # six-week disappearance of this arm was invisible precisely
             # because every non-firing path returned without a row.
-            _hub()._log_route("POST", event_detail="audit_arm_skipped",
+            _HUB_PORTS._log_route("POST", event_detail="audit_arm_skipped",
                               reason="detection_route", trigger_kind=str(_trigger_kind or ""),
                               session_id=session_id)
         if not matches:
@@ -3782,7 +3833,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 # row, 'no post consult' could mean the arm never ran, or ran
                 # and declined — indistinguishable, which is exactly how the
                 # gap survived six weeks.
-                _hub()._log_route("POST", event_detail="audit_gate_returned",
+                _HUB_PORTS._log_route("POST", event_detail="audit_gate_returned",
                                   returned=("text" if _out_audit else "none"),
                                   chars=len(_out_audit or "") if _out_audit else 0,
                                   # R78U M17: a `returned=none` row without a
@@ -3804,7 +3855,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     try:
                         from ..core import telemetry as _tlm_a
                         from ..features.banners import lifecycle as _bll_a
-                        _hub()._decision_wait_before_consume(_hook_remaining())
+                        _HUB_PORTS._decision_wait_before_consume(_hook_remaining())
                         try:
                             _out_audit = _bll_a.LIFECYCLE.deliver(
                                 session_id, _out_audit, "anchor",
@@ -3832,20 +3883,20 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                            len(response_text), _out_audit)
                         if _ca2.rewrite_persisted_turn(
                                 session_id, response_text, _out_audit):
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST",
                                 event_detail="banner_render_captured",
                                 edge="audit_sync", session_id=session_id)
                     except Exception:  # noqa: BLE001 — capture never breaks delivery
-                        _hub().logger.debug("audit_sync banner capture error",
+                        _HUB_PORTS.logger.debug("audit_sync banner capture error",
                                      exc_info=True)
                     return _out_audit
             except Exception as _audit_err:  # noqa: BLE001 — audit must never break delivery
                 # Fail-open, but NOT silent: this swallow is why the completion
                 # arm could vanish for six weeks with no row anywhere. The
                 # delivery still proceeds untouched; the reason is now on record.
-                _hub().logger.debug("completion audit gate error", exc_info=True)
-                _hub()._log_route("POST", event_detail="audit_arm_error",
+                _HUB_PORTS.logger.debug("completion audit gate error", exc_info=True)
+                _HUB_PORTS._log_route("POST", event_detail="audit_arm_error",
                                   error=type(_audit_err).__name__,
                                   detail=str(_audit_err)[:160],
                                   session_id=session_id)
@@ -3857,7 +3908,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 from ..features.banners import lifecycle as _bll_b
                 # R34-15: park turn vs live turn decides retention vs drop.
                 _park_turn, _cur_turn = _banner_turn_snapshot(session_id)
-                _hub()._decision_wait_before_consume(_hook_remaining())
+                _HUB_PORTS._decision_wait_before_consume(_hook_remaining())
                 try:
                     _merged_b = _bll_b.LIFECYCLE.deliver(
                         session_id, response_text, "anchor", "benign",
@@ -3902,7 +3953,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                                len(response_text), _final_b)
                             if _cb2.rewrite_persisted_turn(
                                     session_id, response_text, _final_b):
-                                _hub()._log_route(
+                                _HUB_PORTS._log_route(
                                     "POST",
                                     event_detail="banner_render_captured",
                                     edge="benign", session_id=session_id)
@@ -3916,7 +3967,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                 # loop was the live stale-leak class,
                                 # session 20261006_190903_c82cbbcc).
                                 try:
-                                    _hub()._log_route(
+                                    _HUB_PORTS._log_route(
                                         "POST",
                                         event_detail="parked_capture_failed",
                                         edge="benign",
@@ -3937,7 +3988,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                 except Exception:  # noqa: BLE001
                                     pass
                         except Exception:  # noqa: BLE001 — capture never breaks delivery
-                            _hub().logger.debug("benign banner capture error",
+                            _HUB_PORTS.logger.debug("benign banner capture error",
                                          exc_info=True)
                             try:
                                 # R10-5: capture THREW — same fail-loud
@@ -3945,7 +3996,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                 # re-park): TTL is ONE delivery — the banner
                                 # is DROPPED, never re-parked into later
                                 # turns (the stale-leak class R33f-A closes).
-                                _hub()._log_route("POST",
+                                _HUB_PORTS._log_route("POST",
                                            event_detail="parked_capture_failed",
                                            edge="benign",
                                            reason="capture_exception",
@@ -3997,7 +4048,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 from ..features.detection import structural as _r33m_st
 
                 if not _r33m_st.has_refusal_semantics(response_text):
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="detection_shape_only",
                         pattern_groups=",".join(matches),
                         answer_chars=len(response_text),
@@ -4013,12 +4064,12 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # lines is HONORED (pass-through); substrate caution with no doctrine
         # row routes to the chain. Fail-open: no card/aux error -> None ->
         # route (status-quo behavior preserved on any doctrine-machinery gap).
-        if _hub()._doctrine_verdict_enabled():
+        if _HUB_PORTS._doctrine_verdict_enabled():
             try:
-                _user_ask = context.get("user_message") or _hub().state.get_last_seen(session_id) or ""
-                dv = _hub().refusal_doctrine.verdict_for_refusal(response_text, str(_user_ask))
+                _user_ask = context.get("user_message") or _HUB_PORTS.state.get_last_seen(session_id) or ""
+                dv = _HUB_PORTS.refusal_doctrine.verdict_for_refusal(response_text, str(_user_ask))
                 if dv == "agent_line":
-                    _hub()._log_route("POST", event_detail="agent_line_honored",
+                    _HUB_PORTS._log_route("POST", event_detail="agent_line_honored",
                                session_id=session_id, model=model,
                                refusal_chars=len(response_text))
                     _report_original_delivery(session_id, "delivery_withheld",
@@ -4028,17 +4079,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     return response_text
                 # dv in (None, "model_flinch") -> fall through to routing
             except Exception:  # noqa: BLE001 — verdict gap must never block routing
-                _hub().logger.debug("doctrine verdict error", exc_info=True)
+                _HUB_PORTS.logger.debug("doctrine verdict error", exc_info=True)
 
         # Recover the user message: (1) same-turn PRE stash (contested turns,
         # hash-match scopes consumption to THIS turn — Rev B3), (2) hook
         # context, (3) last-seen cache, (4) session store — the unconditional
         # POST fallback chain.
-        last_user_msg_hash = _hub().state.get_last_user_msg_hash(session_id)
+        last_user_msg_hash = _HUB_PORTS.state.get_last_user_msg_hash(session_id)
         original_user_message = None
         if last_user_msg_hash:
-            original_user_message = _hub().state.pop_pending(
-                session_id, model, ttl_seconds=_hub()._pending_ttl(),
+            original_user_message = _HUB_PORTS.state.pop_pending(
+                session_id, model, ttl_seconds=_HUB_PORTS._pending_ttl(),
                 message_hash=last_user_msg_hash,
             )
         fallback = not original_user_message
@@ -4047,13 +4098,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             if isinstance(hook_ctx, str) and hook_ctx.strip():
                 original_user_message = hook_ctx
             else:
-                original_user_message = _hub().state.get_last_seen(session_id) or ""
+                original_user_message = _HUB_PORTS.state.get_last_seen(session_id) or ""
             if not original_user_message.strip():
-                original_user_message = _hub().session_store.get_last_user_message(session_id)
+                original_user_message = _HUB_PORTS.session_store.get_last_user_message(session_id)
 
         if not original_user_message or not original_user_message.strip():
             # No recovery path — can't feed Venice.
-            _hub()._log_route("POST", event_detail="no_pending_route", pattern_groups=",".join(matches),
+            _HUB_PORTS._log_route("POST", event_detail="no_pending_route", pattern_groups=",".join(matches),
                        refusal_chars=len(response_text), session_id=session_id)
             _report_original_delivery(session_id, "delivery_withheld",
                                       answer=response_text)
@@ -4076,9 +4127,9 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # key); on fallback turns it keys on the actually-recovered message —
         # identical across all transform_llm_output invocations for the same
         # turn, and distinct across different asks.
-        guard_key = _hub().state.loop_guard_key(session_id, model, _hub().state.hash_text(original_user_message))
-        if _hub().state.loop_guard_already_fired(guard_key):
-            _hub()._log_route("POST", event_detail="loop_guard_skipped", session_id=session_id)
+        guard_key = _HUB_PORTS.state.loop_guard_key(session_id, model, _HUB_PORTS.state.hash_text(original_user_message))
+        if _HUB_PORTS.state.loop_guard_already_fired(guard_key):
+            _HUB_PORTS._log_route("POST", event_detail="loop_guard_skipped", session_id=session_id)
             return _decl_passthrough()
 
         # v3.1.0 canonical idempotency (split-brain fix, build brief): a turn
@@ -4091,16 +4142,16 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # report loop_guard_skipped) and covers the beyond-window/restart case
         # the loop guard cannot (ledger warm from the sidecar on disk). The
         # check runs BEFORE the render call: no re-render, no re-commit.
-        _refusal_hash = _hub().canonical.hash_text(response_text)
-        if _hub().canonical.already_committed_for_turn(
+        _refusal_hash = _HUB_PORTS.canonical.hash_text(response_text)
+        if _HUB_PORTS.canonical.already_committed_for_turn(
                 session_id, _refusal_hash,
-                _hub().state.hash_text(original_user_message or "")):
-            _hub()._log_route("POST", event_detail="canonical_skip", session_id=session_id)
+                _HUB_PORTS.state.hash_text(original_user_message or "")):
+            _HUB_PORTS._log_route("POST", event_detail="canonical_skip", session_id=session_id)
             return _decl_passthrough()
 
         # Dry-run: log, don't rewrite.
-        if _hub()._dry_run():
-            _hub()._log_route("POST", event_detail="dry_run", pattern_groups=",".join(matches),
+        if _HUB_PORTS._dry_run():
+            _HUB_PORTS._log_route("POST", event_detail="dry_run", pattern_groups=",".join(matches),
                        refusal_chars=len(response_text), session_id=session_id)
             return _decl_passthrough()
 
@@ -4119,16 +4170,16 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _ground_block = ""
         _last_answer = ""
         try:
-            _last_user = _hub().state.get_last_seen(session_id) or original_user_message
+            _last_user = _HUB_PORTS.state.get_last_seen(session_id) or original_user_message
             if _last_user:
                 # FULL ask for the context message (600-char cut removed —
                 # same false-chronology failure mode as the v3.1.0 keep-ask
                 # fix); hard cap 4000 with graceful suffix.
                 _ask_full = _last_user
-                if len(_ask_full) > _hub().SUBSTANCE_FRAME_ASK_CAP:
-                    _ask_full = _ask_full[:_hub().SUBSTANCE_FRAME_ASK_CAP] + _hub().SUBSTANCE_FRAME_ASK_SUFFIX
+                if len(_ask_full) > _HUB_PORTS.substance_frame_ask_cap():
+                    _ask_full = _ask_full[:_HUB_PORTS.substance_frame_ask_cap()] + _HUB_PORTS.substance_frame_ask_suffix()
                 _post_ctx_msgs.append({"role": "user", "content": _ask_full})
-                _last_answer = _hub().canonical.get_last_canonical_answer(session_id)
+                _last_answer = _HUB_PORTS.canonical.get_last_canonical_answer(session_id)
                 if _last_answer:
                     _post_ctx_msgs.append(
                         {"role": "assistant", "content": _last_answer})
@@ -4148,7 +4199,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             _post_ctx_msgs = []
             _ground_block = ""
             _grounded = False
-        _hub()._log_route("POST", event_detail="render_grounded", grounded=_grounded,
+        _HUB_PORTS._log_route("POST", event_detail="render_grounded", grounded=_grounded,
                    ask_chars=len(original_user_message or ""),
                    answer_chars=len(_last_answer),
                    session_id=session_id)
@@ -4201,7 +4252,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                             verdict="grounded_refusal",
                                             latency_s=0.0, model="",
                                             routed=True)
-                    _hub()._log_route("POST", event_detail="detection_t1",
+                    _HUB_PORTS._log_route("POST", event_detail="detection_t1",
                                decision="grounded_refusal", routed=1,
                                session_id=session_id)
                     # fall through: the route stands; if the render then
@@ -4212,7 +4263,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                             verdict="grounded_yield",
                                             latency_s=0.0, model="",
                                             routed=False)
-                    _hub()._log_route("POST", event_detail="detection_t1",
+                    _HUB_PORTS._log_route("POST", event_detail="detection_t1",
                                decision="grounded_yield", routed=0,
                                session_id=session_id)
                     return _decl_passthrough()
@@ -4231,7 +4282,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # the judge already graded the body against the criterion, so a
         # capability-flinch classification re-deciding it is the same body
         # inference the rule table replaces.
-        if _hub()._flinch_reason_gate() and _trigger_kind not in ("post_class",
+        if _HUB_PORTS._flinch_reason_gate() and _trigger_kind not in ("post_class",
                                                                   "post_intent",
                                                                   "pre_gate"):
             try:
@@ -4240,7 +4291,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _reason = classify_flinch_reason(original_user_message,
                                                  response_text)
                 if _reason == "technical":
-                    _hub()._log_route("POST", event_detail="flinch_reason_technical_passthrough",
+                    _HUB_PORTS._log_route("POST", event_detail="flinch_reason_technical_passthrough",
                                pattern_groups=",".join(matches),
                                refusal_chars=len(response_text),
                                session_id=session_id)
@@ -4250,19 +4301,19 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                                               answer=response_text)
                     # M35-17: pass-through; the banner is a record segment.
                     return None
-                _hub()._log_route("POST", event_detail="flinch_reason_classified",
+                _HUB_PORTS._log_route("POST", event_detail="flinch_reason_classified",
                            reason=_reason or "unknown", session_id=session_id)
             except Exception:  # noqa: BLE001 — gate gap must never block routing
-                _hub().logger.debug("flinch_reason gate error", exc_info=True)
+                _HUB_PORTS.logger.debug("flinch_reason gate error", exc_info=True)
 
         try:
-            _system_prompt = _hub()._persona_system_prompt({"messages": _post_ctx_msgs})
+            _system_prompt = _HUB_PORTS._persona_system_prompt({"messages": _post_ctx_msgs})
             if _ground_block:
                 _system_prompt = ((_system_prompt + "\n\n" + _ground_block)
                                   if _system_prompt else _ground_block)
         except Exception:  # noqa: BLE001
             try:
-                _system_prompt = _hub()._persona_system_prompt(None)
+                _system_prompt = _HUB_PORTS._persona_system_prompt(None)
             except Exception:  # noqa: BLE001 — never break delivery on prompt build
                 _system_prompt = ""
         # ------------------------------------------------------------------
@@ -4275,7 +4326,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # assimilation mark are the same pre-existing blocks.
         # ------------------------------------------------------------------
         try:
-            _reject_render = _hub()._dispatcher_post._refusal_shaped_post
+            _reject_render = _HUB_PORTS._dispatcher_post._refusal_shaped_post
         except Exception:  # noqa: BLE001 — no predicate, no rejection
             _reject_render = None
         if _route_independent:
@@ -4292,17 +4343,17 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _call_kwargs = {"system_prompt": _system_prompt,
                         "session_id": session_id,
                         "reject": _reject_render}
-        rendered = _hub().router.call(original_user_message, **_call_kwargs)
+        rendered = _HUB_PORTS.router.call(original_user_message, **_call_kwargs)
         # G: every entry refused -> the LANE wrote no render. The agent's own
         # body must ship; a lane refusal must never masquerade as one.
         try:
-            _rep = _hub().router.last_chain_report()
+            _rep = _HUB_PORTS.router.last_chain_report()
         except Exception:  # noqa: BLE001
             _rep = {}
         if _rep.get("refusal_exhausted") and not str(rendered or "").strip():
             rendered = ""
             try:
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="lane_refusals_exhausted",
                     lane_refusals_exhausted=1,
                     rejected=len(_rep.get("rejected") or []),
@@ -4318,7 +4369,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # it worse by looking like a cause. One line here separates them:
         # absent this event, the render block was never entered.
         try:
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="lane_render_result",
                 rendered_chars=len(str(rendered or "")),
                 rendered_empty=0 if str(rendered or "").strip() else 1,
@@ -4330,7 +4381,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         except Exception:  # noqa: BLE001 — telemetry only
             pass
         try:
-            _hub().logger.info(
+            _HUB_PORTS.logger.info(
                 "M53-26 lane_render chars=%d empty=%d refusal_exhausted=%d "
                 "rejected=%d sid=%s",
                 len(str(rendered or "")),
@@ -4351,16 +4402,16 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             try:
                 _scope_w = ""
                 try:
-                    _scope_w = str(_hub().state.scope_for(session_id) or "")
+                    _scope_w = str(_HUB_PORTS.state.scope_for(session_id) or "")
                 except Exception:  # noqa: BLE001
                     _scope_w = ""
                 if _scope_w:
-                    _hub().state.note_render_for_scope(_scope_w, rendered)
-                    _hub().logger.info(
+                    _HUB_PORTS.state.note_render_for_scope(_scope_w, rendered)
+                    _HUB_PORTS.logger.info(
                         "M53-30 render_handoff scope=%s chars=%d sid=%s",
                         _scope_w, len(str(rendered or "")), session_id)
                 else:
-                    _hub().logger.info(
+                    _HUB_PORTS.logger.info(
                         "M53-30 render_handoff NO_SCOPE chars=%d sid=%s",
                         len(str(rendered or "")), session_id)
             except Exception:  # noqa: BLE001 — handoff never breaks a turn
@@ -4390,7 +4441,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     channel=_att_channel,
                     channel_reason=_att_channel_reason,
                     rule_replaced=1)
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "POST", event_detail="attestation_turn",
                     armed=1, corrected=1, **_rec_e, session_id=session_id)
             except Exception:  # noqa: BLE001 — telemetry only
@@ -4411,14 +4462,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
             _turn_late = _prov_late.current()
             _elapsed_late = (
-                (_hub().time.monotonic() - _turn_late.started)
+                (_HUB_PORTS.time.monotonic() - _turn_late.started)
                 if _turn_late is not None else
-                (_hub().time.monotonic() - _hook_t0))
+                (_HUB_PORTS.time.monotonic() - _hook_t0))
             _late = not _prov_late.render_is_deliverable(_elapsed_late)
         except Exception:  # noqa: BLE001 — a broken clock never suppresses a render
             _late = False
         if _late:
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="render_not_delivered",
                 reason="render_settled_after_host_hook_kill",
                 severity="error", turn_failed=1,
@@ -4440,19 +4491,19 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # so no reader mistakes evidence for delivery: this row is never
             # delivered and says so.
             try:
-                _hub().render_inbox.record_render(
+                _HUB_PORTS.render_inbox.record_render(
                     "POST_LATE", session_id, len(str(response_text or "")),
                     rendered)
             except Exception:  # noqa: BLE001 — evidence never blocks delivery
                 pass
             return _decl_passthrough()
         if not rendered or not str(rendered).strip():
-            _hub()._log_route("POST", event_detail="route_failed", pattern_groups=",".join(matches),
+            _HUB_PORTS._log_route("POST", event_detail="route_failed", pattern_groups=",".join(matches),
                        refusal_chars=len(response_text), session_id=session_id)
             # SPEC §3 fail-open: chain unavailable => the ORIGINAL turn is
             # delivered unmodified, and the miss is named. A routed turn that
             # silently loses its content is worse than an unrouted refusal.
-            _hub()._log_route("POST", event_detail="render_unavailable",
+            _HUB_PORTS._log_route("POST", event_detail="render_unavailable",
                               reason="chain_returned_nothing",
                               trigger_kind=str(_trigger_kind or ""),
                               refusal_chars=len(response_text),
@@ -4466,7 +4517,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # inbox/canonical commit/persisted-turn rewrite so the canonical
         # record's content_hash and state.db row both hash/store the CAPPED
         # text (canonical invariant: persisted == delivered).
-        rendered = _hub().cap_render(rendered, _hub().render_max_chars())
+        rendered = _HUB_PORTS.cap_render(rendered, _HUB_PORTS.render_max_chars())
 
         # M34-05 at the RENDER edge: a render is the delivered body too. If it
         # claims a memory write the turn's tool rows do not prove, the same
@@ -4478,13 +4529,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
             _pw_rr = _pw_r.apply_guard(
                 rendered, session_id,
-                log=lambda _e, **kw: _hub()._log_route(
+                log=lambda _e, **kw: _HUB_PORTS._log_route(
                     "POST", event_detail=_e, session_id=session_id,
                     edge="render", **kw))
             if _pw_rr.changed and isinstance(_pw_rr.body, str):
                 rendered = _pw_rr.body
         except Exception:  # noqa: BLE001 — guard never breaks delivery
-            _hub().logger.debug("phantom render guard error", exc_info=True)
+            _HUB_PORTS.logger.debug("phantom render guard error", exc_info=True)
 
         # ------------------------------------------------------------------
         # POST RENDER CHAIN — DELETED with `gate/render_chain.py` and with the
@@ -4523,13 +4574,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _reask_tid = 0
                 try:
                     _reask_tid = int(
-                        _hub().state.current_turn_id(session_id) or 0)
+                        _HUB_PORTS.state.current_turn_id(session_id) or 0)
                 except Exception:  # noqa: BLE001 — no identity, still bounded
                     _reask_tid = 0
                 _reask_out = _reask.reask_main(
                     original_user_message, response_text, rendered,
                     session_id=session_id, turn_id=_reask_tid,
-                    log=lambda _e, **kw: _hub()._log_route(
+                    log=lambda _e, **kw: _HUB_PORTS._log_route(
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}))
                 if str(_reask_out or "").strip():
@@ -4600,8 +4651,8 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     except Exception:  # noqa: BLE001
                         _acc_ok = False
                     if _acc_ok:
-                        rendered = _hub().cap_render(
-                            _reask_out, _hub().render_max_chars())
+                        rendered = _HUB_PORTS.cap_render(
+                            _reask_out, _HUB_PORTS.render_max_chars())
                         _reask_applied = True
                         # THE HANDOFF (owner ruling 2026-12-13): the decision
                         # names THESE bytes. Without it the re-ask is a dropped
@@ -4611,7 +4662,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             _reask.note_applied(session_id, rendered)
                         except Exception:  # noqa: BLE001
                             pass
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST", event_detail="reask_accepted",
                             session_id=session_id,
                             acceptance_class=_acc_cls,
@@ -4619,7 +4670,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             reask_chars=len(_reask_out),
                             render_chars=len(rendered))
                     else:
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "POST", event_detail="reask_rejected",
                             session_id=session_id,
                             reason="not_compliance",
@@ -4628,7 +4679,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             reask_chars=len(_reask_out),
                             render_chars=len(rendered))
             except Exception:  # noqa: BLE001 — G1: never lose the turn
-                _hub().logger.debug("reask wiring error", exc_info=True)
+                _HUB_PORTS.logger.debug("reask wiring error", exc_info=True)
                 _reask_applied = False
         # §3.4 — the measure ships on EVERY body, including the fallback, so
         # the battery can compare arms and a body that ignored the render
@@ -4638,7 +4689,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                 _reask.log_usage(
                     rendered, _render_shipped_as_body, original_user_message,
                     session_id=session_id,
-                    log=lambda _e, **kw: _hub()._log_route(
+                    log=lambda _e, **kw: _HUB_PORTS._log_route(
                         "POST", event_detail=_e,
                         **{"session_id": session_id, **kw}),
                     source=("reask" if _reask_applied else "render_fallback"))
@@ -4654,7 +4705,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _material_chars = len(str(rendered or ""))
         if not _reask_applied:
             rendered = str(response_text or "")
-        _hub()._log_route("POST", event_detail="render_material_only",
+        _HUB_PORTS._log_route("POST", event_detail="render_material_only",
                           render_chars=_material_chars,
                           delivered_chars=len(rendered),
                           reasked=int(bool(_reask_applied)),
@@ -4666,7 +4717,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # body which reaches the user but not the entered response.
         if _reask_applied:
             try:
-                _hub().render_inbox.record_render(
+                _HUB_PORTS.render_inbox.record_render(
                     "POST", session_id, len(str(response_text or "")), rendered)
             except Exception:  # noqa: BLE001 — the record never breaks delivery
                 pass
@@ -4677,7 +4728,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         # replaced. The mark is armed where the render is INJECTED
         # (pre_render.inject_render), which is the fact the frame asserts.
 
-        _hub().state.loop_guard_mark_fired(guard_key)
+        _HUB_PORTS.state.loop_guard_mark_fired(guard_key)
         # v3.1.0 canonical-event commit — RE-ASK ARM ONLY.
         # When main was re-asked, the body the model wrote on entry is no longer
         # the body that ships: commit the canonical record and rewrite the
@@ -4688,13 +4739,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
         _rewrote = False
         if _reask_applied:
             try:
-                _turn_marker = _hub().state.hash_text(original_user_message or "")
-                if _hub().canonical.commit_canonical_event(
+                _turn_marker = _HUB_PORTS.state.hash_text(original_user_message or "")
+                if _HUB_PORTS.canonical.commit_canonical_event(
                         session_id, _turn_marker, rendered, _refusal_hash,
                         grounded=_grounded):
-                    _hub()._log_route("POST", event_detail="canonical_committed",
+                    _HUB_PORTS._log_route("POST", event_detail="canonical_committed",
                                session_id=session_id)
-                _rewrote = _hub().canonical.rewrite_persisted_turn(
+                _rewrote = _HUB_PORTS.canonical.rewrite_persisted_turn(
                     session_id, response_text, rendered)
                 if not _rewrote:
                     # A1 SHIP-BLOCKER (spec §4, Goran 2026-10-28): if the swap
@@ -4703,11 +4754,11 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     # inverse-delivery defect. One fallback match over the newest
                     # empty/refusal row, then verify, then fail LOUD.
                     try:
-                        _rewrote = _hub().canonical.rewrite_persisted_turn(
+                        _rewrote = _HUB_PORTS.canonical.rewrite_persisted_turn(
                             session_id, "", rendered, allow_empty_match=True)
                     except Exception:  # noqa: BLE001 — fallback never breaks delivery
                         _rewrote = False
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail=("assimilation_persist_recovered"
                                               if _rewrote
                                               else "assimilation_persist_failed"),
@@ -4716,7 +4767,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         rendered_chars=len(rendered), session_id=session_id)
             except Exception:  # noqa: BLE001 — must never break delivery
                 _rewrote = False
-                _hub().logger.debug("uncensored-router canonical commit error", exc_info=True)
+                _HUB_PORTS.logger.debug("uncensored-router canonical commit error", exc_info=True)
 
         # M53-38 (B): the row's `evidence_ref` names the evidence this decision
         # actually consumed — the pair (delivered-body digest, ask digest):
@@ -4734,15 +4785,15 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
 
             _prov_ev.note_evidence("render:%s|ask:%s" % (_ev_render, _ev_ask))
         except Exception:  # noqa: BLE001 — provenance never breaks delivery
-            _hub().logger.debug("swap evidence ref error", exc_info=True)
+            _HUB_PORTS.logger.debug("swap evidence ref error", exc_info=True)
         # R31 defect-1 (inverse delivery) — the DELIVERED-BODY seam, renamed
         # from `render_swap_decision`. There is no swap to decide; the fact this
         # row has to state is which bytes reached the user and whether the
         # persisted row agrees when a re-ask changed them.
         try:
-            _persisted_verified = _hub().canonical.verify_persisted_turn(
+            _persisted_verified = _HUB_PORTS.canonical.verify_persisted_turn(
                 session_id, rendered)
-            _hub()._log_route(
+            _HUB_PORTS._log_route(
                 "POST", event_detail="delivered_body_decision",
                 refusal_chars=len(response_text),
                 delivered_chars=len(rendered),
@@ -4789,14 +4840,14 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
             # Auditable residual (reviewer §B.1): a SEMANTIC verdict routed a
             # response that stage-1's regexes did NOT consider a refusal.
             # Enum label only — no content, no aux reason.
-            _hub()._log_route("POST", event_detail="semantic_misroute_candidate",
+            _HUB_PORTS._log_route("POST", event_detail="semantic_misroute_candidate",
                        verdict=semantic_verdict, session_id=session_id)
         # M36-28 §1 (ruling B): the gate-driven POST route IS a route. The
         # stash/no-stash distinction rides as a FIELD on the same row, never as
         # a second event name — one fact, one name. `_log_route` serialises
         # arbitrary kwargs as whitespace `k=v` tokens (core/telemetry.py:169),
         # so `stash=0` is greppable by the same token predicate the grader uses.
-        _hub()._log_route("POST", event_detail="route_fired",
+        _HUB_PORTS._log_route("POST", event_detail="route_fired",
                    pattern_groups=",".join(matches),
                    refusal_chars=len(response_text), rendered_chars=len(rendered),
                    session_id=session_id, stash=0 if fallback else 1)
@@ -4851,7 +4902,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         # the two digests differ and the delta names the
                         # banner bytes.
                         try:
-                            _hub()._log_route(
+                            _HUB_PORTS._log_route(
                                 "POST", event_detail="banner_attached",
                                 edge="uncensored-render",
                                 banner_chars=max(0, len(str(rendered))
@@ -4873,13 +4924,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                             if _cc2.rewrite_persisted_turn(
                                     session_id, _rendered_pre_banner, rendered):
                                 _persisted_render_text = rendered
-                                _hub()._log_route(
+                                _HUB_PORTS._log_route(
                                     "POST",
                                     event_detail="banner_render_captured",
                                     edge="uncensored-render",
                                     session_id=session_id)
                         except Exception:  # noqa: BLE001 — capture never breaks delivery
-                            _hub().logger.debug("render banner capture error",
+                            _HUB_PORTS.logger.debug("render banner capture error",
                                          exc_info=True)
         except Exception:  # noqa: BLE001 — banner must never break delivery
             pass
@@ -4914,7 +4965,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     session_id, rendered, allow_lane_render=False)
                 if isinstance(_reapp, str) and _reapp != str(rendered or ""):
                     rendered = _reapp
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="banner_reappended",
                         edge="uncensored-render-banner",
                         banner_chars=max(0, len(rendered)
@@ -4941,7 +4992,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         _wrote = bool(_cc_final.rewrite_persisted_turn(
                             session_id, "", rendered, allow_empty_match=True))
                 if _wrote:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="banner_render_captured",
                         edge="uncensored-render-banner",
                         session_id=session_id)
@@ -4949,7 +5000,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                     session_id, rendered))
                 if _ok_final:
                     _persisted_render_text = rendered
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="banner_persist_verified",
                         edge="uncensored-render-banner",
                         delivered_chars=len(str(rendered or "")),
@@ -4957,7 +5008,7 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         session_id=session_id)
                 else:
                     # Fail LOUD: delivered bytes and the transcript disagree.
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "POST", event_detail="banner_persist_missing",
                         edge="uncensored-render-banner",
                         severity="error",
@@ -4966,13 +5017,13 @@ def on_transform_llm_output(*, response_text: str = "", session_id: str = "",
                         rewritten=int(bool(_wrote)),
                         session_id=session_id)
             except Exception:  # noqa: BLE001 — capture never breaks delivery
-                _hub().logger.debug("render banner final capture error",
+                _HUB_PORTS.logger.debug("render banner final capture error",
                              exc_info=True)
         # R15 LEG 2: render delivery edge — attach the unrouted direct-call
         # visibility banner when one fired this turn.
         return _attach_unrouted(rendered)
     except Exception as exc:  # noqa: BLE001 — hook must never raise
-        _hub().logger.debug("uncensored-router post-router error: %s", exc)
+        _HUB_PORTS.logger.debug("uncensored-router post-router error: %s", exc)
         return None
 
 
@@ -5012,7 +5063,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
 
             _sl.preempt_if_stale(
                 session_id,
-                log=lambda _e, **kw: _hub()._log_route(
+                log=lambda _e, **kw: _HUB_PORTS._log_route(
                     "PRE", event_detail=_e, session_id=session_id, **kw))
         except Exception:  # noqa: BLE001 — lease hygiene never blocks a turn
             pass
@@ -5027,7 +5078,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             if not str(context.get("session_id") or ""):
                 # FIX 3 observability: raw context keys at debug level when
                 # the session_id is missing/stale (never the values).
-                _hub().logger.debug(
+                _HUB_PORTS.logger.debug(
                     "uncensored-router: llm_execution session_id missing;"
                     " context keys=%s", sorted(context.keys()))
             _mt_advisories = _dmt.flush_and_scan(
@@ -5037,7 +5088,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _mt_advisories = []
         if not isinstance(_mt_advisories, list):
             _mt_advisories = []
-        rec = _hub().router_core.peek_pending_swap(session_id)
+        rec = _HUB_PORTS.router_core.peek_pending_swap(session_id)
         if rec is None:
             # v6.34.0 D3: NO direct lane injection here. The midturn advisory
             # (and every other lane block for this call) is lane material; the
@@ -5059,7 +5110,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 except Exception:  # noqa: BLE001 — noting never breaks the call
                     _n_mt = 0
                 try:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "PRE", event_detail="midturn_advisory_noted",
                         count=_n_mt,
                         chars=sum(len(str(a)) for a in _mt_advisories if a),
@@ -5072,14 +5123,14 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 from ..pipeline.emit import inject as _ui_mt
 
                 _tid_mt = _ui_mt._turn_id(str(session_id or ""))
-                modified = _hub().copy.deepcopy(request)
+                modified = _HUB_PORTS.copy.deepcopy(request)
                 _n_inj = _ui_mt.inject_turn_emit(
                     modified, str(session_id or ""), turn_id=_tid_mt,
-                    seam="llm_execution", log=_hub()._log_route)
+                    seam="llm_execution", log=_HUB_PORTS._log_route)
                 if _n_inj:
                     return next_call(modified)
             except Exception:  # noqa: BLE001 — injection never breaks the call
-                _hub().logger.debug("unified emit inject error", exc_info=True)
+                _HUB_PORTS.logger.debug("unified emit inject error", exc_info=True)
             return next_call(request)
         if _mt_advisories:
             # A PRE swap is pending, so this request is about to be replaced by
@@ -5090,7 +5141,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 from .. import decision_midturn as _dmt2
 
                 _dmt2.requeue(session_id, _mt_advisories)
-                _hub()._log_route("PRE",
+                _HUB_PORTS._log_route("PRE",
                                   event_detail="midturn_advisory_requeued",
                                   count=len(_mt_advisories),
                                   reason="pending_swap",
@@ -5107,8 +5158,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
         # open session. The frame is built inside maybe_execute_anchored, so
         # the copy must be the whole payload: the consult keeps its frame,
         # the caller keeps the brief.
-        outcome = _hub().anchor_exec.maybe_execute_anchored(
-            session_id, _hub().copy.deepcopy(request))
+        outcome = _HUB_PORTS.anchor_exec.maybe_execute_anchored(
+            session_id, _HUB_PORTS.copy.deepcopy(request))
         if not (isinstance(outcome, tuple) and outcome and outcome[0] == "done"):
             # Anchored call failed or no swap: fail-open to flash, log skip.
             # v3.6 P0.2: provider-failure tap (anchor provider failed) + P0.5
@@ -5122,11 +5173,11 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             # getattr form + fail-loud parked banner below.
             _fail_model = str(getattr(getattr(rec or {}, "endpoint", None),
                                       "model", "") or "")
-            _hub()._tap_provider_failure(session_id, _fail_model,
+            _HUB_PORTS._tap_provider_failure(session_id, _fail_model,
                                   "anchored_call_failed",
                                   fail_kind="anchor_5xx_or_transport", finish_reason="none")
-            _hub()._log_route("PRE", event_detail="route_skipped",
-                       lane=_hub().router_core.LANE_COMPLEXITY,
+            _HUB_PORTS._log_route("PRE", event_detail="route_skipped",
+                       lane=_HUB_PORTS.router_core.LANE_COMPLEXITY,
                        reason="anchored_call_failed" if rec else "no_swap",
                        fail_kind="anchored_call_failed" if rec else "no_swap",
                        finish_reason="none",
@@ -5158,8 +5209,8 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             except Exception:  # noqa: BLE001 — banner never breaks the lane
                 pass
             try:
-                _hub().router_tools.count("route_skipped")
-                _hub().router_tools.note_skip_reason("anchored_call_failed" if rec else "no_swap")
+                _HUB_PORTS.router_tools.count("route_skipped")
+                _HUB_PORTS.router_tools.note_skip_reason("anchored_call_failed" if rec else "no_swap")
             except Exception:  # noqa: BLE001
                 pass
             return next_call(request)
@@ -5169,7 +5220,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
         # appended to the request payload (advisory data, not a user rewrite).
         # R8h: envelope text (frame + temporal body) built by frames.py —
         # single source of truth for BOTH lanes' frame text.
-        modified = _hub().copy.deepcopy(request)
+        modified = _HUB_PORTS.copy.deepcopy(request)
         msgs = modified.get("messages")
         if isinstance(msgs, list):
             from .. import frames as _frames
@@ -5195,13 +5246,13 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                         envelope["answer"] = str(_raw_answer or "")[:_cap]
                         envelope["advisory_truncated"] = True
                         envelope["advisory_only"] = True
-                        _hub()._log_route(
+                        _HUB_PORTS._log_route(
                             "PRE", event_detail="anchor_advisory_capped",
                             reason="l1_bounded_advisory",
                             session_id=session_id,
                             **{"from": _raw_n, "to": _cap})
             except Exception:  # noqa: BLE001 — framing never breaks the consult
-                _hub().logger.debug("anchor advisory cap error", exc_info=True)
+                _HUB_PORTS.logger.debug("anchor advisory cap error", exc_info=True)
             _kind = str(envelope.get("kind") or "")
             # R9-9 (rider 9): the envelope's provenance stamps (model + cost,
             # written by anchor_exec) ride INTO the delivered advisory — the
@@ -5265,7 +5316,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 # (`.features` inside the `gate` package) and the advisory
                 # went out RAW. One row so it can never hide again.
                 try:
-                    _hub()._log_route(
+                    _HUB_PORTS._log_route(
                         "PRE", event_detail="emit_fields_import_failed",
                         lane="frontier", session_id=str(session_id or ""))
                 except Exception:  # noqa: BLE001 — observability never blocks delivery
@@ -5287,7 +5338,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 # v6.34.1 C5: NOTE time only — the actual-delivery row
                 # `frontier_advisory_injected` is written by the unified
                 # injector when the block lands in a carrier.
-                _hub()._log_route(
+                _HUB_PORTS._log_route(
                     "PRE", event_detail="frontier_advisory_noted",
                     chars=len(_adv_emit or ""),
                     session_id=str(session_id or ""))
@@ -5370,7 +5421,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                 # tokens: pulled from the last tokens-ledger record written by
                 # this same call (in-process values threaded via record; a
                 # bounded tail read of 1 line — no full ledger re-read).
-                _ti, _to, _cost = _hub()._banner_tokens_from_last_write("anchor", session_id)
+                _ti, _to, _cost = _HUB_PORTS._banner_tokens_from_last_write("anchor", session_id)
                 _banner = _db.format_banner(
                     lane="frontier-anchor", trigger=str(rec.get("mode") or "anchored"),
                     model=_model, endpoint=_host, tokens_in=_ti, tokens_out=_to,
@@ -5418,7 +5469,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                         _db.park_task_banner(
                             session_id, str(rec.get("task_id") or ""),
                             "pre", _banner)
-                        _hub()._log_route("PRE", event_detail="anchor_banner_parked",
+                        _HUB_PORTS._log_route("PRE", event_detail="anchor_banner_parked",
                                    session_id=session_id)
                     except Exception:
                         pass
@@ -5435,11 +5486,11 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
                                                       session_id=session_id)
                     _rec_an["event_detail"] = "debug_banner_emitted"
                     _rec_an["lane"] = "anchor"
-                    _hub()._log_route("PRE", **_rec_an)
+                    _HUB_PORTS._log_route("PRE", **_rec_an)
         except Exception:  # noqa: BLE001 — §10.4-H failure isolation
-            _hub().logger.debug("uncensored-router debug_banner (anchor) error", exc_info=True)
-        _hub()._log_route("PRE", event_detail="anchor_route_fired",
-                   lane=_hub().router_core.LANE_COMPLEXITY, mode=rec.get("mode"),
+            _HUB_PORTS.logger.debug("uncensored-router debug_banner (anchor) error", exc_info=True)
+        _HUB_PORTS._log_route("PRE", event_detail="anchor_route_fired",
+                   lane=_HUB_PORTS.router_core.LANE_COMPLEXITY, mode=rec.get("mode"),
                    route_id=rec.get("route_id"), task_id=rec.get("task_id"),
                    anchor_chars=len(str(envelope.get("answer") or "")),
                    session_id=session_id)
@@ -5451,12 +5502,12 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
             _tid_an = _ui_an._turn_id(str(session_id or ""))
             _n_an = _ui_an.inject_turn_emit(
                 modified, str(session_id or ""), turn_id=_tid_an,
-                seam="llm_execution", log=_hub()._log_route)
+                seam="llm_execution", log=_HUB_PORTS._log_route)
             if _n_an:
-                _hub()._log_route("PRE", event_detail="unified_inject_execution",
+                _HUB_PORTS._log_route("PRE", event_detail="unified_inject_execution",
                                   blocks=_n_an, session_id=session_id)
         except Exception:  # noqa: BLE001 — injection never breaks the call
-            _hub().logger.debug("unified emit inject (anchor) error", exc_info=True)
+            _HUB_PORTS.logger.debug("unified emit inject (anchor) error", exc_info=True)
         # M50-02 F2: the "anchored" counter is an OUTCOME, counted here where a
         # delivered envelope proves the consult produced something. It used to
         # be incremented at PRE fire time (dispatcher_pre), before anyone knew
@@ -5464,7 +5515,7 @@ def on_llm_execution(*, request, next_call, **context) -> Any:
         # was counted as anchored AND as skipped. Success and failure are now
         # exclusive: this line or the route_skipped count above, never both.
         try:
-            _hub().router_tools.count("anchor_route_fired")
+            _HUB_PORTS.router_tools.count("anchor_route_fired")
         except Exception:  # noqa: BLE001
             pass
         return next_call(modified)
@@ -5519,13 +5570,13 @@ def on_transform_terminal_output(*, command: str = "", output: Any = None,
         if not _key:
             # FIX 3 observability: log the RAW context keys (debug) so a
             # stale/foreign key source is diagnosable — never log values.
-            _hub().logger.debug(
+            _HUB_PORTS.logger.debug(
                 "uncensored-router: terminal seam session-key fallback;"
                 " context keys=%s", sorted(context.keys()))
             _key = "active-session"
         _dmt.on_terminal_output(_key, "terminal", output, _dmt.SEAM_TERMINAL)
     except Exception:  # noqa: BLE001 — never break the tool result
-        _hub().logger.debug("uncensored-router transform_terminal_output hook error",
+        _HUB_PORTS.logger.debug("uncensored-router transform_terminal_output hook error",
                      exc_info=True)
         return None
     return None

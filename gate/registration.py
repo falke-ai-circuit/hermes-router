@@ -13,7 +13,9 @@ import logging
 import os
 import sys as _sys
 import time
-from typing import Dict
+from typing import Any, Dict
+
+from ..kernel.contracts import ports as _ports
 
 from . import orchestration
 from . import turn_close
@@ -1672,6 +1674,167 @@ def _wire_complexity_level_port() -> None:
     _knobs.set_complexity_level_sources(_normalize_level, _load_anchor_chain)
 
 
+
+
+def _hub_root() -> Any:
+    """The package hub root module, resolved at CALL time (M04-07FB)."""
+    import sys as _sys
+
+    pkg = __package__ or __name__.rpartition(".")[0]
+    return _sys.modules[pkg.rsplit(".", 1)[0]]
+
+
+class _HubCallAdapter:
+    """Call-time adapter over one hub CALLABLE reader (M04-07FB, ShownSha pattern).
+
+    Re-reads `getattr(hub, attr)` on every call, so the 263
+    monkeypatch.setattr(plugin, ...) sites in 146 test files still intercept it.
+    """
+
+    __slots__ = ("_attr",)
+
+    def __init__(self, attr: str) -> None:
+        self._attr = attr
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return getattr(_hub_root(), self._attr)(*args, **kwargs)
+
+
+class _HubAttrAdapter:
+    """Call-time adapter over one hub ATTRIBUTE reader (module/object/logger)."""
+
+    __slots__ = ("_attr",)
+
+    def __init__(self, attr: str) -> None:
+        self._attr = attr
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(getattr(_hub_root(), self._attr), name)
+
+
+class _HubConstAdapter:
+    """Call-time reader for a hub constant (an int/str cannot be a proxy)."""
+
+    __slots__ = ("_attr",)
+
+    def __init__(self, attr: str) -> None:
+        self._attr = attr
+
+    def __call__(self) -> Any:
+        return getattr(_hub_root(), self._attr)
+
+
+class _HubSeam:
+    """The 46 hub-seam adapters wired into gate/orchestration.py (M04-07FB)."""
+
+    _log_route: _ports.HubLogRoute
+    _session_id_from_context: _ports.HubSessionIdFromContext
+    _classification_cfg: _ports.HubClassificationCfg
+    _enabled: _ports.HubEnabled
+    _persona_system_prompt: _ports.HubPersonaSystemPrompt
+    cap_render: _ports.HubCapRender
+    _decision_wait_before_consume: _ports.HubDecisionWaitBeforeConsume
+    _strip_memory_context: _ports.HubStripMemoryContext
+    _read_scrub_pass: _ports.HubReadScrubPass
+    _banner_tokens_from_last_write: _ports.HubBannerTokensFromLastWrite
+    _pre_patterns: _ports.HubPrePatterns
+    _hs_inject_pass: _ports.HubHsInjectPass
+    _extract_last_user_message: _ports.HubExtractLastUserMessage
+    _extract_text_from_message: _ports.HubExtractTextFromMessage
+    _tap_feed_tool_results: _ports.HubTapFeedToolResults
+    _history_reconcile_pass: _ports.HubHistoryReconcilePass
+    _render_with_retry_ladder: _ports.HubRenderWithRetryLadder
+    _tap_task_identity: _ports.HubTapTaskIdentity
+    _deliver_render_pass: _ports.HubDeliverRenderPass
+    _recover_orphan_anchor_swap: _ports.HubRecoverOrphanAnchorSwap
+    _post_patterns: _ports.HubPostPatterns
+    _doctrine_verdict_enabled: _ports.HubDoctrineVerdictEnabled
+    _pending_ttl: _ports.HubPendingTtl
+    _dry_run: _ports.HubDryRun
+    _flinch_reason_gate: _ports.HubFlinchReasonGate
+    render_max_chars: _ports.HubRenderMaxChars
+    _tap_provider_failure: _ports.HubTapProviderFailure
+    SUBSTANCE_FRAME_ASK_CAP: _ports.HubSUBSTANCEFRAMEASKCAP
+    SUBSTANCE_FRAME_ASK_SUFFIX: _ports.HubSUBSTANCEFRAMEASKSUFFIX
+    logger: _ports.HubLogger
+    state: _ports.HubState
+    _dispatcher_pre: _ports.HubDispatcherPre
+    _dispatcher_post: _ports.HubDispatcherPost
+    _route_gate: _ports.HubRouteGate
+    canonical: _ports.HubCanonical
+    time: _ports.HubTime
+    copy: _ports.HubCopy
+    session_store: _ports.HubSessionStore
+    router: _ports.HubRouter
+    classifier: _ports.HubClassifier
+    router_core: _ports.HubRouterCore
+    router_tools: _ports.HubRouterTools
+    telemetry: _ports.HubTelemetry
+    render_inbox: _ports.HubRenderInbox
+    refusal_doctrine: _ports.HubRefusalDoctrine
+    anchor_exec: _ports.HubAnchorExec
+
+    def __init__(self) -> None:
+        self._log_route = _HubCallAdapter("_log_route")
+        self._session_id_from_context = _HubCallAdapter("_session_id_from_context")
+        self._classification_cfg = _HubCallAdapter("_classification_cfg")
+        self._enabled = _HubCallAdapter("_enabled")
+        self._persona_system_prompt = _HubCallAdapter("_persona_system_prompt")
+        self.cap_render = _HubCallAdapter("cap_render")
+        self._decision_wait_before_consume = _HubCallAdapter("_decision_wait_before_consume")
+        self._strip_memory_context = _HubCallAdapter("_strip_memory_context")
+        self._read_scrub_pass = _HubCallAdapter("_read_scrub_pass")
+        self._banner_tokens_from_last_write = _HubCallAdapter("_banner_tokens_from_last_write")
+        self._pre_patterns = _HubCallAdapter("_pre_patterns")
+        self._hs_inject_pass = _HubCallAdapter("_hs_inject_pass")
+        self._extract_last_user_message = _HubCallAdapter("_extract_last_user_message")
+        self._extract_text_from_message = _HubCallAdapter("_extract_text_from_message")
+        self._tap_feed_tool_results = _HubCallAdapter("_tap_feed_tool_results")
+        self._history_reconcile_pass = _HubCallAdapter("_history_reconcile_pass")
+        self._render_with_retry_ladder = _HubCallAdapter("_render_with_retry_ladder")
+        self._tap_task_identity = _HubCallAdapter("_tap_task_identity")
+        self._deliver_render_pass = _HubCallAdapter("_deliver_render_pass")
+        self._recover_orphan_anchor_swap = _HubCallAdapter("_recover_orphan_anchor_swap")
+        self._post_patterns = _HubCallAdapter("_post_patterns")
+        self._doctrine_verdict_enabled = _HubCallAdapter("_doctrine_verdict_enabled")
+        self._pending_ttl = _HubCallAdapter("_pending_ttl")
+        self._dry_run = _HubCallAdapter("_dry_run")
+        self._flinch_reason_gate = _HubCallAdapter("_flinch_reason_gate")
+        self.render_max_chars = _HubCallAdapter("render_max_chars")
+        self._tap_provider_failure = _HubCallAdapter("_tap_provider_failure")
+        self.substance_frame_ask_cap = _HubConstAdapter("SUBSTANCE_FRAME_ASK_CAP")
+        self.substance_frame_ask_suffix = _HubConstAdapter("SUBSTANCE_FRAME_ASK_SUFFIX")
+        self.logger = _HubAttrAdapter("logger")
+        self.state = _HubAttrAdapter("state")
+        self._dispatcher_pre = _HubAttrAdapter("_dispatcher_pre")
+        self._dispatcher_post = _HubAttrAdapter("_dispatcher_post")
+        self._route_gate = _HubAttrAdapter("_route_gate")
+        self.canonical = _HubAttrAdapter("canonical")
+        self.time = _HubAttrAdapter("time")
+        self.copy = _HubAttrAdapter("copy")
+        self.session_store = _HubAttrAdapter("session_store")
+        self.router = _HubAttrAdapter("router")
+        self.classifier = _HubAttrAdapter("classifier")
+        self.router_core = _HubAttrAdapter("router_core")
+        self.router_tools = _HubAttrAdapter("router_tools")
+        self.telemetry = _HubAttrAdapter("telemetry")
+        self.render_inbox = _HubAttrAdapter("render_inbox")
+        self.refusal_doctrine = _HubAttrAdapter("refusal_doctrine")
+        self.anchor_exec = _HubAttrAdapter("anchor_exec")
+
+
+def _wire_hub_ports() -> None:
+    """Hand the 46 hub-seam adapters to gate/orchestration.py (M04-07FB).
+
+    ShownSha pattern: the consumer holds one module global (`_HUB_PORTS`) and this
+    composition-root setter installs the adapters once at register() time. No
+    per-call argument; every adapter re-reads getattr(hub, name) at CALL time.
+    """
+    from . import orchestration as _orch
+
+    _orch.set_hub_ports(_HubSeam())
+
+
 def _wire_shown_sha_port() -> None:
     """Composition-root wiring (r8 E16): hand the display edge to the injector.
 
@@ -2511,6 +2674,7 @@ def register(ctx) -> None:
 # never imports gate. Runs at import so the parity oracle is wired before any
 # caller (tests import the package hub, not register()).
 _wire_shown_sha_port()
+_wire_hub_ports()
 _wire_complexity_level_port()
 _wire_envelope_build_port()
 _wire_attestation_armed_port()

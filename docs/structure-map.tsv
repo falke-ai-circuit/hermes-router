@@ -123,11 +123,11 @@ features/banners/unified_inject.py	pipeline/emit/inject.py	DELETED	M03-02 moved 
 features/patterns/engine.py	pipeline/detect/patterns/engine.py	ALIGN-LATER	
 kernel/schema/envelope.py	kernel/schema/envelope.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_envelope.py); r9' home per ARCH_SPEC_FIT §1
 kernel/schema/fields.py	kernel/schema/fields.py	NEW	not in r8 Appendix A (added M02B-03 S2a from features/banners/emit_fields.py); r9' home per ARCH_SPEC_FIT §1
-kernel/contracts/ports.py	kernel/contracts/ports.py	NEW	not in r8 Appendix A (added M02B-05 S2b: ports.ShownSha, r8 E16); r9' home per ARCH_SPEC_FIT §1
+kernel/contracts/ports.py	kernel/contracts/ports.py	NEW	not in r8 Appendix A (added M02B-05 S2b: ports.ShownSha, r8 E16); r9' home per ARCH_SPEC_FIT §1; M04-07FB S5 step 5b: +46 hub-seam protocols Hub* (one per hub reader of gate/orchestration.py, type-only)
 kernel/state/tools_index.py	kernel/state/tools_index.py	NEW	not in r8 Appendix A (added M02B-09 D2: request tools reader for context.tools); r9' home per ARCH_SPEC_FIT §1 and EMIT-SCHEMA-2 §6 (kernel/state before pipeline/emit/context.py)
 kernel/state/skills_index.py	kernel/state/skills_index.py	NEW	not in r8 Appendix A (added M02B-07 D1: skills index reader for context.card.procedures); r9' home per ARCH_SPEC_FIT §1 and EMIT-SCHEMA-2 §6 (kernel/state before pipeline/emit/context.py)
-gate/orchestration.py	harness/seam_*.py + pipeline/orchestrate.py (SPLIT at S5)	ALIGN-LATER	
-gate/registration.py	harness/wiring.py (+ harness/hooks.py)	DEDUPE	
+gate/orchestration.py	harness/seam_*.py + pipeline/orchestrate.py (SPLIT at S5)	ALIGN-LATER	M04-07FB S5 step 5b: 382 _hub().<name> reads -> _HUB_PORTS.<name> (46 hub-seam ports, adapters in gate/registration._wire_hub_ports); four on_* bodies still in place (FC-FE)
+gate/registration.py	harness/wiring.py (+ harness/hooks.py)	DEDUPE	M04-07FB S5 step 5b: +_HubSeam (46 hub-seam adapters) + _wire_hub_ports() (ShownSha setter pattern)
 gate/turn_close.py	harness/seam_turn_close.py	ALIGN-LATER	
 api/commands.py	surfaces/commands/core.py	ALIGN-LATER	
 api/commands_config.py	surfaces/commands/config.py	ALIGN-LATER	
