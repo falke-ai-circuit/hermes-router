@@ -1,5 +1,27 @@
 # Changelog
 
+## 6.35.4 — M04B-06: four behavioural fixes gated PASS at 2244bf6 (M04B-01..04) — PATCH
+
+- PATCH carrying M04B-01..04 (gated PASS by M04B-05 at `5833086`, head `2244bf6`):
+- M04B-01 (`74e7bc3`): a genuine topic change rebases `DECISION.GOAL`
+  (`_goal_topic_same` Jaccard 0.34 floor, <3-token continuation never rebases →
+  `goal_guard_action=rebased` + ledger write; reword keeps baseline, ACK holds).
+- M04B-02 (`fdf1d8c`): a `CONTEXT COMPACTION` handoff is no longer read as the user
+  ask (skipped at `session_last_user`, `session_anchor`, `handle_decision_v3`,
+  `sweep_turn_start`, `_extract_last_user_message`; `decision_suppressed
+  reason=compaction_handoff`).
+- M04B-03 (`638b0e0`): one carrier never carries the same reading block twice
+  (cross-lane sha8 dedupe after the lane-order sort in `pipeline/emit/inject.py::_inject`;
+  `emit_inject_duplicate_block_dropped` row).
+- M04B-04 (`2244bf6`): pre_render prose labels carved out of the undeclared
+  `EMIT-ENVELOPE` check (`kernel/schema/envelope.py:263`); decision lane still records
+  undeclared labels.
+- Internal structure work that landed on the same line before this patch: the S5
+  refactor steps M04-07B..07FA (module moves only, no behaviour change; docs anchors
+  re-pointed at their new homes in this commit).
+- Gates at the cut: structure_check OK, gen_config 232 in sync, docs_drift modules OK +
+  27 anchors OK, lint-imports 9 kept / 0 broken; baseline emit_schema 81 passed.
+
 ## 6.35.3 — M03-18: uncensored `emit_parity` equal=0 fix (M03-16) — PATCH
 
 - PATCH for the 5 uncensored `emit_parity` `equal=0` rows measured on the deployed

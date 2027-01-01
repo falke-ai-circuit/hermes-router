@@ -8,9 +8,9 @@ Lane reference: `docs/lanes.md`.
 
 ## 1. Render ceiling + slot
 
-- **What:** the PRE render has a wall-clock ceiling (`pre_render.ceiling_s:416`,
+- **What:** the PRE render has a wall-clock ceiling (`lanes/uncensored/knobs.ceiling_s:387`,
   `pre_render_ceiling_s`, default 45.0s, clamped to 165s at
-  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `run_pre_render:1582`
+  `MAX_CEILING_S = 165.0`) and a per-turn shared slot. `lanes/uncensored/render.run_pre_render:110`
   runs order: knob -> gate -> shared slot -> render -> record. The slot is
   claimed BEFORE the call and spent even if the render is abandoned, so a
   ceiling-abandoned render cannot let POST buy a second one.
@@ -37,14 +37,14 @@ Lane reference: `docs/lanes.md`.
 ## 3. Staged swap / consult record
 
 - **What:** PRE stages a pending record; MID consumes it and runs the anchored
-  call. Entries: `router_core.pending_model_swap:1464`,
-  `peek_pending_swap:1479` (a third entry, `consume_pending_swap`, was a ghost
+  call. Entries: `pipeline/route/pending.pending_model_swap:287`,
+  `peek_pending_swap:303` (a third entry, `consume_pending_swap`, was a ghost
   anchor — no definition exists in the tree; removed at `1243495`, M02-04).
   Orphan recovery:
   `_recover_orphan_anchor_swap` (`gate/orchestration.py:1314`).
 - **Where:** `router_core.py`, `gate/orchestration.py`, `anchor_exec.py`.
 - **Invariant:** the word "swap" is the historical seam name; **no lane body is
-  swapped** (no-swap contract, `core/delivery_decision.py:31`).
+  swapped** (no-swap contract, `pipeline/deliver.py:31`).
 - **Failure mode:** record lost on gateway bounce (in-process only); next turn
   simply has no consult.
 
@@ -118,7 +118,7 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 
 - **What:** `assimilation.py` emits the session's `acceptance` token; the
   delivery decision READS that token — never recomputes it
-  (`core/delivery_decision.py`). `completion_audit.stash_verdict:1135` /
+  (`pipeline/deliver.py`). `completion_audit.stash_verdict:1135` /
   `consume_verdict:1269` hold a verdict for next-turn injection in `_PENDING`
   (TTL-bounded).
 - **Where:** `assimilation.py`, `completion_audit.py`.
@@ -129,21 +129,21 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 
 ## 6. Delivery decision table
 
-- **What:** closed decision table (`core/delivery_decision.py`,
-  `decide():881`): D2 MARKER_VOID, D3 GATE_UNCONSULTED, D4 COMPLIANT_DELIVER,
+- **What:** closed decision table (`pipeline/deliver.py`,
+  `decide():885`): D2 MARKER_VOID, D3 GATE_UNCONSULTED, D4 COMPLIANT_DELIVER,
   D6 NONCOMPLIANT_NO_LANE. **D5 NONCOMPLIANT_REPLACE is deleted** (`:31`).
   Order is priority: D2 before D3 before D4 before D6.
-- **Where:** `core/delivery_decision.py`.
+- **Where:** `pipeline/deliver.py`.
 - **Invariant:** total, ordered, and no arm edits or replaces the body.
 - **Failure mode:** unknown facts -> passthrough delivery (D4/D6 semantics).
 
 ## 7. Work override
 
 - **What:** `_work_override = render_present and entered_ok and
-  turn_write_evidence and not _att_refused` (`core/delivery_decision.py:1083`
+  turn_write_evidence and not _att_refused` (`pipeline/deliver.py:1083`
   region). A declared `<turn declined>` still wins; a judged/lexical refusal
   no longer suppresses observed write evidence.
-- **Where:** `core/delivery_decision.py`.
+- **Where:** `pipeline/deliver.py`.
 - **Invariant:** observed write evidence overrides a soft refusal classification
   but never an explicit user-visible decline.
 - **Failure mode:** missing attestation -> override false -> normal decision.
@@ -151,13 +151,13 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
 ## 8. Lane material + display picker
 
 - **What:** the exact material a lane injected is stored turn-bound at the
-  inject point (`pre_render.note_lane_material:659`,
-  `read_lane_material:780`: the stored turn must equal the current turn).
+  inject point (`lanes/uncensored/lane.note_lane_material:523`,
+  `read_lane_material:108`: the stored turn must equal the current turn).
   Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
   blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
-  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1642`,
-  `_lane_display_pick:1678`, `_lane_display_row:1783`,
-  `_lane_section_text:1524` (composes each block with
+  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1809`,
+  `_lane_display_pick:1845`, `_lane_display_row:1950`,
+  `_lane_section_text:1691` (composes each block with
   `emit_fields.compose`, joins multi-block turns with `\n\n`).
 - **Where:** `pre_render.py`, `gate/registration.py`,
   `kernel/schema/fields.py` (moved from features/banners/emit_fields.py, M02B-03 S2a).

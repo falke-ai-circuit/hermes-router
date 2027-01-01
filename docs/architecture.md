@@ -19,7 +19,7 @@ __init__.py (hub: re-exports + aliases into gate/registration)
    +-- api/        L4   commands*, router_tools, config_writer
    |                     (only imported by gate.registration x6 and passes.dispatcher_pre x1)
    +-- gate/       L3   orchestration (5333), registration (2183), turn_close (105)
-   +-- passes/     L2   dispatcher_pre (1241), dispatcher_post (346), dispatcher_knobs (350)
+   +-- passes/     L2   dispatcher_pre (1241), dispatcher_post (346)
    +-- features/   L1   detection/ (11 modules), banners/ (6), envelope/ (2), patterns/ (engine + packs)
    +-- core/       L0   telemetry, config_access, schema, state, delivery_decision,
    |                     phantom_writes, usage_ledger, turn_provenance ...
@@ -64,9 +64,9 @@ Mechanism-level explanations: `docs/mechanisms.md`.
 
 Package entry points in short:
 
-- `core/` — L0 facilities; no upward imports. Key files: `core/config_access.py`, `core/schema.py`, `core/delivery_decision.py`, `core/telemetry.py`, `core/state.py`, `core/phantom_writes.py`.
+- `core/` — L0 facilities; no upward imports. Key files: `core/config_access.py`, `core/schema.py`, `pipeline/deliver.py`, `core/telemetry.py`, `core/state.py`, `core/phantom_writes.py`.
 - `features/` — pure domain logic (`features/detection/`, `features/banners/`, `features/envelope/`, `features/patterns/`).
-- `passes/` — `passes/dispatcher_pre.py`, `passes/dispatcher_post.py`, `passes/dispatcher_knobs.py` (root `dispatcher_*.py` are re-export shims).
+- `passes/` — `passes/dispatcher_pre.py`, `passes/dispatcher_post.py`; the knob readers live in `kernel/config/knobs.py` (root `dispatcher_*.py` are re-export shims).
 - `gate/` — `gate/orchestration.py` (all seam bodies), `gate/registration.py` (composition root), `gate/turn_close.py`.
 - `api/` — `/router` commands, `api/router_tools.py`, `api/config_writer.py`.
 - `lanes/` — `lanes/registry.py` (`LaneSpec`, `LaneContract`, closed vocabularies), `lanes/builtins.py` (four lane data rows).
@@ -112,7 +112,7 @@ stage → `next_call` exactly once.
 Shared **POST** (`on_transform_llm_output`, `gate/orchestration.py:1657`):
 seam probe + `maybe_advance` → lease release → work-invariant close →
 `pre_render.post_turn` → `completion_audit` half-only gate → delivery
-decision table (`core/delivery_decision.decide:896`) → lane display
+decision table (`pipeline/deliver.decide:885`) → lane display
 (`gate/registration._lane_display_pick:1574`) → `phantom_writes.apply_guard`
 → final body. `gate/turn_close.py::on_post_llm_call` independently observes
 the delivered body on `post_llm_call`.
@@ -127,7 +127,7 @@ the delivered body on `post_llm_call`.
    (`note_lane_material:607`) and the render (`render_inbox.record_render`).
 2. **MID**: none directly; the injected frame is what main reasons over.
 3. **POST**: no swap — the render is never the delivered body
-   (`core/delivery_decision.py:31` records that the D5 replace arm is
+   (`pipeline/deliver.py:31` records that the D5 replace arm is
    deleted). What leaves is main's body + optional lane display block (render
    block only when `render_display: render`) framed by
    `features/banners/frame.py` + the BANNER/1 line + the EMIT-FIELDS/2
@@ -177,7 +177,7 @@ the delivered body on `post_llm_call`.
 5. **One consult per turn.** PRE and POST are mutually exclusive, keyed on
    task ID.
 6. **No-swap.** The delivery decision table has no replace arm
-   (`core/delivery_decision.py:31`); the main body ships byte-identical and
+   (`pipeline/deliver.py:31`); the main body ships byte-identical and
    lane displays are appended after it.
 7. **One emit frame + one banner producer.** `features/banners/frame.py` is
    the frame; `features/banners/turn_record.py::_render_cells` is the only
