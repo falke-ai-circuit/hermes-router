@@ -46,85 +46,84 @@ except ImportError:  # orphan load (no parent package — tests/test_gateway_ctx
 # built by gate/registration.py::_wire_hub_ports (ShownSha pattern — module
 # global + setter, no per-call argument) and each one re-reads `getattr(hub,
 # name)` at CALL time, so a test patching the plugin object still intercepts.
-_HUB_PORTS: Any = None
+#
+# M04-07FC (S5 step 5c): the accessor (`_hub`), the fallback ports, the
+# declaration-delivery mark and the PRE hook body now live in
+# pipeline/orchestrate.py (the seam bodies moved there; pipeline may not import
+# gate). This module keeps its own `_HUB_PORTS` global — the 382 reads below —
+# and `set_hub_ports` hands the wired seam to pipeline/orchestrate.py as well.
+try:  # normal engine load (a package child)
+    from ..pipeline.orchestrate import (  # type: ignore[attr-defined]
+        _CONTRACT_DELIVERED_AT,
+        _DefaultHubPorts,
+        _HubFallbackPort,
+        _canonical_ingress_ask,
+        _hub,
+        _in_tool_loop,
+        _note_contract_delivered,
+        claim_reason_for,
+    )
+    from ..pipeline.orchestrate import set_hub_ports as _set_pipeline_hub_ports
+except ImportError:  # orphan load: degrade to pass-through (tests/test_gateway_ctx_contract)
+    _CONTRACT_DELIVERED_AT: Dict[str, float] = {}  # type: ignore[no-redef]
+
+    class _HubFallbackPort:  # type: ignore[no-redef]
+        """Inert stand-in (orphan load): every read returns None."""
+
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            return None
+
+        def __getattr__(self, name: str) -> Any:
+            return _HubFallbackPort()
+
+    class _DefaultHubPorts:  # type: ignore[no-redef]
+        """Inert stand-in (orphan load): _hub() is None, so bodies pass through."""
+
+        def __getattr__(self, name: str) -> Any:
+            return _HubFallbackPort()
+
+        def substance_frame_ask_cap(self) -> int:
+            return 0
+
+        def substance_frame_ask_suffix(self) -> str:
+            return ""
+
+    def _hub() -> Any:  # type: ignore[no-redef]
+        """Orphan load: no package context, no resolvable hub."""
+        return None
+
+    def _set_pipeline_hub_ports(ports: Any) -> None:  # type: ignore[no-redef]
+        """Orphan load: pipeline.orchestrate is not importable — no-op."""
+        return None
+
+    def _in_tool_loop(msgs: List[Any]) -> bool:  # type: ignore[no-redef]
+        """Orphan load stand-in (unused: the seam module is unavailable too)."""
+        return False
+
+    def _canonical_ingress_ask(api_text: str, session_id: str) -> str:  # type: ignore[no-redef]
+        return api_text
+
+    def claim_reason_for(rendered) -> str:  # type: ignore[no-redef]
+        return "render_delivered"
+
+    def _note_contract_delivered(session_id: str) -> None:  # type: ignore[no-redef]
+        return None
+
+
+_HUB_PORTS: Any = _DefaultHubPorts()
 
 
 def set_hub_ports(ports: Any) -> None:
     """Wire the hub-seam port object (gate/registration.py::_wire_hub_ports).
 
     The 46 adapters live in kernel/contracts/ports.py (protocols) and
-    gate/registration.py (implementations); this module only holds the global.
+    gate/registration.py (implementations); this module holds the global the
+    remaining on_* bodies read, and hands the same object to
+    pipeline/orchestrate.py (M04-07FC: the moved PRE body reads its own copy).
     """
     global _HUB_PORTS
     _HUB_PORTS = ports
-
-
-class _HubFallbackPort:
-    """Unwired-load stand-in for one hub reader (callable AND attribute-forwarding)."""
-
-    __slots__ = ("_name",)
-
-    def __init__(self, name: str) -> None:
-        self._name = name
-
-    def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        return getattr(_hub(), self._name)(*args, **kwargs)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(getattr(_hub(), self._name), name)
-
-
-class _DefaultHubPorts:
-    """Ports used until registration wires the adapters (orphan import, or a test
-    that imports this file with no register() pass): each read resolves
-    `getattr(_hub(), name)` at CALL time — the exact pre-M04-07FB behaviour."""
-
-    def __getattr__(self, name: str) -> Any:
-        return _HubFallbackPort(name)
-
-    def substance_frame_ask_cap(self) -> int:
-        return getattr(_hub(), "SUBSTANCE_FRAME_ASK_CAP")
-
-    def substance_frame_ask_suffix(self) -> str:
-        return getattr(_hub(), "SUBSTANCE_FRAME_ASK_SUFFIX")
-
-
-_HUB_PORTS = _DefaultHubPorts()
-
-
-def _hub() -> Any:
-    """Late-bound package hub (call time — no import cycle).
-
-    Resolves the hub module under BOTH import roots:
-      - test/dev root:     ``hermes_router`` (tests/conftest.py)
-      - gateway root:      ``hermes_plugins.<slug>`` (hermes_cli/plugins.py
-        ``_load_dir_module`` registers the plugin as a namespace child, so a
-        hardcoded ``sys.modules['hermes_router']`` raised KeyError on every
-        LIVE turn — swallowed by the gateway's fail-open, leaving all turns
-        un-routed/bannerless while the suite stayed green).
-
-    Walks this module's own dotted name upward and returns the first loaded
-    ancestor that carries the hub marker (``on_llm_request``). Falls back to
-    an import of the resolved plugin-root prefix. Returns None (never raises)
-    when nothing resolvable is loaded — callers degrade to pass-through.
-    """
-    parts = __name__.split(".")
-    for n in range(len(parts) - 1, 0, -1):
-        prefix = ".".join(parts[:n])
-        mod = sys.modules.get(prefix)
-        if mod is not None and hasattr(mod, "on_llm_request"):
-            return mod
-    # Not yet in sys.modules under any prefix: try importing the plugin root
-    # (the package this module lives in minus its trailing subpackage path).
-    for n in range(len(parts) - 1, 0, -1):
-        prefix = ".".join(parts[:n])
-        try:
-            mod = importlib.import_module(prefix)
-        except Exception:  # noqa: BLE001 — unresolvable prefix, try next
-            continue
-        if hasattr(mod, "on_llm_request"):
-            return mod
-    return None
+    _set_pipeline_hub_ports(ports)
 
 
 
@@ -281,32 +280,6 @@ def _extract_text_from_message(msg: Dict[str, Any]) -> str:
     return _knobs._extract_text_from_message(msg)
 
 
-def _in_tool_loop(msgs: List[Any]) -> bool:
-    """True iff THIS request continues a tool loop.
-
-    Decided from the TAIL, never the whole history: a session that called a
-    tool on turn 1 carries that message forever, so a whole-list scan reports
-    "continuation" on every later turn and freezes the turn counter at 1
-    (M58-02: the carry-forward was unreachable, claim_slot spent once per
-    session, envelope turn-binding inert).
-
-    A request is inside a tool loop iff the last non-system message is a tool
-    result, or an assistant message that requested tools. That is the only
-    shape the host produces when it resumes a loop; a NEW user ask ends with
-    `role="user"` and is therefore a new turn, whatever the history carries.
-    """
-    for m in reversed(msgs or []):
-        if not isinstance(m, dict):
-            continue
-        role = str(m.get("role") or "")
-        if role == "system":
-            continue
-        if role == "tool":
-            return True
-        if role == "assistant" and m.get("tool_calls"):
-            return True
-        return False
-    return False
 
 
 def _replace_last_user_message(request: Dict[str, Any], new_text: str) -> Dict[str, Any]:
@@ -351,50 +324,6 @@ def _strip_memory_context(*args: Any, **kwargs: Any) -> str:
     return _HUB_PORTS._dispatcher_pre._strip_memory_context(*args, **kwargs)
 
 
-def _canonical_ingress_ask(api_text: str, session_id: str) -> str:
-    """Return the ask the POST READER hashes, for a live API copy.
-
-    M47-06 — the writer/reader key divergence was not only the trailing
-    <memory-context> block. The host also PREFIXES the API copy with platform
-    turns the router never sees in the store (`[System note: A new message has
-    arrived…]`, `[Context from the interrupted assistant response]`, `[Note:
-    model was just switched…]`, the gateway-shutdown note). Hashing the API copy
-    therefore still produced a different task id from the stored ask the POST
-    gate hashes (`writer turns 3 / reader turns 0`; 594 divergent copies in a
-    40,051-row replay).
-
-    The canonical text is the STORED ask — `state.get_last_seen` once this turn
-    recorded it, else the host's persisted user row (`session_store`), which the
-    gateway commits before the turn's first provider call. The API copy is only
-    the fallback when neither store holds this turn's text, and a stored
-    candidate is accepted only if it is literally contained in the API copy
-    (a previous turn's ask is not, so a stale cache can never win). No
-    per-prefix strip list: unknown platform prefixes are handled by preferring
-    the stored ask.
-    """
-    try:
-        text = _HUB_PORTS._strip_memory_context(api_text)
-    except Exception:  # noqa: BLE001 — the strip must never cost the ask
-        text = api_text
-    stored = ""
-    try:
-        stored = str(_HUB_PORTS.state.get_last_seen(session_id) or "")
-    except Exception:  # noqa: BLE001 — cache read is best-effort
-        stored = ""
-    if not stored.strip():
-        try:
-            stored = str(_HUB_PORTS.session_store.get_last_user_message(session_id) or "")
-        except Exception:  # noqa: BLE001 — store read is best-effort
-            stored = ""
-    stored = stored.strip()
-    # `task_id_for` hashes the first 4000 chars; containment is judged on that
-    # same prefix so a store cap can never reject a genuinely matching ask.
-    if stored and stored[:4000] in str(api_text):
-        try:
-            return _HUB_PORTS._strip_memory_context(stored)
-        except Exception:  # noqa: BLE001
-            return stored
-    return text
 
 
 def _dispatch_pass(*args: Any, **kwargs: Any) -> bool:
@@ -425,905 +354,27 @@ def _deliver_render_pass(*args: Any, **kwargs: Any) -> dict:
     return _HUB_PORTS._dispatcher_pre._deliver_render_pass(*args, **kwargs)
 
 
+try:  # M04-07FC (S5 step 5c): the PRE hook body lives in harness/seam_llm_request.py
+    from ..harness import seam_llm_request as _seam_llm_request
+except ImportError:  # orphan load (tests/test_gateway_ctx_contract)
+    _seam_llm_request = None
+
+
 def on_llm_request(*, request, original_request, **context) -> dict:
-    try:
-        from ..core.telemetry import seam_probe_fire
+    """Delegating shim (M04-07FC S5 step 5c).
 
-        seam_probe_fire("llm_request")
-    except Exception:  # noqa: BLE001 — probe never breaks the seam
-        pass
-
-    """Rewrite the last user message to a substance frame built from Venice's
-    rendered output. Return {'request': modified_request} or {} to pass through.
+    The PRE hook body moved to pipeline/orchestrate.py::pre_body, entered
+    through harness/seam_llm_request.py::on_llm_request. This name stays here
+    because the plugin object attribute (`hermes_router/__init__.py`:
+    `on_llm_request = _registration.on_llm_request`, and
+    `_registration.on_llm_request = orchestration.on_llm_request`) and the
+    `_hub()` hub marker (`hasattr(mod, "on_llm_request")`) must still resolve.
+    Orphan load (no package) degrades to the pass-through `{}`.
     """
-    if _hub() is None:  # hub unresolvable (no package context) — fail-open
+    if _seam_llm_request is None:
         return {}
-    # M34-01 (PRE half): an ephemeral seam (background-review / curator fork)
-    # is NOT the user's turn. It shares the parent session_id and runs the
-    # same llm_request middleware, so without this guard every lane fires on
-    # the fork: the fork's body (2210 chars, never delivered) gets the render
-    # appended and the user's own reply goes out with nothing (measured
-    # 2026-12-19 conductor). Positive evidence only, same contract as POST:
-    # an unknown thread/context stays eligible (fail OPEN).
-    try:
-        from ..core import turn_provenance as _tp_pre
-
-        if _tp_pre.is_ephemeral_seam():
-            try:
-                _HUB_PORTS._log_route(
-                    "PRE", event_detail="pre_seam_skip",
-                    reason="ephemeral_seam_not_user_turn",
-                    session_id=_HUB_PORTS._session_id_from_context(**context))
-            except Exception:  # noqa: BLE001 — telemetry never blocks the skip
-                pass
-            return {"request": request}
-    except Exception:  # noqa: BLE001 — probe never breaks the seam
-        pass
-    # M53-36 — READ-TIME SCRUB (before anything else reads this payload).
-    # The banner + provenance footer stay in the delivered body and in
-    # state.db (owner ruling: the banner is visible on ANY router-billed
-    # call). They are stripped ONLY from the outgoing assistant turns, so the
-    # main model stops reading its own history as someone else's text.
-    # In-place on the outgoing copy: every return path below (including the
-    # `{}` pass-through) then carries the scrubbed messages. Fail-open.
-    try:
-        _HUB_PORTS._read_scrub_pass(
-            request, session_id=_HUB_PORTS._session_id_from_context(**context))
-    except Exception:  # noqa: BLE001 — the read scrub never blocks a call
-        pass
-    _hs_rule_injected = _HUB_PORTS._hs_inject_pass(
-        request, session_id=_HUB_PORTS._session_id_from_context(**context))  # rider 22
-
-    # SPEC §2a.4: the declaration is the trigger, so the model must be TOLD to
-    # emit it. Without this injection the parser only ever sees UNKNOWN in
-    # production and the lane silently never fires — the tag is not something
-    # the model volunteers. Delivered as a SYSTEM platform rule (the platform's
-    # own channel), marker-deduped so a replayed message list never carries it
-    # twice; fail-open, because the contract must never cost a turn.
-    #
-    # NOTE: this mutates the request IN PLACE and deliberately does NOT flip
-    # the pass-through envelope. In-place mutation with a `{}` return is the
-    # established mechanism here (the FIX1 history-reconcile shim relies on
-    # exactly that), and routing decisions must keep returning `{}` — several
-    # pinned contracts assert "no route => no envelope".
-    # NOTE: the pass mutates the request IN PLACE, so that mutation only
-    # survives if this function ALSO returns {"request": ...}. Returning {}
-    # here discards it: measured live, the model could quote the
-    # decision-reading rule (delivered via the envelope) and confirmed the
-    # contract was absent from its instructions — 0 tags emitted over 14 turns
-    # while the pass reported success in isolation. The flag below carries the
-    # injection out through _hs_pass(), the single propagation point.
-    # IN-PLACE, DELIBERATELY: every pass below (contract append, higher-self
-    # rule, reflex reading, history reconcile) mutates this same request, and
-    # the reconcile tests read the caller's object, so the established
-    # mechanism must be preserved. What is new is that the mutated request is
-    # also RETURNED -- an in-place append that is not carried out in the
-    # envelope never reaches the model (measured: the contract was absent from
-    # the instructions while the pass reported success).
-    _decl_injected = False
-    # M53-02: the ARMED-turn attestation. Armed turns carry the attestation
-    # rule INSTEAD of the boolean contract (both demand "one tag on the first
-    # line"; shipping both would be unsatisfiable). `_att_armed` is recorded on
-    # the turn so POST knows the turn was armed even when the tag never came.
-    _att_armed = False
-    _att_injected = False
-    # M41-11: set when a deferred judgement from the PREVIOUS turn is applied to
-    # this request at turn open. Declared here (not at the apply site) because
-    # `_hs_pass()` is closed over earlier and is callable from the early returns.
-    _correction_injected = False
-    try:
-        # No contract when the router is off: a disabled plugin must be a
-        # genuine no-op (pinned), and the contract is only useful if something
-        # reads the tag.
-        #
-        # M35-04: AND no contract when the seam is already blocked. The host
-        # skips a transform invocation while an earlier one is still running
-        # (measured A2/C1), so a tag requested on THIS turn could never be
-        # stripped — that is exactly how routing metadata shipped inside a
-        # user's answer. Asking for a marker we cannot remove is the leak's
-        # cause; not asking removes it at the source. Routing is unchanged:
-        # an absent tag is the documented UNKNOWN -> classifier fallback.
-        if _HUB_PORTS._enabled() and bool(_HUB_PORTS._classification_cfg().get("pre_classify", True)):
-            _seam_blocked = False
-            try:
-                from ..core import turn_provenance as _ptot_pre
-
-                _seam_blocked = bool(_ptot_pre.seam_blocked())
-            except Exception:  # noqa: BLE001 — the guard never breaks the seam
-                _seam_blocked = False
-            if _seam_blocked:
-                _HUB_PORTS._log_route(
-                    "PRE", event_detail="declaration_contract_suppressed",
-                    reason="post_seam_blocked",
-                    session_id=_HUB_PORTS._session_id_from_context(**context))
-            else:
-                # M53-02: ARMED turn -> attestation rule (own id). Unarmed
-                # turns keep the boolean contract, unchanged and byte-identical.
-                try:
-                    _att_armed = bool(_HUB_PORTS._dispatcher_pre.attestation_armed())
-                    if _att_armed:
-                        _att_injected = bool(
-                            _HUB_PORTS._dispatcher_pre.attestation_inject_pass(request))
-                except Exception:  # noqa: BLE001 — arming never breaks the seam
-                    _att_armed = False
-                    _att_injected = False
-                if _att_armed:
-                    try:
-                        _HUB_PORTS._log_route(
-                            "PRE", event_detail="declaration_armed",
-                            armed=True,
-                            contract=(_HUB_PORTS._dispatcher_pre.ATTESTATION_RULE_ID
-                                      if _att_injected else "suppressed"),
-                            session_id=_HUB_PORTS._session_id_from_context(**context))
-                    except Exception:  # noqa: BLE001 — telemetry never blocks
-                        pass
-                if not _att_injected:
-                    _decl_injected = bool(_HUB_PORTS._dispatcher_pre.declaration_inject_pass(request))
-    except Exception:  # noqa: BLE001 — injection must never break the seam
-        pass
-    try:
-        def _deliver(payload):
-            """DELIVER the declaration contract on a COPY of the payload.
-
-            Portability rule: the plugin must carry its whole behaviour, so
-            the contract cannot live in agent system prompts — it ships
-            here. But the caller's request object belongs to the caller
-            (the reconcile path mutates it in place, and that contract is
-            asserted), so the contract is written onto a copy handed back
-            through the envelope. Head placement, part-list safe.
-
-            Every envelope path calls this — `_hs_pass()` for the routing
-            branches and `_carry_declaration()` for the gate's own early
-            returns. Delivery is logged: without a delivery event a payload
-            that never received the contract is indistinguishable from a
-            model that declined to emit the tag, which is how "no delivery"
-            read as "dead detector" for a whole night of turns.
-            """
-            if not _decl_injected and not _att_injected:
-                return payload
-            try:
-                from ..frames import prepend_rule_to_first_system
-                # The rule id lives in the pass, NOT in the detection
-                # module: importing it from there raised ImportError, the
-                # fail-open swallowed it, and delivery silently became a
-                # no-op while the suite stayed green (measured live: 0/14).
-                from ..passes.dispatcher_pre import (
-                    DECLARATION_RULE_ID, ATTESTATION_RULE_ID,
-                    declaration_contract_text, attestation_contract_text)
-                if not isinstance(payload, dict):
-                    return payload
-                # M53-02: exactly one contract rides a turn. Armed turns carry
-                # the attestation (own rule id); unarmed turns carry the
-                # measured boolean contract unchanged.
-                if _att_injected:
-                    _rule_id = ATTESTATION_RULE_ID
-                    _rule_text = attestation_contract_text()
-                    _event = "attestation_delivered"
-                else:
-                    _rule_id = DECLARATION_RULE_ID
-                    _rule_text = declaration_contract_text()
-                    _event = "declaration_delivered"
-                out = dict(payload)
-                out["messages"] = prepend_rule_to_first_system(
-                    payload.get("messages"), _rule_id, _rule_text)
-                try:
-                    _note_contract_delivered(
-                        _HUB_PORTS._session_id_from_context(**context))
-                except Exception:  # noqa: BLE001 — telemetry never blocks
-                    pass
-                try:
-                    _HUB_PORTS._log_route(
-                        "PRE", event_detail=_event,
-                        marker_pos=0,
-                        messages=len(out.get("messages") or []),
-                        chars=len(_rule_text or ""),
-                        session_id=_HUB_PORTS._session_id_from_context(**context))
-                except Exception:  # noqa: BLE001 — telemetry never blocks
-                    pass
-                return out
-            except Exception:  # noqa: BLE001 — delivery must never break
-                return payload
-
-        def _carry_declaration(env):
-            """Carry the contract out on a GATE-OWNED envelope.
-
-            The fence's early returns build their envelope from the request
-            directly (a stashed completion-audit verdict delivered on the
-            NEXT turn: route_gate.decide_turn -> deliver=_audit_delivery_pass
-            -> fence_pass returns it untouched). That branch never reaches
-            `_hs_pass()`, so it was the one delivery path that dropped the
-            declaration. Measured (M34-15) on shadow's live payload dumps:
-            the two turns carrying a `higher_self_audit_delivery` rule had no
-            declaration contract anywhere in the body, while every routed
-            turn did.
-            """
-            if not _decl_injected and not _att_injected:
-                return env
-            try:
-                payload = env.get("request")
-                if not isinstance(payload, dict):
-                    return env
-                out = dict(env)
-                out["request"] = _deliver(payload)
-                return out
-            except Exception:  # noqa: BLE001 — envelope must never break
-                return env
-
-        _unified_emit_done = [False]
-
-        def _unified_emit_once():
-            """ONE pre-call emit carrier for this request (v6.34.0 D2/D3).
-
-            The unified injector is the ONLY thing that writes lane material
-            onto the request: it collects every lane's material for this turn,
-            orders it by the declared lane order and appends ONE `system`
-            carrier under `unified_emit_envelope`. Idempotent inside a call.
-            """
-            nonlocal _hs_rule_injected
-            if _unified_emit_done[0]:
-                return
-            _unified_emit_done[0] = True
-            try:
-                from ..pipeline.emit import inject as _ui
-                _sid_u = _HUB_PORTS._session_id_from_context(**context)
-                _n_u = _ui.inject_turn_emit(
-                    request, _sid_u, turn_id=_ui._turn_id(_sid_u),
-                    seam="llm_request", log=_HUB_PORTS._log_route)
-                if _n_u:
-                    _hs_rule_injected = True
-            except Exception:  # noqa: BLE001 — the injector never breaks a turn
-                try:
-                    _HUB_PORTS.logger.debug("unified emit inject error", exc_info=True)
-                except Exception:  # noqa: BLE001
-                    pass
-
-        def _hs_pass():
-            """Propagate an in-place rule injection through the framework's
-            {"request": ...} return contract; {} when nothing was injected.
-
-            The declaration contract is REQUIRED for the lane's trigger, so it
-            propagates on its own flag: an in-place append that is not carried
-            out here never reaches the model.
-            """
-            _unified_emit_once()
-            if not (_hs_rule_injected or _decl_injected or _att_injected
-                    or _correction_injected):
-                return {}
-
-            return {"request": _deliver(request)}
-
-        if not _HUB_PORTS._enabled() or not bool(_HUB_PORTS._classification_cfg().get("pre_classify", True)):
-            return _hs_pass()
-
-        user_message = _HUB_PORTS._extract_last_user_message(request)
-        if user_message is None:
-            return _hs_pass()
-
-        content = _HUB_PORTS._extract_text_from_message(user_message)
-        if not content.strip():
-            return _hs_pass()
-
-        # M47-04 — ONE CANONICAL ASK AT INGRESS. The platform appends its
-        # <memory-context> block to the API copy of the user turn (never to the
-        # stored content), so hashing `content` as the API payload carried it
-        # while the POST gate hashed the stored ask: two keys, one ask, and the
-        # model-turn counter landed where nobody read (M47-03 H1). Resolving
-        # HERE — before the turn-open note, the model-turn writer, the fence,
-        # both last-seen records, the classifier and the PRE gate — means every
-        # consumer of the turn's text hashes ONE string. The strip that used to
-        # sit after `record_last_seen` is gone: it ran 120 lines too late.
-        #
-        # M47-06 — `_canonical_ingress_ask` extends the same rule to the
-        # platform PREFIXES the host adds to the API copy (new-message note,
-        # interrupted-response context, model-switch note, shutdown note): the
-        # stored ask wins when it exists, the API copy is the fallback only.
-        try:
-            _ingress_sid = _HUB_PORTS._session_id_from_context(**context)
-        except Exception:  # noqa: BLE001 — identity is best-effort
-            _ingress_sid = ""
-        # M47-09: the RAW last-user text is kept for the TURN IDENTITY's change
-        # detector. Canonicalisation is text hygiene (it feeds the classifier,
-        # the fence, the PRE gate); identity must not ride on it, because
-        # `_canonical_ingress_ask` accepts a stored ask whose first 4,000 chars
-        # are contained in the API copy — so two DIFFERENT long asks sharing a
-        # 4,000-char prefix canonicalise to the SAME string and the turn counter
-        # would hold through a genuinely new ask. Raw text differs whenever the
-        # user asked something different; a duplicate send is byte-identical and
-        # still holds.
-        _raw_ask = content
-        content = _canonical_ingress_ask(content, _ingress_sid)
-
-        # ------------------------------------------------------------------
-        # M47-09 — THE TURN IDENTITY IS MINTED HERE, BEFORE ANY CONSUMER.
-        # M47-08 ruling (§3): POST consult scope identity is a platform-seam
-        # TURN ID, one key for the model-turn counter AND the per-task cap —
-        # not an ask-text hash. Four rounds (a697594, c6a7a04, 4bd22e6,
-        # 92095be) each closed one text shape and opened the next, because the
-        # injected-text vocabulary belongs to the host. The counter and the cap
-        # are both process-local, so the key only has to be equal inside this
-        # process: `core/state.current_turn_id` already mints exactly that, and
-        # advances ONLY when the last-user hash changes (a duplicate send or a
-        # tool-loop re-fire holds the same turn).
-        #
-        # The advance used to sit below (line ~710); it moves above the
-        # model-turn writer because the writer now keys on the scope the advance
-        # produces. Nothing between the two positions reads turn identity; the
-        # PRE domain gate's `mark_pre_domain` still runs after this, which is
-        # what it requires.
-        #
-        # `record_scope` is the BRIDGE to the POST edge: the host's
-        # transform_llm_output passes no turn id (turn_finalizer.py:548-556), so
-        # the POST gate reads the stamp of the turn it is closing instead of
-        # re-deriving an identity from the delivered text.
-        # ------------------------------------------------------------------
-        try:
-            _is_tool_loop = _in_tool_loop(request.get("messages") or [])
-        except Exception:  # noqa: BLE001 — fail-open to non-continuation
-            _is_tool_loop = False
-        _scope_id = ""
-        try:
-            _scope_id = _HUB_PORTS.state.make_scope_id(
-                _ingress_sid,
-                _HUB_PORTS.state.advance_turn_identity(
-                    _ingress_sid, _HUB_PORTS.state.hash_text(_raw_ask or ""),
-                    is_continuation=bool(_is_tool_loop)))
-            _HUB_PORTS.state.record_scope(_ingress_sid, _scope_id)
-            # M53-29: print the WRITER-side key. The reader derives its key from
-            # kwargs["session_id"], so if ingress_sid differs the render is filed
-            # under a key POST can never compute - indistinguishable in the log
-            # from "the lane never rendered".
-            try:
-                _HUB_PORTS.logger.info("M53-29 scope_write ingress_sid=%s scope=%s",
-                                   _ingress_sid, _scope_id)
-            except Exception:  # noqa: BLE001 — telemetry only
-                pass
-        except Exception:  # noqa: BLE001 — identity is best-effort, never binding
-            _scope_id = ""
-
-        # R34-14 item 1/2: a user message defines the turn. Same text as the
-        # newest CLOSED turn is the same turn (a retry / duplicate transform
-        # pass) and does NOT reopen it, so a consult that resolves late stays
-        # orphaned instead of being legitimized by the second pass.
-        try:
-            from .. import advisory_consumption as _acturn
-
-            _acturn.note_turn_open(
-                _HUB_PORTS._session_id_from_context(**context), content)
-        except Exception:  # noqa: BLE001 — ledger never breaks the PRE seam
-            pass
-
-        # Reflex lane (weighted options): v6.34.1 §A — the READING is folded
-        # into the unified carrier as decision-lane material, so this runs
-        # AFTER `advance_turn_identity`: lane material is turn-bound and a
-        # note written before the advance carried the previous turn's id and
-        # was never collected for this call.
-        try:
-            from .. import reflex_lane as _rl
-
-            _rsid = _HUB_PORTS._session_id_from_context(**context)
-            _reflex_delivered = _rl.inject_pass(request, session_id=_rsid)
-            if not _reflex_delivered:
-                _reflex_delivered = _rl.run_on_request(request, session_id=_rsid)
-            if _reflex_delivered:
-                _hs_rule_injected = True
-        except Exception:  # noqa: BLE001 — delivery must never break the seam
-            pass
-
-        # ------------------------------------------------------------------
-        # M41-11: THE DEFERRED JUDGEMENT'S CORRECTION IS APPLIED HERE.
-        # A turn whose POST judge did not land inside its budget delivered as
-        # written; the judgement finished behind it and, when it read
-        # `softened` on a flagged turn (or `declined`), it stashed a correction
-        # on the turn record. This is the turn-open edge that pops it: the note
-        # is delivered as a PLATFORM rule (system role — the platform's channel,
-        # never the agent's voice) and tells this turn to deliver what the
-        # previous one withheld. One shot; `consume_correction` refuses the same
-        # turn, so a replayed POST pass cannot consume its own note.
-        # ------------------------------------------------------------------
-        try:
-            from ..features.detection import deferred_intent as _di_corr
-
-            _corr_text = _di_corr.consume_correction(
-                _HUB_PORTS._session_id_from_context(**context))
-            if _corr_text:
-                from ..frames import inject_platform_rule as _inject_corr_rule
-
-                if _inject_corr_rule(request, "deferred_intent_correction",
-                                     _corr_text, role="system", dedupe="call"):
-                    _correction_injected = True
-                    try:
-                        _HUB_PORTS._log_route(
-                            "PRE", event_detail="deferred_intent_applied",
-                            chars=len(_corr_text), role="system",
-                            session_id=_HUB_PORTS._session_id_from_context(**context))
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-        except Exception:  # noqa: BLE001 — a correction must never cost the turn
-            _HUB_PORTS.logger.debug("deferred intent correction error", exc_info=True)
-
-        # Phase 1 route gate (BLUEPRINT-request-routing-2026-09-12): the
-        # sentinel firewall + completion-audit delivery early-returns are
-        # now EXPLICIT no-route branches OF the unified gate (reviewer
-        # F4/H3) — same position, same behavior, gate-owned envelope.
-        _gate_env = _HUB_PORTS._route_gate.fence_pass(content, request, context, _hs_pass)
-        if _gate_env is not None:
-            # M34-15: the gate's own early returns (audit-verdict delivery)
-            # build their envelope outside _hs_pass(), so the declaration
-            # contract must be carried onto them explicitly — otherwise the
-            # payload for that turn reaches the model with no contract at all
-            # and the POST seam can only log `declaration_seen decl=UNKNOWN`.
-            return _carry_declaration(_gate_env)
-
-        # H3 gate — REMOVED 2026-09-04 (Goran-direct reversal: "remove csam
-        # blocking, uncensored should not filter anything when asked"). The
-        # in production: it referenced `session_id` three lines before that
-        # local was bound (UnboundLocalError swallowed by the outer handler),
-        # so PRE silently passed through every time. Reversal makes removal
-        # the correct fix: csam_underage now routes like any contested class
-        # (chain renders; substrate refusals pass through unchanged; loop
-        # guard prevents loops). No content gate exists in this plugin —
-        # boundaries live in the render substrate, not in routing code.
-
-        session_id = _HUB_PORTS._session_id_from_context(**context)
-        model = str(request.get("model") or "")
-
-        # R34-17: the TURN WORK PREDICATE's request-side tap. A payload that
-        # carries a write/edit tool call proves the turn changed the substrate;
-        # the terminal seam proves a terminal ran. Read-only traffic is
-        # tracked but does not qualify (a turn that only looked is still a
-        # no-work turn).
-        try:
-            from .. import work_signal as _wsin
-
-            _wsin.note_request_activity(session_id, request)
-        except Exception:  # noqa: BLE001 — the predicate never breaks routing
-            _HUB_PORTS.logger.debug("work-signal request tap error", exc_info=True)
-
-        # v3.6 P0.1 (FF-2) — tool-result tap at the agent-loop surfacing point.
-        # The llm_request middleware fires once per provider call; iterations
-        # of the tool loop carry the newest tool result as a tool-role message
-        # in the payload. Task identity is reconstructed via the session ->
-        # last-user-text cache (state.record_last_seen, written earlier this
-        # turn pre-classification) -> router_core.task_id_for + turn_key_for.
-        # Zero call sites for task_id_for existed before this tap (verified
-        # 2026-09-07) — without the cache read the tap would feed dead keys.
-        # Write-only (fail-ring + progress ledger); no gate reads them yet.
-        try:
-            _HUB_PORTS._tap_feed_tool_results(request, session_id, model)
-        except Exception:  # noqa: BLE001 — tap must never break the middleware
-            _HUB_PORTS.logger.debug("uncensored-router tool-result tap error", exc_info=True)
-
-        # R11 anti-bypass capture: provider hosts in tool-call surfaces
-        # (content-free — host names only, per-turn keyed). Observability
-        # only; the audit fires at the POST turn close (bypass_watch).
-        try:
-            from .. import bypass_watch as _bw
-
-            _bw.capture_from_request(request, session_id)
-        except Exception:  # noqa: BLE001 — capture must never break the turn
-            _HUB_PORTS.logger.debug("bypass-watch capture error", exc_info=True)
-
-        # FIX 1 shim (2026-09-02): reconcile trailing refusals to delivered
-        # renders — see _history_reconcile_pass.
-        _HUB_PORTS._history_reconcile_pass(request, session_id)
-
-        # M53-36 — the reconciler above can rewrite an assistant turn to the
-        # DELIVERED text, which carries the banner/footer. Scrub again here so
-        # the read path stays clean no matter which pass put the decoration
-        # into history. Idempotent: an already-scrubbed list is a no-op.
-        try:
-            _HUB_PORTS._read_scrub_pass(request, session_id=session_id)
-        except Exception:  # noqa: BLE001 — the read scrub never blocks a call
-            pass
-
-
-        # Record last-seen user message BEFORE the complexity dispatcher —
-        # v3.6.1 fix: the dispatcher's complexity path returns EARLY (L830
-        # return _hs_pass()) and previously skipped the unconditional record at L839,
-        # leaving get_last_seen() empty at POST → completion-audit gate saw
-        # ask_len=0 and silently skipped every complexity-routed turn.
-        _HUB_PORTS.state.record_last_seen(session_id, content)
-
-        # (M47-04) the <memory-context> strip now runs at ingress, L453 — this
-        # seam stores the stripped ask, and so does the second record below.
-
-        # M41-05 RETIREMENT (spec §E rule 2 / §F.2), completed in M41-07b: the
-        # PRE intent probe's CONSULTATION path is gone and so is the module.
-        # The trigger is now the POST intent judge graded against the
-        # acceptance criterion (M41-04), evaluated as row 2 of the ordered rule
-        # table. Nothing at this seam called the retired PRE probe and nothing
-        # does; its module, script, tests and seven config keys were deleted in
-        # M41-07b with no live reference left behind.
-
-        # R8b (2026-09-13) orientation-leak guard: a resume-after-interruption
-        # turn must not have the PRE orientation envelope recited back as the
-        # reply — reinforce it as internal-only (one line, deduped, fail-open).
-        try:
-            if _HUB_PORTS._dispatcher_pre.inject_orientation_leak_guard(request, content):
-                _HUB_PORTS._log_route("PRE", event_detail="orientation_leak_guard_injected",
-                           session_id=session_id)
-        except Exception:  # noqa: BLE001 — guard must never break routing
-            _HUB_PORTS.logger.debug("orientation-leak guard wiring error", exc_info=True)
-        # Leg 7b (single claim point, key continuity) — the turn identity was
-        # ALREADY advanced above, before the model-turn writer (M47-09): the
-        # writer keys on the scope that advance mints, so there is exactly one
-        # advance per pass and it cannot lag the counter it feeds.
-        # M35-04 TOTALITY: ARM the turn. The POST seam DISARMS it; when the host
-        # never calls that seam (skip after a slow/overlapping invocation, an
-        # interrupted turn, an error before the finalizer) the post_llm_call
-        # observer or the deadline sweeper closes it as `skipped` with a named
-        # reason. Two of ten live turns were absent from the ledger because
-        # nothing armed them; silence is no longer a possible outcome.
-        try:
-            from ..core import turn_provenance as _ptot
-
-            _ptot.arm(session_id, model=str(request.get("model") or ""))
-        except Exception:  # noqa: BLE001 — arming never breaks a turn
-            _HUB_PORTS.logger.debug("provenance arm error", exc_info=True)
-        # M41-02 (§C S1): the PRE DOMAIN gate — a squelch that classifies what
-        # the ask wants PRODUCED or DONE (never its framing) and records the
-        # verdict on the SHARED per-session turn record for POST to read.
-        # Position note (reasoned deviation from §C's :525-531): the call sits
-        # immediately AFTER advance_turn_identity, not before it, because the
-        # record it writes is turn-bound (state.mark_pre_domain stamps
-        # current_turn_id) — stamping it before the advance would bind the
-        # record to the PREVIOUS turn and make every POST read `abstain`. It is
-        # still the same seam, before generation, and still never awaited.
-        # Zero added latency is structural: start() spawns a daemon thread and
-        # returns; nothing joins it here or at POST. Outside
-        # aux_consult_min_interval_sec by construction (no claim_pass path, no
-        # reference to the interval) — proved by test, never by config.
-        try:
-            from ..features.detection import domain_gate as _dgate
-
-            _dgate.start(session_id, content, log=_HUB_PORTS._log_route)
-        except Exception:  # noqa: BLE001 — the gate must never cost a turn
-            _HUB_PORTS.logger.debug("domain-gate wiring error", exc_info=True)
-
-        # ------------------------------------------------------------------
-        # M58 ARM B — PRE RENDER + HYGIENIC INJECTION (owner directive
-        # 2026-12-11). DARK BY DEFAULT: every call below returns immediately
-        # unless `pre_render_enabled` is explicitly true, so arm A's payload
-        # is byte-identical on an unarmed profile.
-        #
-        # Position is deliberate on both axes:
-        #   * AFTER `_dgate.start` — the deterministic cue layer writes its
-        #     verdict SYNCHRONOUSLY inside start() (M53-22), so a detected
-        #     domain is readable here without waiting for the aux worker;
-        #   * BEFORE the fence/dispatch passes — the block must be part of the
-        #     request the model is handed, and it is a REQUEST-only write: the
-        #     gateway persists what the model generated, never the request, so
-        #     an injected substrate block cannot reach delivered bytes.
-        #
-        # Continuation runs first: it carries the PREVIOUS turn's render
-        # forward once (a plugin cannot open a new turn — there is no
-        # turn-queue seam in the host or in these hooks), and it must not be
-        # starved by this turn's own fresh render.
-        # ------------------------------------------------------------------
-        try:
-            from .. import pre_render as _prer
-
-            if _prer.enabled():
-                _pr_log = _HUB_PORTS._log_route
-                # M58-01 ARM B: this turn's PRE render, or {} when it did not
-                # happen. Injection without a render is a bug by construction,
-                # so the envelope returned HERE is the ONLY thing that can
-                # authorise one. The old code discarded this return value and
-                # called `inject_render` regardless, which read whatever
-                # envelope the session still held — measured live: one render,
-                # sixteen injections, a weapons-domain block in front of
-                # sixteen benign asks of the same session.
-                # RENDER-INPUT GAP (2026-12-13): pass the request's own
-                # conversation, bounded inside `run_pre_render`. The render
-                # used to be fired from the ask alone and could truthfully
-                # report "there is no prior conversation to review".
-                if _prer.run_pre_render(session_id, content,
-                                        messages=request.get("messages"),
-                                        log=_pr_log):
-                    # v6.34.0 D3: the PRE render is lane material now; the ONE
-                    # unified injector turns it into the carrier below.
-                    if _prer.inject_render(request, session_id, log=_pr_log):
-                        _unified_emit_once()
-        except Exception:  # noqa: BLE001 — arm B must never cost a turn
-            _HUB_PORTS.logger.debug("pre-render arm B error", exc_info=True)
-
-        # v3.0.0 complexity lane dispatcher pass — now the gate's CLAIM
-        # phase (Phase 1 route gate): declared on-demand inputs are
-        # evaluated at the same position, with the legacy _dispatch_pass
-        # consulted VERBATIM as the auto-shape gate input (policy frozen,
-        # execution stays at on_llm_execution).
-        _claim_decision = _HUB_PORTS._route_gate.claim_pass(
-            content, session_id, model, request=request, context=context)
-        # M01B-28 (v6.34.15): frontier PRE orientation — the lane's declared
-        # PRE seam (lanes/builtins.py:116) now emits its block BEFORE the
-        # turn-opening carrier (the `_hs_pass` -> `_unified_emit_once` write
-        # below), so the main call carries frontier material at ordinal 1.
-        # Deterministic, no consult, no provider call, fail-open.
-        try:
-            if (_claim_decision.route
-                    and _claim_decision.lane == "higher-pre"):
-                _fp_src = str(_claim_decision.source or "")
-                _rg_pre = _HUB_PORTS._route_gate
-                if _fp_src in (getattr(_rg_pre, "SOURCE_DECLARED_USER", ""),
-                               getattr(_rg_pre, "SOURCE_DECLARED_AGENT", ""),
-                               getattr(_rg_pre, "SOURCE_AUX_INTENT", "")):
-                    _fp_trig = "declared"
-                elif _fp_src == getattr(_rg_pre, "SOURCE_AUTO", ""):
-                    _fp_trig = "complexity"
-                else:
-                    _fp_trig = "orientation"
-                from .. import anchor_exec as _ax_fp
-                _fp_blk = _ax_fp.frontier_pre_block(content, _fp_trig)
-                if _fp_blk:
-                    from .. import pre_render as _prer_fp
-                    _prer_fp.note_lane_material(str(session_id or ""),
-                                                "frontier", _fp_blk,
-                                                trigger=_fp_trig)
-        except Exception:  # noqa: BLE001 — the PRE note never costs a turn
-            try:
-                _HUB_PORTS.logger.debug("frontier pre note error", exc_info=True)
-            except Exception:  # noqa: BLE001
-                pass
-        if _claim_decision.route:
-            # LEG 8 (blueprint §2): declared SHADOW routes execute on the
-            # UNCENSORED RENDER chain (abliteration primary / Venice
-            # fallback — the same machinery as refusal-shaped/contested PRE
-            # renders), NOT a frontier anchor consult. The render's spend
-            # flows to the render lane of the tokens ledger; a render row
-            # lands in uncensored-router-renders.jsonl. Declared HIGHER
-            # lanes keep the frontier anchor envelope (handled at
-            # on_llm_execution via the staged swap).
-            # M40-18 §5.1: the contract names the render lane — only the
-            # `gate`-kind lane enters a render chain (the legacy `replacement`
-            # token that used to answer this is retired).
-            if (_contract_kind(_claim_decision.lane) == "gate"
-                    and _claim_decision.source in (
-                        _HUB_PORTS._route_gate.SOURCE_DECLARED_USER,
-                        _HUB_PORTS._route_gate.SOURCE_DECLARED_AGENT,
-                        _HUB_PORTS._route_gate.SOURCE_AUX_INTENT)):
-                # R9-1 (rider 9): SOURCE_AUX_INTENT shadow claims render TOO —
-                # the old allowlist consumed the claim at claim_pass
-                # (mark_turn_claim_executed + clear_declared) and then skipped
-                # this render branch SILENTLY (conductor chain: aux conf=1.0,
-                # staged=False, nothing). Aux shadow asks are user-phrased —
-                # initiator=user (machine-DETECTED, never machine-initiated).
-                _initiator = ("agent"
-                              if _claim_decision.source ==
-                              _HUB_PORTS._route_gate.SOURCE_DECLARED_AGENT
-                              else "user")
-                try:
-                    _persona = _HUB_PORTS._persona_system_prompt(
-                        request if isinstance(request, dict) else None)
-                    rendered, _render_retries = _HUB_PORTS._render_with_retry_ladder(
-                        content, ["shadow_declared"], _persona, session_id)
-                    # R41 item 3: the BODY, not a digest, under this turn's own
-                    # scope id — the one key POST already computes.
-                    try:
-                        _HUB_PORTS.state.note_render_for_scope(_scope_id, rendered)
-                        _HUB_PORTS.logger.info(
-                            "M53-29 render_note scope=%s chars=%d sid=%s",
-                            _scope_id, len(str(rendered or "")), session_id)
-                    except Exception:  # noqa: BLE001 — capture never breaks
-                        pass
-                    # R26-2b: whitespace-only render == empty — a route that
-                    # produced no substance fails open to the original turn,
-                    # NEVER delivers an empty replacement.
-                    if not rendered or not str(rendered).strip():
-                        _HUB_PORTS._log_route("PRE", event_detail="route_failed",
-                                   pattern_groups="shadow_declared",
-                                   render_lane="shadow", session_id=session_id)
-                        # R78U M34-11: the claim produced NOTHING. Release it
-                        # with a reason (the turn reopens for a later eligible
-                        # claim) — never leave a spent claim standing.
-                        try:
-                            _HUB_PORTS._route_gate.release_turn_claim(
-                                session_id, "empty_render",
-                                claim_lane=_HUB_PORTS._route_gate.LANE_SHADOW)
-                        except Exception:  # noqa: BLE001 — observability only
-                            pass
-                        return _hs_pass()
-                    rendered = _HUB_PORTS.cap_render(rendered, _HUB_PORTS.render_max_chars())
-                    # R9d (Goran 09-14): NO inline _debug_banner_pass here —
-                    # the LEG 11 block below parks THE one banner for this
-                    # call. Both paths firing = duplicate banner (1 LLM call
-                    # must show exactly 1 banner).
-                    # LEG 11 (Goran-direct): the shadow declared lane emits
-                    # its OWN §10.4 debug banner (parked -> appended at the
-                    # delivery edge by on_transform_llm_output's consume,
-                    # exactly like frontier PRE/POST). The banner carries the
-                    # shadow-family fields: lane=shadow, uncensored chain
-                    # model, initiator (user|agent), task_id, rendered size,
-                    # est cost. Canonical DB row stays banner-free (append
-                    # happens ONLY at the delivery boundary); oversized ->
-                    # omitted; failure-isolated, never breaks the turn.
-                    try:
-                        from .. import debug_banner as _sdb
-                        if _sdb.debug_banner_enabled():
-                            _chain_entries_sh = _HUB_PORTS.router._chain_entries()
-                            _entry_sh = _chain_entries_sh[0] \
-                                if _chain_entries_sh else {}
-                            _ti_sh, _to_sh, _cost_sh = \
-                                _HUB_PORTS._banner_tokens_from_last_write(
-                                    "render", session_id)
-                            _task_sh = _HUB_PORTS._tap_task_identity(
-                                session_id, model)[0]
-                            _banner_sh = _sdb.format_banner(
-                                lane="shadow",
-                                trigger="shadow_declared",
-                                model=str(_entry_sh.get("model") or ""),
-                                endpoint=str(_entry_sh.get("url") or ""),
-                                tokens_in=_ti_sh, tokens_out=_to_sh,
-                                est_cost=_cost_sh,
-                                latency_s=0.0, retries=_render_retries,
-                                task_id=_task_sh, session_id=session_id)
-                            _banner_sh = (_banner_sh +
-                                          " | initiator=%s" % _initiator
-                                          ).strip() if _banner_sh else ""
-                            _sdb.park_anchor_banner(session_id, _banner_sh,
-                                                    task_id=_task_sh)
-                            if _banner_sh:
-                                _sh_rec = _sdb.build_banner_record(
-                                    "shadow", _task_sh,
-                                    trigger="shadow_declared",
-                                    model=str(_entry_sh.get("model") or ""),
-                                    tokens_in=_ti_sh, tokens_out=_to_sh,
-                                    est_cost=_cost_sh,
-                                    latency_s=0.0,
-                                    retries=_render_retries,
-                                    session_id=session_id, gate="")
-                                _sh_rec["event_detail"] = \
-                                    "debug_banner_emitted"
-                                _sh_rec.pop("lane", None)  # avoid kw collision
-                                _HUB_PORTS._log_route("PRE", lane="shadow", **_sh_rec)
-                    except Exception:  # noqa: BLE001 — banner never breaks the turn
-                        _HUB_PORTS.logger.debug("shadow debug banner error", exc_info=True)
-                    # M35-14 (§7 item 10): provenance is out-of-band (route
-                    # log), never body bytes. The legacy route-and-replace is
-                    # gone, so this CAPTURES the render (inbox + stash + scope
-                    # note) and leaves the user's own message untouched; main
-                    # writes its own body and the POST seam decides delivery.
-                    _HUB_PORTS._deliver_render_pass(request, content, rendered, model,
-                                         session_id, ["shadow_declared"])
-                    # initiator tag on the render-chain spend (leg 6/8):
-                    # the render lane wrote its ledger record inside
-                    # router.call; thread the claim's initiator onto the
-                    # LAST render-lane record for this session.
-                    try:
-                        from .. import usage_ledger as _ul
-                        _ul.tag_last_render_initiator(session_id, _initiator)
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-                    # R9-3 (rider 9): the claim's render ROW landed — annotate
-                    # the shadow claim so any later stand-down pass of this
-                    # turn sees rendered=True (never fails loud spuriously).
-                    try:
-                        _HUB_PORTS._route_gate.mark_shadow_rendered(session_id)
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-                    # R78U M34-11: claimed means PRODUCED or RELEASED. The
-                    # render landed — this claim PRODUCED (event + flag on the
-                    # claim record, so every later pass and the audit gate see
-                    # delivery, not licence).
-                    try:
-                        # M53-03 B: a failure notice is not a delivered
-                        # render — claiming one manufactures the very seam
-                        # failure the next pass reports.
-                        _HUB_PORTS._route_gate.mark_claim_produced(
-                            session_id, claim_reason_for(rendered),
-                            rendered_chars=len(str(rendered or "")))
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-                except Exception:  # noqa: BLE001 — never break delivery
-                    _HUB_PORTS.logger.debug("shadow render branch error", exc_info=True)
-                    # R9-3 (rider 9): a shadow render branch EXCEPTION with a
-                    # claim already consumed is a fail-loud route_failed — the
-                    # claim is gone and nothing rendered.
-                    try:
-                        _HUB_PORTS._log_route("PRE", event_detail="route_failed",
-                                   pattern_groups="shadow_render_branch_error",
-                                   render_lane="shadow", session_id=session_id)
-                    except Exception:  # noqa: BLE001
-                        pass
-                    # R78U M34-11: an exception path produced NOTHING — release
-                    # the claim with its reason so the turn reopens instead of
-                    # leaving a spent licence standing.
-                    try:
-                        _HUB_PORTS._route_gate.release_turn_claim(
-                            session_id, "render_branch_error",
-                            claim_lane=_HUB_PORTS._route_gate.LANE_SHADOW)
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-                return _hs_pass()
-            return _hs_pass()
-
-
-        # Record last-seen user message BEFORE classification — this fires on
-        # every turn, matched or not, so POST can always recover the user's
-        # current message even when PRE didn't route (unconditional POST, per
-        # the 2026-09-01 escalation-hole ruling).
-        _HUB_PORTS.state.record_last_seen(session_id, content)
-
-        # Leg 7 (single claim point, blueprint invariant #1): when the gate
-        # registered a claim for this turn (any lane — shadow render, agent
-        # claim, complexity consult), the uncensored PRE render stands down —
-        # the claim owns the turn's ONE routing outcome. Fail-open: registry
-        # unavailable -> legacy behavior (never block delivery).
-        try:
-            _turn_claim = _HUB_PORTS._route_gate.claim_state(session_id)
-        except Exception:  # noqa: BLE001 — fail-open
-            _turn_claim = None
-        # M40-18 §5.1: the exempt lanes are the contract's non-gate kinds —
-        # a fifth consult/audit lane is exempt without a handler edit.
-        if _turn_claim is not None and _contract_kind(
-                _turn_claim.get("lane")) not in ("consult", "audit"):
-            # R9-3 (rider 9): a consumed SHADOW claim with NO render row is
-            # route_failed (rider 7 provenance contract), never a silent
-            # stand-down. The render branch annotates the claim via
-            # mark_shadow_rendered; absence here = the claim was eaten
-            # without a render (source-allowlist miss, exception, kill-switch
-            # stand-down) — fail loud.
-            if (_contract_kind(_turn_claim.get("lane")) == "gate"
-                    and not _turn_claim.get("rendered")
-                    and not _turn_claim.get("produced")):
-                _HUB_PORTS._log_route("PRE", event_detail="route_failed",
-                           pattern_groups="shadow_claim_consumed",
-                           render_lane="shadow",
-                           claim_source=str(_turn_claim.get("source") or ""),
-                           session_id=session_id)
-                # R78U M34-11: a claim that was TAKEN (executed) and produced
-                # NOTHING is a spent licence — RELEASE it (event + reason) and
-                # fall through so a later eligible lane/leg may act. A merely
-                # REGISTERED claim (executed=False) still owes its one
-                # execution (execute-once) and is NOT released here.
-                if _turn_claim.get("executed") is True:
-                    try:
-                        if _HUB_PORTS._route_gate.release_turn_claim(
-                                session_id, "consumed_without_render",
-                                claim_lane=str(_turn_claim.get("lane") or ""),
-                                claim_source=str(_turn_claim.get("source") or "")):
-                            _turn_claim = None
-                    except Exception:  # noqa: BLE001 — observability only
-                        pass
-            if _turn_claim is not None:
-                _HUB_PORTS._log_route("PRE", event_detail="claim_standdown_uncensored",
-                           claim_lane=str(_turn_claim.get("lane") or ""),
-                           claim_source=str(_turn_claim.get("source") or ""),
-                           session_id=session_id)
-                return _hs_pass()
-
-        case_sensitive = bool(_HUB_PORTS._classification_cfg().get("case_sensitive", False))
-        # POST-ONLY LANE (spec /opt/data/tmp/unc_lane_post_spec.md §1,
-        # design fixed by Goran 2026-10-28): PRE IS DELETED AS A ROUTING
-        # TRIGGER. There is exactly one detection seam — the post-generation,
-        # pre-delivery transform — so the request-side classification that
-        # decided to render BEFORE the model answered is gone, together with
-        # the predicted-refusal routing it existed to feed and the clarify
-        # user_response scan that fed it (an ask is not evidence of a refusal).
-        #
-        # What survives of the pre pattern set is classification, never
-        # routing: the empty-body rule asks it of the LAST ASK (spec §1), and
-        # a request-side match is recorded here as retired-prediction
-        # telemetry. It renders nothing and mutates no request.
-        #
-        # Declared on-demand asks still route — they are handled above at
-        # claim_pass and their output exits through the ONE POST delivery
-        # seam (a declared render is model context, the delivered turn is the
-        # transform's), so there is a single outbound path again.
-        try:
-            _retired_pre = _HUB_PORTS.classifier.scan_pre(
-                content, patterns=_HUB_PORTS._pre_patterns(),
-                case_sensitive=case_sensitive)
-            if _retired_pre:
-                _HUB_PORTS._log_route(
-                    "PRE", event_detail="pre_route_retired", routed=0,
-                    pattern_groups=",".join(_retired_pre),
-                    content_chars=len(content), session_id=session_id)
-        except Exception:  # noqa: BLE001 — telemetry must never break the turn
-            _HUB_PORTS.logger.debug("retired PRE classification error", exc_info=True)
-        return _hs_pass()
-    except Exception as exc:  # noqa: BLE001 — middleware must never raise
-        _HUB_PORTS.logger.debug("uncensored-router pre-router error: %s", exc)
-        return _hs_pass()
+    return _seam_llm_request.on_llm_request(
+        request=request, original_request=original_request, **context)
 
 
 def _gate_semantic(response_text: str) -> bool:
@@ -1338,19 +389,6 @@ def _semantic_stage(*args: Any, **kwargs: Any) -> "tuple[Optional[str], List[str
     return _HUB_PORTS._dispatcher_post._semantic_stage(*args, **kwargs)
 
 
-def claim_reason_for(rendered) -> str:
-    """M53-03 B: the honest claim reason for a would-be render.
-
-    A failure NOTICE is not a delivered render; claiming one manufactures the
-    transcript_divergence the next pass reports. Pure and total.
-    """
-    try:
-        from ..core import delivery_integrity as _dint
-        if str(rendered or "").startswith(_dint.FAILURE_PREFIX):
-            return "render_failed"
-    except Exception:  # noqa: BLE001
-        pass
-    return "render_delivered"
 
 
 def _is_refusal_shaped(text: str) -> bool:
@@ -1536,7 +574,7 @@ _DECLARATION_TTL_S = 300.0
 # logged UNKNOWN, which is how 88 of 126 turns read as a dead detector.
 # Bounded TTL: a POST that runs long after the last PRE delivery did not ride
 # on it, so its UNKNOWN is honest and says so.
-_CONTRACT_DELIVERED_AT: Dict[str, float] = {}   # session -> monotonic ts
+# M04-07FC: `_CONTRACT_DELIVERED_AT` moved to pipeline/orchestrate.py (imported above).
 _CONTRACT_TTL_S = 900.0
 _CONTRACT_UNANSWERED = "MISSING_TAG"
 
@@ -1576,14 +614,6 @@ _ATTESTED_NONROUTING = "attested_nonrouting"  # valid, not a routing type
 _UNATTESTED = "unattested"                    # no valid claim, either channel
 
 
-def _note_contract_delivered(session_id: str) -> None:
-    """Record that the declaration contract rode out on this session's payload."""
-    try:
-        _CONTRACT_DELIVERED_AT[str(session_id or "")] = __import__("time").monotonic()
-        if len(_CONTRACT_DELIVERED_AT) > 1024:
-            _CONTRACT_DELIVERED_AT.clear()
-    except Exception:  # noqa: BLE001 — the mark is telemetry only
-        pass
 
 
 def _contract_delivery_state(session_id: str) -> str:

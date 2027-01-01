@@ -329,6 +329,20 @@ ignored_imports =
     hermes_router.pipeline.emit.provenance -> hermes_router.features.banners.turn_record
     # edge: C25
     hermes_router.pipeline.emit.banner -> hermes_router.lanes.registry
+# M04-07FC S5 step 5c: the PRE hook body (pre_body) moved verbatim from
+# gate/orchestration.py into pipeline/orchestrate.py, and its four late-binds
+# ride with it (lanes.registry contract_kind, passes.dispatcher_pre contract
+# text, features.detection deferred_intent and domain_gate). Each retires when
+# the target lands in its r8 home: lanes/registry, passes/dispatcher_pre,
+# features/detection.
+    # edge: C26
+    hermes_router.pipeline.orchestrate -> hermes_router.lanes.registry
+    # edge: C27
+    hermes_router.pipeline.orchestrate -> hermes_router.passes.dispatcher_pre
+    # edge: C28
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.deferred_intent
+    # edge: C29
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.domain_gate
 
 [importlinter:contract:core-no-layers]
 name = core may not import api/gate/passes/features/lanes (direct)
