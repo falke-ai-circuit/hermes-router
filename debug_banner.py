@@ -9,9 +9,14 @@ attribute).
 import sys as _sys
 import types as _types
 
+# M04B-11: owner module names are package-relative — the gateway loads the
+# plugin as hermes_plugins.hermes_router (M04B-07), so absolute
+# "hermes_router.*" names resolved to nothing there and __getattr__ raised
+# AttributeError (BANNER_HEAD) at lanes/decision/lane.py import.
+_PKG = __package__ or __name__.rpartition(".")[0]
 _MODNAMES = (
-    "hermes_router.pipeline.emit.provenance",
-    "hermes_router.pipeline.emit.banner",
+    _PKG + ".pipeline.emit.provenance",
+    _PKG + ".pipeline.emit.banner",
 )
 
 _LOCAL = frozenset({"_MODNAMES", "_PATCHED", "_MISSING", "_push", "_pop"})

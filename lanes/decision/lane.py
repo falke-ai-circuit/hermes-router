@@ -6254,8 +6254,11 @@ def _log_mindset_scores(verdict: Any, ids: Dict[str, str],
         # banding from a missing field, which manufactures a category the
         # plugin never wrote.
         try:
-            _band = float(getattr(__import__(
-                "hermes_router.mindset", fromlist=["BAND"]), "BAND", 0.5))
+            # M04B-11: package-relative (the absolute "hermes_router.mindset"
+            # name resolved to nothing under hermes_plugins.hermes_router).
+            from ... import mindset as _mindset_mod
+
+            _band = float(getattr(_mindset_mod, "BAND", 0.5))
         except Exception:  # noqa: BLE001
             _band = 0.5
         _mag = [abs(float(v)) for v in ms.values()

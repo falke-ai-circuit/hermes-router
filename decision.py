@@ -11,15 +11,16 @@ lane -> render_payload -> decision cycle, M04-02H).
 import sys as _sys
 import types as _types
 
+_PKG = __package__ or __name__.rpartition(".")[0]
 _MODNAMES = (
-    "hermes_router.kernel.state.decision_store",
-    "hermes_router.lanes.decision.extract",
-    "hermes_router.lanes.decision.lane",
-    "hermes_router.lanes.decision.quality",
+    _PKG + ".kernel.state.decision_store",
+    _PKG + ".lanes.decision.extract",
+    _PKG + ".lanes.decision.lane",
+    _PKG + ".lanes.decision.quality",
 )
 # the name whose old spelling collided with a reflex_lane name folded into
 # lanes/decision/lane.py (M04-01B): decision._cfg() -> lane._decision_cfg()
-_ALIASES = {"_cfg": ("hermes_router.lanes.decision.lane", "_decision_cfg")}
+_ALIASES = {"_cfg": (_PKG + ".lanes.decision.lane", "_decision_cfg")}
 
 
 # shim-internal bookkeeping that must stay on the shim even if an owner module

@@ -40,7 +40,14 @@ def _plugin_db_path() -> str:
     that pin the DB by patching that symbol keep working after the M04-01C
     split (M04-02F).
     """
-    _miner = sys.modules.get("hermes_router.decision_miner")
+    # M04B-11: the miner module name is package-relative — under the gateway
+    # load (hermes_plugins.hermes_router) an absolute "hermes_router.*" key
+    # resolved to None and the patched miner was silently skipped.
+    _pkg = (__package__ or "").rsplit(".", 2)[0] if __package__ else ""
+    _miner = sys.modules.get(_pkg + ".decision_miner") if _pkg else None
+    if _miner is None:
+        logger.debug("decision_store: %s.decision_miner not loaded — local db path",
+                     _pkg or "hermes_router")
     if _miner is not None:
         _fn = _miner.__dict__.get("plugin_db_path")
         if callable(_fn):
