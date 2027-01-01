@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.35.5 — M04B-08: plugin-load fix (M04B-07 at 346d2a7) — PATCH
+
+- PATCH for the v6.35.4 canary block (M04B-06): the built image failed to load the plugin,
+  `Failed to load plugin 'hermes-router': No module named 'hermes_router'`.
+- Fix (M04B-07 at `346d2a7`): 153 absolute `hermes_router` imports converted to
+  package-relative across 18 files (production tree: 0 absolute import lines); the plugin
+  now loads as `hermes_plugins.hermes_router` via `spec_from_file_location` with
+  `hermes_router` off `sys.path`.
+- Load pin: `tests/test_m04b07_plugin_load.py` (probe at 47ea931 failed with
+  `No module named hermes_router`; at 346d2a7 LOAD OK).
+- Gates at the cut: structure_check OK, gen_config 232 in sync, docs_drift modules OK +
+  27 anchors OK; 131 passed, lint 9/0, G4 8 pin 8.
+
 ## 6.35.4 — M04B-06: four behavioural fixes gated PASS at 2244bf6 (M04B-01..04) — PATCH
 
 - PATCH carrying M04B-01..04 (gated PASS by M04B-05 at `5833086`, head `2244bf6`):
