@@ -39,7 +39,7 @@ _FMT_HINT_MARKERS = (
 )
 
 
-from hermes_router.persona_card import profile_home  # THE single DNA-home resolver (no local copy)
+from ...persona_card import profile_home  # THE single DNA-home resolver (no local copy)
 
 
 def _lift_skill_hint(md_text: str, max_chars: int = 900) -> str:
@@ -125,7 +125,7 @@ def _collect_skill_hints(home: str, ask: str, budget: int,
 def _build_method_uncached(home: str, ask: str = "") -> str:
     # 1. Config override wins outright:
     try:
-        from hermes_router.router import _load_router_config
+        from ...router import _load_router_config
         r_cfg = _load_router_config() or {}
         spec = str(r_cfg.get("render_method_spec") or "").strip()
         if spec:

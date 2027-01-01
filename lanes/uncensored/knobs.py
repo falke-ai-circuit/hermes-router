@@ -14,13 +14,13 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
-    from hermes_router import unc_template
+    from ... import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
 
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
-    from hermes_router import unc_template
+    from ... import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
 
@@ -324,15 +324,14 @@ def _default_log() -> Any:
     imported lazily BY the seam that logs).
     """
     try:
-        import hermes_router as _pkg
+        from ... import _log_route as fn
 
-        fn = getattr(_pkg, "_log_route", None)
         if callable(fn):
             return fn
     except Exception:  # noqa: BLE001 — no package context, no logging
         pass
     try:
-        from hermes_router.core.telemetry import _impl as _fn
+        from ...core.telemetry import _impl as _fn
 
         return _fn
     except Exception:  # noqa: BLE001
@@ -347,7 +346,7 @@ def _logger(log: Any) -> Any:
 def _section() -> Dict[str, Any]:
     """The plugin's config section. Indirection kept patchable for tests."""
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         return config_access.router_section() or {}
     except Exception:  # noqa: BLE001 — an unreadable config is arm A
@@ -634,7 +633,7 @@ def _turn_id(session_id: str) -> int:
     be attributed to it.
     """
     try:
-        from hermes_router.core import state
+        from ...core import state
 
         getter = getattr(state, "current_turn_id_or_none", None)
         if getter is None:  # older core: no non-defaulting accessor exists

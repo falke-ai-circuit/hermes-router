@@ -23,7 +23,7 @@ def _log(session_id: str, event: str, **fields: Any) -> None:
     Never raises: observability must not break a turn.
     """
     try:
-        from hermes_router.decision_log import log_event
+        from ...decision_log import log_event
 
         log_event(session_id, event, **fields)
     except Exception:  # noqa: BLE001
@@ -155,7 +155,7 @@ def build_uncensored_assimilation(acceptance: Any, leg: str = "post",
     extras -> {}; builder failure -> {}. Never raises.
     """
     try:
-        from hermes_router.features.envelope import unified as _uenv
+        from ...features.envelope import unified as _uenv
 
         token = _normalize_acceptance(acceptance)
         extras: Dict[str, Any] = {
@@ -220,7 +220,7 @@ def report_delivery(session_id: str, acceptance: Any, *,
                  reason="builder_refused", stage="report_delivery",
                  acceptance=token, leg=str(leg or ""))
             return {}
-        from hermes_router.features.envelope import unified as _uenv
+        from ...features.envelope import unified as _uenv
 
         errors = _uenv.validate_assimilation(env)
         if errors:

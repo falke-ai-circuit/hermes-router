@@ -86,7 +86,7 @@ _IN_FLIGHT_LOCK = threading.Lock()
 def post_enrich_enabled() -> bool:
     """OFF unless config says otherwise. Never raises. Absent = off (D10)."""
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         value = _ca.router_section().get(KNOB, False)
         if isinstance(value, str):
@@ -99,7 +99,7 @@ def post_enrich_enabled() -> bool:
 def _capped(text: Any, cap: int) -> Tuple[str, int]:
     """(block, omitted_chars) — reask's own middle-omit capper (one helper)."""
     try:
-        from hermes_router import reask as _rq
+        from ... import reask as _rq
 
         return _rq._capped(text, cap)
     except Exception:  # noqa: BLE001
@@ -167,7 +167,7 @@ def frontier_post_block(render_text: str, ask: str = "") -> str:
         txt = str(render_text or "")
         if not txt.strip():
             return ""
-        from hermes_router.kernel.schema import fields as _ef
+        from ...kernel.schema import fields as _ef
 
         f: Dict[str, Any] = {}
         try:
@@ -205,7 +205,7 @@ def frontier_post_block(render_text: str, ask: str = "") -> str:
 
 def _rule_message() -> Dict[str, str]:
     try:
-        from hermes_router import frames as _fr
+        from ... import frames as _fr
 
         content = _fr.mark_platform_rule(POST_ENRICH_RULE_ID, ENRICH_RULE)
     except Exception:  # noqa: BLE001
@@ -224,7 +224,7 @@ def _main_call_messages(messages: List[Dict[str, Any]],
     """
     model = ""
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         model = str(_ca.agent_model() or "").strip()
     except Exception:  # noqa: BLE001
@@ -233,7 +233,7 @@ def _main_call_messages(messages: List[Dict[str, Any]],
         return ("", "", "no_model")
     client, client_reason = (None, "client_none")
     try:
-        from hermes_router import reask as _rq
+        from ... import reask as _rq
 
         client, client_reason = _rq._main_client(socket_timeout)
     except Exception:  # noqa: BLE001
@@ -241,7 +241,7 @@ def _main_call_messages(messages: List[Dict[str, Any]],
     if client is None:
         return ("", model, client_reason or "client_none")
     try:
-        from hermes_router.core import budgets as _budgets
+        from ...core import budgets as _budgets
 
         max_tokens = int(_budgets.budget("completion_audit").get("max_tokens"))
         if max_tokens <= 0:
@@ -320,7 +320,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
             return None
         turn_id = 0
         try:
-            from hermes_router.core import state as _state
+            from ...core import state as _state
 
             turn_id = int(_state.current_turn_id(sid) or 0)
         except Exception:  # noqa: BLE001
@@ -334,7 +334,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
             _emit("post_enrich_skipped", reason="no_blocks",
                   turn_id=turn_id, session_id=sid)
             return None
-        from hermes_router import reask as _rq
+        from ... import reask as _rq
 
         if _rq._already_reasked("post_enrich|%s|%s" % (sid, turn_id)):
             _emit("post_enrich_skipped", reason="already",
@@ -363,7 +363,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
             ]}
             n_inj = 0
             try:
-                from hermes_router.pipeline.emit import inject as _ui
+                from ...pipeline.emit import inject as _ui
 
                 n_inj = _ui._inject(request, sid, turn_id=turn_id,
                                     seam="llm_request", log=log,
@@ -410,7 +410,7 @@ def enrich_final(*, session_id: str, ask: str = "", draft: str = "",
                           acceptance=str(acceptance or ""), enriched_sha8="")
                 return None
             try:
-                from hermes_router.kernel.schema import envelope as _ee
+                from ...kernel.schema import envelope as _ee
 
                 sha8 = _ee.sha8(out)
             except Exception:  # noqa: BLE001

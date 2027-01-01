@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
-    from hermes_router import unc_template
+    from ... import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
 
@@ -32,10 +32,10 @@ def _render_once(ask: str, session_id: str) -> Tuple[str, str]:
     by a byte.
     """
     try:
-        from hermes_router import router
+        from ... import router
 
         try:
-            from hermes_router import unc_tools
+            from ... import unc_tools
 
             if unc_tools.enabled() > 0:
                 deadline = max(0.0, float(_m_knobs.ceiling_s()) - _m_prompt.UNC_TOOLS_MARGIN_S)
@@ -225,12 +225,12 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         # turns. Record only, never content: the delivered render bytes and
         # `substrate_text()` stay byte-identical. A banner never breaks a turn.
         try:
-            from hermes_router import debug_banner as _db_b
+            from ... import debug_banner as _db_b
             if _db_b.debug_banner_enabled():
                 _model_b = ""
                 _endpoint_b = ""
                 try:
-                    from hermes_router import router as _router_b
+                    from ... import router as _router_b
                     _ce = _router_b._chain_entries() or []
                     _e0 = _ce[0] if _ce else {}
                     _model_b = str(_e0.get("model") or "")
@@ -240,7 +240,7 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                 _ti, _to, _cost = 0, 0, 0.0
                 _task_id_b = ""
                 try:
-                    from hermes_router.passes import dispatcher_pre as _dp_b
+                    from ...passes import dispatcher_pre as _dp_b
                     _ti, _to, _cost = _dp_b._banner_tokens_from_last_write(
                         "render", sid)
                     _task_id_b = _dp_b._tap_task_identity(sid, _model_b)[0]
@@ -255,7 +255,7 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
                     latency_s=_render_latency_s, retries=0,
                     task_id=_task_id_b, session_id=sid)
                 if _bt:
-                    from hermes_router.features.banners import turn_record as _turn_b
+                    from ...features.banners import turn_record as _turn_b
                     _turn_b.register(sid, _bt, lane="uncensored-render",
                                      kind="render", edge="pre_render")
                     _rec_b = _db_b.build_banner_record(
@@ -292,7 +292,7 @@ def run_pre_render(session_id: str, ask: str, messages: Any = None,
         # dispatcher_pre) — arm B simply was not wired to it. Evidence only:
         # never raises, never alters the render, never affects delivery.
         try:
-            from hermes_router import render_inbox as _rib
+            from ... import render_inbox as _rib
             _rib.record_pre_frame(sid, len(str(ask or "")), text,
                                   "pre_render")
         except Exception:  # noqa: BLE001 — capture never breaks the turn
@@ -502,7 +502,7 @@ def post_turn(session_id: str, body: str, ask: str = "",
         render = str(env.get("render") or "")
         cls, ratio = "", 0.0
         try:
-            from hermes_router import reask as _reask
+            from ... import reask as _reask
 
             cls = str(_reask.acceptance_class(str(body or "")) or "")
             _count, ratio = _reask.render_usage_overlap(

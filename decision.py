@@ -136,10 +136,10 @@ class _ShimModule(_types.ModuleType):
 
 _sys.modules[__name__].__class__ = _ShimModule
 
-import hermes_router.kernel.state.decision_store as _m_store  # noqa: E402,F401
-import hermes_router.lanes.decision.extract as _m_extract  # noqa: E402,F401
-import hermes_router.lanes.decision.lane as _m_lane  # noqa: E402,F401
-import hermes_router.lanes.decision.quality as _m_quality  # noqa: E402,F401
+from .kernel.state import decision_store as _m_store  # noqa: E402,F401
+from .lanes.decision import extract as _m_extract  # noqa: E402,F401
+from .lanes.decision import lane as _m_lane  # noqa: E402,F401
+from .lanes.decision import quality as _m_quality  # noqa: E402,F401
 
 _ORIG = {}
 for _mn in _MODNAMES:

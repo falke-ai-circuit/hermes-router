@@ -25,7 +25,7 @@ from typing import Any, Dict, List
 
 VERSION = "RENDER/1"
 try:
-    from hermes_router.kernel.schema.declarations import UNC_HEADER_TOKEN_SUFFIX as _HN
+    from ...kernel.schema.declarations import UNC_HEADER_TOKEN_SUFFIX as _HN
 except Exception:  # noqa: BLE001
     from kernel.schema.declarations import UNC_HEADER_TOKEN_SUFFIX as _HN
 FIELDS = ("READ", "TAKE", "SHADOW", "LEVERAGE", "ASSIMILATION", "LIMITS", "DIALS")

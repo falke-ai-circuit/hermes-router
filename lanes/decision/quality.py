@@ -26,14 +26,14 @@ import time
 from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
-import hermes_router.lanes.decision.lane as _m_lane  # noqa: F401 — module alias (cycle-safe)
-import hermes_router.lanes.decision.extract as _m_extract  # noqa: F401 — module alias (cycle-safe)
-import hermes_router.kernel.state.decision_store as _m_store  # noqa: F401 — module alias (cycle-safe)
+from ...lanes.decision import lane as _m_lane  # noqa: F401 — module alias (cycle-safe)
+from ...lanes.decision import extract as _m_extract  # noqa: F401 — module alias (cycle-safe)
+from ...kernel.state import decision_store as _m_store  # noqa: F401 — module alias (cycle-safe)
 
 
 # M04-01C: regex families bound into THIS module globals (the fold moved the
 # call sites here; decision.py bound them once for the whole module).
-from hermes_router.features.patterns.engine import bind_re_families as _p7_bind  # noqa: E402
+from ...features.patterns.engine import bind_re_families as _p7_bind  # noqa: E402
 _p7_bind(globals(), "decision-families")
 
 logger = logging.getLogger("hermes_router.decision")

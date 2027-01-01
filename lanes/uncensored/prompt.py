@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
-    from hermes_router import unc_template
+    from ... import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
 
@@ -184,7 +184,7 @@ def render_input_parts_with_prior(ask: str, messages: Any = None,
         card = ""
         if history:
             try:
-                from hermes_router import persona_card as _pc
+                from ... import persona_card as _pc
 
                 card = str(_pc.build_persona_context(messages) or "")
             except Exception:  # noqa: BLE001 — a missing card is not a skip
@@ -250,7 +250,7 @@ def render_input_parts(ask: str, messages: Any = None) -> Tuple[str, int, int]:
             return _compose_render_input(ask_s, "", "", "", tpl), 0, 0
         card = ""
         try:
-            from hermes_router import persona_card as _pc
+            from ... import persona_card as _pc
 
             card = str(_pc.build_persona_context(messages) or "")
         except Exception:  # noqa: BLE001 — a missing card is not a skip

@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:  # M92 — the RENDER/1 contract is additive; a missing module is knob-off
-    from hermes_router import unc_template
+    from ... import unc_template
 except Exception:  # noqa: BLE001 — template is additive, never a precondition
     unc_template = None  # type: ignore[assignment]
 
@@ -270,8 +270,8 @@ def build_pre_render_request(session_id: str, ask: str = "", *,
     run_pre_render, right after the render envelope is noted. Never raises.
     """
     try:
-        from hermes_router.features.envelope import unified as _uenv
-        from hermes_router.pipeline.emit import context as _ctxb
+        from ...features.envelope import unified as _uenv
+        from ...pipeline.emit import context as _ctxb
 
         ask_text = str(ask or "")
         if not ask_text.strip() and messages:
@@ -451,7 +451,7 @@ def continuation_needed(session_id: str) -> bool:
 def _gate_row(session_id: str, ask: str) -> Optional[dict]:
     """The gate record for this ask, or None. Read, never re-derived."""
     try:
-        from hermes_router.features.detection import domain_gate as _dg
+        from ...features.detection import domain_gate as _dg
 
         return _dg.read(str(session_id or ""), ask=str(ask or ""))
     except Exception:  # noqa: BLE001 — an unreadable gate is not a detected one
@@ -468,8 +468,8 @@ def _await_gate(session_id: str, ask: str,
     state != pending, else None.
     """
     try:
-        from hermes_router.core import state as _state
-        from hermes_router.features.detection import domain_gate as _dg
+        from ...core import state as _state
+        from ...features.detection import domain_gate as _dg
 
         pending = _dg.GATE_PENDING
         row = _state.pre_domain(str(session_id or ""), ask=ask)
@@ -499,7 +499,7 @@ def gate_detected(session_id: str, ask: str) -> Tuple[bool, str]:
     refuse". `reason` is a closed token for the log.
     """
     try:
-        from hermes_router.features.detection import domain_gate as _dg
+        from ...features.detection import domain_gate as _dg
 
         row = _gate_row(session_id, ask)
         if not isinstance(row, dict) and _m_knobs.gate_wait_s() > 0:

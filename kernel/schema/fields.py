@@ -439,7 +439,7 @@ def _frontier_fields(material: str) -> Tuple[List[Tuple[str, str]], str]:
             try:
                 from ... import povs as _povs
             except Exception:  # noqa: BLE001 — import shape differs by harness
-                from hermes_router import povs as _povs
+                from ... import povs as _povs
 
             parsed = _povs.parse_claims("\n".join(claim_lines))
             claims = parsed.get("claims") or {}

@@ -168,7 +168,7 @@ def _card_cfg() -> Dict[str, Any]:
     """
     rs: Dict[str, Any] = {}
     try:
-        from hermes_router.kernel.config import access as config_access
+        from ...kernel.config import access as config_access
 
         rs = dict(config_access.router_section() or {})
     except Exception:  # noqa: BLE001
@@ -707,7 +707,7 @@ def persona_card_chars_budget() -> int:
     Enriched-card budget. Reads via config_access (live-read, dual-section).
     Never raises."""
     try:
-        from hermes_router.kernel.config import access as config_access
+        from ...kernel.config import access as config_access
         return int((config_access.router_section() or {}).get("persona_card_chars", 2500))
     except Exception:  # noqa: BLE001
         return 2500
@@ -817,7 +817,7 @@ def _build_compact_persona_context() -> str:
     # refusal-renders even under explicit render mandate). Voice comes from the
     # identity anchor; boundaries belong to the agent, not the uncensored channel.
     try:
-        from hermes_router.kernel.config import access as config_access
+        from ...kernel.config import access as config_access
 
         _cfgp = config_access.router_section()
         persona_mode = str(_cfgp.get("persona_mode", os.environ.get("HERMES_ROUTER_PERSONA_MODE", "voice_stems")))

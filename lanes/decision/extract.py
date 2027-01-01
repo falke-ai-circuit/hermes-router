@@ -564,7 +564,7 @@ def parse(data: Any, cands: List[Dict[str, str]],
 # carry exactly one marker. The register (board, prose, mindset) is a FIELD inside the
 # envelope, not a different envelope - four different headers for one lane meant the
 # contract that teaches the model how to treat a reading could be read as four things.
-from hermes_router.kernel.schema.declarations import (  # noqa: E402 — §4.7 ONE home
+from ...kernel.schema.declarations import (  # noqa: E402 — §4.7 ONE home
     DECISION_MARKER, HEAD_FRAME, INSTINCT_TAG)
 
 # Above this gap the reading is a move to take; below it the two top moves are close
@@ -661,7 +661,7 @@ def render(parsed: Dict[str, Any], limit: int = 820, basis: str = "",
         # which is also when the model most needed the dials.
         if len(opts) < (1 if soft else 2):
             return ""
-        from hermes_router.kernel.schema import fields as _ef
+        from ...kernel.schema import fields as _ef
 
         reg = "  register: board"
         # R72: the block says how decided the reading is, because the two regimes want
@@ -713,7 +713,7 @@ def render(parsed: Dict[str, Any], limit: int = 820, basis: str = "",
         anc = anchor if isinstance(anchor, dict) else {}
         # E3/§6 M1: GOAL and TASK are ALWAYS present; labels come from the
         # declarations (no second literal table here).
-        from hermes_router.kernel.schema import declarations as _decl
+        from ...kernel.schema import declarations as _decl
 
         _dl = _decl.LANE_FIELDS["decision"]
         _goal_label, _task_label = _dl[0], _dl[1]
@@ -858,7 +858,7 @@ def gate(parsed: Dict[str, Any], min_top: float = 0.45, min_margin: float = 0.10
 
 # M04-01C: regex families bound into THIS module globals (the fold moved the
 # call sites here; decision.py bound them once for the whole module).
-from hermes_router.features.patterns.engine import bind_re_families as _p7_bind  # noqa: E402
+from ...features.patterns.engine import bind_re_families as _p7_bind  # noqa: E402
 _p7_bind(globals(), "decision-families")
 
 # M04-01C S3: decision.py extract half folded in (structure-map row 29/30)
@@ -1221,6 +1221,6 @@ def _manual_verbatim_options(ask_text: str, cap: int = 6) -> List[str]:
     except Exception:  # noqa: BLE001 — passthrough must never raise
         return []
 
-import hermes_router.lanes.decision.extract as _m_extract  # noqa: F401 — M04-01C fold
-import hermes_router.lanes.decision.quality as _m_quality  # noqa: F401 — M04-01C fold
-import hermes_router.kernel.state.decision_store as _m_store  # noqa: F401 — M04-01C fold
+from ...lanes.decision import extract as _m_extract  # noqa: F401 — M04-01C fold
+from ...lanes.decision import quality as _m_quality  # noqa: F401 — M04-01C fold
+from ...kernel.state import decision_store as _m_store  # noqa: F401 — M04-01C fold

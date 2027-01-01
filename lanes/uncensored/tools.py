@@ -55,7 +55,7 @@ def close_prompt() -> str:
     template read) falls back to CLOSE_PROMPT so the loop never breaks.
     """
     try:
-        from hermes_router import pre_render, unc_template
+        from ... import pre_render, unc_template
         if not pre_render.unc_template_enabled():
             return CLOSE_PROMPT
         domain_label = str(unc_template.DOMAIN_FIELD).lower()
@@ -88,7 +88,7 @@ _OMIT = "\n[... %d characters omitted ...]\n"
 def _section() -> Dict[str, Any]:
     """The plugin's config section. Indirection kept patchable for tests."""
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         return config_access.router_section() or {}
     except Exception:  # noqa: BLE001 — unreadable config is off
@@ -379,14 +379,14 @@ def execute(name: str, args: Any, workdir: str, budget_s: Any) -> str:
 def _chat(messages: List[Dict[str, Any]], *, tools: Optional[List[Dict[str, Any]]] = None,
           session_id: str = "") -> Tuple[Dict[str, Any], str]:
     """The model client seam (patchable in tests; no network in tests)."""
-    from hermes_router import router
+    from ... import router
 
     return router.chat(messages, tools=tools, session_id=session_id)
 
 
 def _default_emit() -> Any:
     try:
-        from hermes_router import pre_render as _pr
+        from ... import pre_render as _pr
 
         return _pr._logger(None)
     except Exception:  # noqa: BLE001

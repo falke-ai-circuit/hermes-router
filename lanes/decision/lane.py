@@ -45,8 +45,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from hermes_router import persona_card as _pc
-from hermes_router import reflex_weights as _rw
+from ... import persona_card as _pc
+from ... import reflex_weights as _rw
 
 # R73 P2 S1: the card, its cache and its IDENTITY parser live in persona_card now
 # (role_card / _identity_slice). The names below stay because this lane's seams — and
@@ -132,7 +132,7 @@ def build_state(ask: str, tool: str, text: str, extra: str = "", card: str = "",
     same helper the structured envelope reads, so the two paths cannot drift.
     """
     try:
-        from hermes_router import decision as _dec
+        from ... import decision as _dec
 
         _fo_cap = int(getattr(_dec, "SESSION_OBJECTIVE_CHARS", 400))
         _rt_cap = int(getattr(_dec, "SESSION_TASK_CHARS", 400))
@@ -244,7 +244,7 @@ def _jev_model(cfg: Dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 — cfg is caller-supplied
         pass
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         _r = str(_ca.require("jev_native_model") or "").strip()
         if _r:
@@ -253,7 +253,7 @@ def _jev_model(cfg: Dict[str, Any]) -> str:
         pass
     # m59: resolve through the host's own declared model (config, not a literal).
     try:
-        from hermes_router import decision as _dec
+        from ... import decision as _dec
 
         return str(_dec._jev_dispatch_model(cfg) or "").strip()
     except Exception:  # noqa: BLE001
@@ -264,7 +264,7 @@ def _transport(payload_obj: Dict[str, Any], cfg: Dict[str, Any]) -> Any:
     """Post to the decision substrate. Reuses the lane's own transport so config is one seam."""
     _set_dispatched_model("")  # never inherit the previous consult's model
     try:
-        from hermes_router import decision as _dec
+        from ... import decision as _dec
 
         endpoint = str(cfg.get("typesafe_endpoint") or _dec.DEFAULTS["typesafe_endpoint"])
         key_env = str(cfg.get("typesafe_api_key_env")
@@ -310,7 +310,7 @@ def build_lane_request(session_id: str, ask: str, state: str, cands: Any,
     an observability record never blocks a consult.
     """
     try:
-        from hermes_router.features.envelope import unified as _uenv
+        from ...features.envelope import unified as _uenv
 
         a = anchor if isinstance(anchor, dict) else {}
         opts: List[Dict[str, Any]] = []
@@ -394,7 +394,7 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
             return _held(str(session_id or ""), "no_session", "midturn")
         if len(text or "") < 60:
             return _held(session_id, "result_too_thin", "midturn")
-        from hermes_router import decision_extract as _dx
+        from ... import decision_extract as _dx
 
         # R73 P3: the ask is passed SEPARATELY - concatenating it into the window made the
         # ask's own objects score as scenery, and the top move drifted to whatever a listing
@@ -403,7 +403,7 @@ def fire(session_id: str, tool: str, text: str, cfg: Any, ask: str = "",
         # is also a candidate source — a board mined only from the window gave four different
         # agents the same top move, since objective-level moves were never on it to contest.
         try:
-            from hermes_router import decision as _dec
+            from ... import decision as _dec
 
             _anchor = _dec.session_anchor(session_id)
         except Exception:  # noqa: BLE001 — anchor is additive
@@ -479,7 +479,7 @@ def _emit_goal_task_row(session_id: str, parsed: Dict[str, Any], block: str,
                         seam: str) -> None:
     """E3 capture row: fields count + GOAL/TASK basis distribution. Never raises."""
     try:
-        from hermes_router.kernel.schema import fields as _ef
+        from ...kernel.schema import fields as _ef
         g = parsed.get("goal") if isinstance(parsed.get("goal"), dict) else {}
         t = parsed.get("task") if isinstance(parsed.get("task"), dict) else {}
         _log(session_id, "decision_goal_task", seam=seam,
@@ -531,7 +531,7 @@ def next_rule_id(session_id: str) -> str:
 def _log(session_id: str, event: str, **kw: Any) -> None:
     """Decision-lane telemetry, independent of the legacy module it used to borrow."""
     try:
-        from hermes_router.decision_log import log_event
+        from ...decision_log import log_event
 
         log_event(session_id, event, **kw)
     except Exception:  # noqa: BLE001
@@ -608,7 +608,7 @@ def clear(session_id: str = "") -> None:
     # or the next caller silently gets a reading with no instruction for it
     if not session_id:
         try:
-            from hermes_router import frames as _fr
+            from ... import frames as _fr
             _fr.reset_rule_latch()
         except Exception:  # noqa: BLE001
             pass
@@ -623,7 +623,7 @@ MIN_INTERVAL_S = 12.0
 def _load_cfg() -> Dict[str, Any]:
     """The profile's live config, through the sanctioned seam only."""
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         full = _ca.load_full_config()
         if isinstance(full, dict):
@@ -652,7 +652,7 @@ def fire_from_hook(session_id: str, tool: str, text: str) -> str:
                 _LAST_FIRE.pop(next(iter(_LAST_FIRE)))
         ask = ""
         try:
-            from hermes_router.core import state as _st
+            from ...core import state as _st
 
             ask = str(_st.get_last_seen(key) or "")
         except Exception:  # noqa: BLE001
@@ -674,7 +674,7 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
         # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the
         # unified injector's carrier owns the ONE BEGIN/END fence (a fence here
         # nested a second pair inside the carrier).
-        from hermes_router import frames as _fr
+        from ... import frames as _fr
 
         msgs = request.get("messages")
         if not isinstance(msgs, list):
@@ -692,7 +692,7 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
         # the decision lane (store lane `decision` -> emit lane `decision`).
         # No direct inject_platform_rule here; the standing CONTRACT stays at
         # `_ensure_rule` (frames.DECISION_RULE_ID).
-        from hermes_router import pre_render as _pr
+        from ... import pre_render as _pr
 
         # MX2 (v6.34.9 D8): the parked leg notes `trigger="parked"` so its
         # lane_block_schema row is distinguishable from the every-call leg
@@ -704,7 +704,7 @@ def inject_pass(request: Any, session_id: str = "") -> bool:
             # M15: a delivered reading IS a PRE frame — journal it at the
             # moment it enters the request (never raises, never blocks).
             try:
-                from hermes_router import render_inbox as _rin
+                from ... import render_inbox as _rin
 
                 _rin.record_pre_frame(session_id, 0, block, "reflex_parked")
             except Exception:  # noqa: BLE001 — capture never breaks delivery
@@ -746,7 +746,7 @@ def _ensure_rule(request: Any, sid: str, c: Dict[str, Any]) -> None:
     if not ts or (time.time() - ts) > LIVE_READING_TTL:
         return
     try:
-        from hermes_router import frames as _fr
+        from ... import frames as _fr
         ok = _fr.inject_platform_rule(request, _fr.DECISION_RULE_ID, _fr.DECISION_RULE,
                                       session_id=sid, role="system")
         # the contract is never persisted, so this log line is the only proof it was in the
@@ -981,7 +981,7 @@ def fence(block: str) -> str:
 def _turn_no(session_id: str) -> int:
     """Current turn number (0 when unknown). Never raises."""
     try:
-        from hermes_router import advisory_consumption as _act
+        from ... import advisory_consumption as _act
 
         return int(_act.turn_no(session_id) or 0)
     except Exception:  # noqa: BLE001
@@ -1009,7 +1009,7 @@ def _slot_live(session_id: str, last_text: str) -> bool:
     try:
         if not last_text:
             return True
-        from hermes_router import debug_banner as _db
+        from ... import debug_banner as _db
 
         live = str((getattr(_db, "_ANCHOR_BANNERS", {}) or {}).get(
             str(session_id or ""), "") or "")
@@ -1026,7 +1026,7 @@ def _verdict_class(parsed: Dict[str, Any], cfg: Dict[str, Any]) -> str:
     split written to the route log. No new taxonomy is minted here.
     """
     try:
-        from hermes_router import decision_extract as _dx
+        from ... import decision_extract as _dx
 
         ok, _why = _dx.gate(parsed, float(cfg.get("min_top") or 0.45),
                             float(cfg.get("min_margin") or 0.10))
@@ -1118,7 +1118,7 @@ def _provider_host_pairs() -> tuple:
     Never raises: a failed read or an empty result falls back to the literals.
     """
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         pairs = config_access.provider_host_pairs(_PROVIDER_HOST_ORDER,
                                                   _PROVIDER_HOST_DEFAULTS)
@@ -1156,7 +1156,7 @@ def _display_host(cfg: Dict[str, Any]) -> str:
     omitted (a missing host must not print as a question mark).
     """
     try:
-        from hermes_router import decision as _dec
+        from ... import decision as _dec
 
         ep = str(cfg.get("typesafe_endpoint")
                  or (_dec.DEFAULTS or {}).get("typesafe_endpoint") or "")
@@ -1196,7 +1196,7 @@ def _park_summary(session_id: str, acc: Dict[str, Any], cfg: Dict[str, Any]) -> 
     returns "" and nothing is parked. Never raises.
     """
     try:
-        from hermes_router import debug_banner as _db
+        from ... import debug_banner as _db
 
         n = int(acc.get("fires") or 0)
         if n <= 0:
@@ -1276,7 +1276,7 @@ def _receipt(session_id: str, parsed: Dict[str, Any], data: Any, seam: str) -> s
     block was really delivered.
     """
     try:
-        from hermes_router import debug_banner as _db
+        from ... import debug_banner as _db
 
         usage = (data or {}).get("usage") or {} if isinstance(data, dict) else {}
         ti = usage.get("prompt_tokens")
@@ -1299,7 +1299,7 @@ def _receipt(session_id: str, parsed: Dict[str, Any], data: Any, seam: str) -> s
         cost = 0.0
         _price_meta: Dict[str, Any] = {}
         try:
-            from hermes_router import usage_ledger
+            from ... import usage_ledger
 
             cost = float(usage_ledger.estimate_cost(price_model, int(ti), int(to)) or 0.0)
             _price_meta = usage_ledger.describe_price(price_model)
@@ -1359,12 +1359,12 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         ask, window = _window_from_request(request)
         if len(window) < 60:
             return bool(_held(sid, "no_work_in_request", "every_call"))
-        from hermes_router import decision_extract as _dx
+        from ... import decision_extract as _dx
 
         # R76 GOAL 2 / R77: read the anchor before the board — its objective is a
         # candidate source now, not just state text.
         try:
-            from hermes_router import decision as _rdec
+            from ... import decision as _rdec
 
             _ranchor = _rdec.session_anchor(sid)
         except Exception:  # noqa: BLE001 — anchor is additive
@@ -1390,7 +1390,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         # unnamed action with no statement of what the session is FOR. Read
         # the real last action and the session anchor here.
         try:
-            from hermes_router import decision as _rdec
+            from ... import decision as _rdec
 
             _ranchor = _rdec.session_anchor(sid)
         except Exception:  # noqa: BLE001 — anchor is additive
@@ -1457,7 +1457,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         # M40-07 / v6.34.4: the reading is stored as lane material UNFENCED — the
         # unified injector's carrier owns the ONE BEGIN/END fence (a fence here
         # nested a second pair inside the carrier).
-        from hermes_router import frames as _fr
+        from ... import frames as _fr
 
         # Integration contract (R72). The reading is a reflex, not an advisory, and the
         # model has to be told which - the frontier and uncensored lanes both carry a
@@ -1483,7 +1483,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
         # lane `decision`, kind advisory). No direct inject_platform_rule — the
         # carrier is the ONE delivery channel; the standing contract stays at
         # `_ensure_rule` (DECISION_RULE_ID).
-        from hermes_router import pre_render as _pr
+        from ... import pre_render as _pr
 
         _pr.note_lane_material(sid, "decision", block,
                                trigger="decision", kind="advisory")
@@ -1498,7 +1498,7 @@ def run_on_request(request: Any, session_id: str = "", cfg: Any = None) -> bool:
             # will read this request, journaled as stage=PRE. Bounded: a
             # capture failure is swallowed here and again inside render_inbox.
             try:
-                from hermes_router import render_inbox as _rin
+                from ... import render_inbox as _rin
 
                 _rin.record_pre_frame(sid, len(ask or ""), block,
                                       "reflex_every_call")
@@ -1628,7 +1628,7 @@ PROVENANCE_TAG = "[decision-lane advisory]"
 # silently stop this filter matching. The import stays inside the helper because this module
 # reaches debug_banner lazily at every other call site.
 def _delivered_mark() -> str:
-    from hermes_router import debug_banner as _db
+    from ... import debug_banner as _db
 
     return "%s %s" % (_db.BANNER_HEAD, _db.lane_label("decision"))
 
@@ -1664,7 +1664,7 @@ IMPULSE_TAIL = ("cannot be controlled, can be noticed and worked with; "
 # Evidence-only rule (pin test): frame text carries signal shape ONLY.
 # This regex is the enforcement probe for the pin AND the build-time filter
 # on evidence citations.
-from hermes_router.features.patterns.engine import bind_re_families as _p7_bind
+from ...features.patterns.engine import bind_re_families as _p7_bind
 
 _p7_bind(globals(), "decision-families")
 
@@ -1728,7 +1728,7 @@ def _decision_cfg() -> Dict[str, Any]:
         # virgin canary m59: zero decision|jev|midturn|impulse lines on a real
         # tool-loop turn). The single sane fix is reading the block the lane
         # actually has: the canonical reader.
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         block = config_access.sub_block_alias("reflex", "decision")
         if isinstance(block, dict) and block:
@@ -1743,7 +1743,7 @@ def _decision_cfg() -> Dict[str, Any]:
 def _decision_level() -> int:
     """Canonical decision level reader: decision_head.level, legacy decision.level."""
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
         dh = config_access.sub_block("decision_head") or {}
         if isinstance(dh, dict) and dh.get("level") is not None:
             return int(dh.get("level") or 0)
@@ -2348,9 +2348,9 @@ def score(frame: Dict[str, Any], task_text: str,
                "\n".join(prec_lines) or "(none)",
                "\n".join(evol_lines) or "(none)")
         )
-        from hermes_router import semantic_classifier as _sc
+        from ... import semantic_classifier as _sc
 
-        from hermes_router.core import budgets as _budgets
+        from ...core import budgets as _budgets
         payload = json.dumps({"messages": [{"role": "user", "content": prompt}],
                               "max_tokens": _budgets.budget("consult")["max_tokens"],
                               "temperature": 0.0})
@@ -2373,7 +2373,7 @@ def score(frame: Dict[str, Any], task_text: str,
             _record_failure(cfg)
             return None, reason
         try:
-            from hermes_router import usage_ledger
+            from ... import usage_ledger
 
             _it, _ot = _sc._usage_from_response(data)
             if _it is not None or _ot is not None:
@@ -2421,7 +2421,7 @@ def render_envelope(verdict: Dict[str, Any], frame: Dict[str, Any]) -> str:
             % (verdict.get("decision"),
                float(verdict.get("confidence") or 0.0), cites)
         )
-        from hermes_router.kernel.schema import envelope as _ee
+        from ...kernel.schema import envelope as _ee
         return str(_ee.render_envelope({"block": _text}) or "")
     except Exception:  # noqa: BLE001
         return ""
@@ -2537,7 +2537,7 @@ def _deliver(verdict: Optional[Dict[str, Any]], reason: str,
                 return None
             envelope = render_envelope(verdict, frame)
             if envelope:
-                from hermes_router import debug_banner
+                from ... import debug_banner
 
                 cap = int(cfg.get("post_banner_cap_per_run") or 3)
                 seen = _BANNER_COUNTS.get(session_id, 0)
@@ -2914,7 +2914,7 @@ def detect_v3(text: str, level: Optional[int] = None,
         # routes or stay silent.
         if not _m_quality.has_declared_fork_structure(text):
             try:
-                from hermes_router import decision_signatures as _dsg
+                from ... import decision_signatures as _dsg
                 if not _dsg.fork_observable([_dsg.option_signature(o) for o in opts]):
                     return None
             except Exception:  # noqa: BLE001 — admission must never raise
@@ -2982,7 +2982,7 @@ def _agent_frame(cfg: Dict[str, Any]) -> str:
     # the frame is not available to it at all. Falls back to the plain persona
     # card when the instinct frame cannot be built.
     try:
-        from hermes_router import instinct_frame as _ifr
+        from ... import instinct_frame as _ifr
 
         _inst = _ifr.build(cfg)
         if _inst:
@@ -2990,7 +2990,7 @@ def _agent_frame(cfg: Dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from hermes_router import persona_card
+        from ... import persona_card
 
         # F3 (rider 6): the persona card can embed an internal RENDER MANDATE
         # block (persona_card.py). That block is backend-instruction text and
@@ -3257,7 +3257,7 @@ def _note_unreadable(session_id: str, why: str, rows: Any, hist: Any,
     was "which database did you look in".
     """
     try:
-        from hermes_router.core.telemetry import log_route as _lru
+        from ...core.telemetry import log_route as _lru
 
         _lru("PRE", event_detail="mindset_stance_unreadable", reason=why,
              db=_db_path(), rows=len(rows or ()),
@@ -3280,7 +3280,7 @@ def _current_mindset(session_id: str) -> Dict[str, Optional[float]]:
     _rows: Any = []
     _hist: Any = {}
     try:
-        from hermes_router import mindset
+        from ... import mindset
 
         _rows = _session_trace_rows(session_id)
         if not _rows:
@@ -3291,7 +3291,7 @@ def _current_mindset(session_id: str) -> Dict[str, Optional[float]]:
             _note_unreadable(session_id, "no_rows", _rows, _hist, "")
             return blank
         try:
-            from hermes_router import anchor_exec as _ax  # lazy: anchor_exec imports this
+            from ... import anchor_exec as _ax  # lazy: anchor_exec imports this
 
             _hist = _ax._mindset_history()
         except Exception:  # noqa: BLE001 — no history => drives UNKNOWN
@@ -3322,7 +3322,7 @@ def _current_mindset(session_id: str) -> Dict[str, Optional[float]]:
             else:
                 _base[d] = "none"
         try:
-            from hermes_router.core.telemetry import log_route as _lrx
+            from ...core.telemetry import log_route as _lrx
             _lrx("PRE", event_detail="mindset_stance_baseline",
                  baseline=",".join("%s=%s" % (d, _base.get(d)) for d in ("scope", "rigour")),
                  session_id=str(session_id or ""))
@@ -4077,7 +4077,7 @@ def build_envelope(session_id: str, ask: str, options: List[str],
         # 2026-10-30). This adapter keeps the lane's domain computation, hands
         # it to the unified builder, then projects the result back to the
         # legacy flat shape 40+ pinned tests import — consumers see no new key.
-        from hermes_router.features.envelope import unified as _uenv
+        from ...features.envelope import unified as _uenv
 
         request = _uenv.build_request(
             lane="decision",
@@ -4187,7 +4187,7 @@ def build_decision_assimilation(envelope: Dict[str, Any],
     bespoke second shape. Never raises.
     """
     try:
-        from hermes_router.features.envelope import unified as _uenv
+        from ...features.envelope import unified as _uenv
 
         opts = [o for o in (envelope.get("options") or [])
                 if isinstance(o, dict)]
@@ -4203,7 +4203,7 @@ def build_decision_assimilation(envelope: Dict[str, Any],
         resolver = ""
         diag: Dict[str, Any] = {}
         try:
-            from hermes_router import decision_signatures as _ds
+            from ... import decision_signatures as _ds
 
             resolver = str(_ds.RESOLVER_RULE_VERSION)
             sigs = [_ds.option_signature(str(o.get("label") or ""),
@@ -4832,7 +4832,7 @@ def _fold_response_identity(meta: Dict[str, Any], endpoint: Any,
     """Part C: record resolver identity (model/provider/price key) when the
     response reported one; otherwise leave `meta` untouched. Never raises."""
     try:
-        from hermes_router.core import shim_identity as _si
+        from ...core import shim_identity as _si
 
         resp = last_response_meta() or {}
         meta.setdefault("response_model", str(resp.get("model") or ""))
@@ -5197,12 +5197,12 @@ def _default_openrouter_endpoint() -> str:
     deployed profile changes behaviour. Never raises: the caller fails open.
     """
     try:
-        from hermes_router import anchor_chain
+        from ... import anchor_chain
 
         return anchor_chain.provider_endpoint(
             "openrouter", anchor_chain.OPENROUTER_BASE)
     except Exception:  # noqa: BLE001 — compose from the defaults it stands for
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         return ("https://openrouter.ai/api/v1"
                 + config_access.PROVIDER_CHAT_PATH_DEFAULT)
@@ -5217,7 +5217,7 @@ def _provider_key_env(provider: str, default: str) -> str:
     raises; a key lookup must always keep a name to try.
     """
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         return config_access.provider_key_env(provider, default)
     except Exception:  # noqa: BLE001 — config read must never break a call
@@ -5239,7 +5239,7 @@ def _require_lane_model(cfg: Dict[str, Any], path: str) -> str:
     except Exception:  # noqa: BLE001 — cfg is caller-supplied
         pass
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         return str(_ca.require(path) or "").strip()
     except Exception:  # noqa: BLE001 — ConfigRequiredMissing et al
@@ -5279,7 +5279,7 @@ def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
     # model=main. Read the DECLARED path — raw config, no DEFAULTS merge, so a
     # value equal to the retired literal is still the operator's word.
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         for key in ("jev_native_model", "jev_model"):
             declared = str(_ca.get(key, "") or "").strip()
@@ -5288,7 +5288,7 @@ def _jev_dispatch_model(cfg: Dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 — fail open to the host model
         pass
     try:
-        from hermes_router.core import config_access
+        from ...core import config_access
 
         host = str(config_access.agent_model() or "").strip()
         if host:
@@ -5345,7 +5345,7 @@ def _declared_cfg(key: str) -> str:
     Returns "" when config is silent. Never raises.
     """
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         return str(_ca.get(key, "") or "").strip()
     except Exception:  # noqa: BLE001 — a config read must never break a call
@@ -5402,7 +5402,7 @@ def _lane_key(key_env_name: str, default_env: str) -> str:
     # bearer for localhost endpoints, which hardcoded a deployment topology
     # into lane behaviour and would behave differently on OVH vs a virgin host.
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         root = _os.path.dirname(_os.path.dirname(
             str(_ca.config_path() or "")))
@@ -5443,8 +5443,8 @@ def _call_jev_host(envelope: Dict[str, Any], prompt: str,
     Never raises."""
     meta: Dict[str, Any] = {}
     try:
-        from hermes_router import semantic_classifier as _sc
-        from hermes_router.core import budgets as _budgets
+        from ... import semantic_classifier as _sc
+        from ...core import budgets as _budgets
 
         model = _jev_dispatch_model(cfg)
         meta = {"model": model, "endpoint": "hermes-auxiliary",
@@ -5511,7 +5511,7 @@ def _call_jev(envelope: Dict[str, Any], prompt: str, cfg: Dict[str, Any],
               ) -> Tuple[Optional[str], Dict[str, Any], str]:
     """Openrouter jev-router adapter (the pre-v4.13.2 jev branch, extracted
     unchanged for the D3 fallback chain). Never raises."""
-    from hermes_router.core import budgets as _budgets
+    from ...core import budgets as _budgets
     meta: Dict[str, Any] = {}
     try:
         endpoint = str(cfg.get("openrouter_endpoint")
@@ -5765,8 +5765,8 @@ def call_backend(envelope: Dict[str, Any], cfg: Dict[str, Any]
         if backend == "nous":
             # OpenAI-compatible chat endpoint via the profile's aux path —
             # the plumbing stub for conductor live tests (NO Jev credits).
-            from hermes_router import semantic_classifier as _sc
-            from hermes_router.core import budgets as _budgets
+            from ... import semantic_classifier as _sc
+            from ...core import budgets as _budgets
 
             payload = json.dumps({"messages": [{"role": "user",
                                                 "content": prompt}],
@@ -5963,7 +5963,7 @@ def verdict_row_json(verdict: Dict[str, Any], content: Any) -> str:
 # R23 leg 3: the §7 banner/advisory render family moved verbatim to
 # render_payload.py; re-exported here so decision.* call sites and the
 # public surface are unchanged.
-from hermes_router.render_payload import (_impulse_persona_slot, choice_label,  # noqa: F401
+from ...render_payload import (_impulse_persona_slot, choice_label,  # noqa: F401
                               choice_label_with_source,
                              render_advisory, render_decision_banner,
                              render_impulse_frame, render_verdict_record)
@@ -6159,7 +6159,7 @@ def handle_decision_v3(session_id: str, task_id: str, task_text: str,
         # carry exfil wording).
         _inj = None
         try:
-            from hermes_router.frames import flag_prompt_injection as _fpi
+            from ...frames import flag_prompt_injection as _fpi
             _inj = _fpi(task_text)
         except Exception:  # noqa: BLE001 — flagging never breaks the lane
             _inj = None
@@ -6174,7 +6174,7 @@ def handle_decision_v3(session_id: str, task_id: str, task_text: str,
             except Exception:  # noqa: BLE001 — logging never breaks the lane
                 pass
             try:
-                from hermes_router.frames import strip_injection_clause as _sic
+                from ...frames import strip_injection_clause as _sic
                 _scan = _sic(task_text)
             except Exception:  # noqa: BLE001 — hygiene never breaks the lane
                 _scan = task_text
@@ -6306,7 +6306,7 @@ def _park_suppressed_banner(ids: Dict[str, Any], base_row: Dict[str, Any],
     try:
         if (meta or {}).get("no_call"):
             return
-        from hermes_router import debug_banner
+        from ... import debug_banner
 
         model = str(base_row.get("model") or "")
         banner = render_decision_banner(
@@ -6388,7 +6388,7 @@ def _v3_worker(envelope: Dict[str, Any], ids: Dict[str, str],
         # options exist only inside the envelope and are gone by the time a
         # turn closes, which is why outcome capture was never possible.
         try:
-            from hermes_router import decision_signatures as _ds
+            from ... import decision_signatures as _ds
             _opts = envelope.get("options") or []
             _sigs = [_ds.option_signature(o.get("label", ""),
                                           o.get("cause_effect", ""),
@@ -6564,7 +6564,7 @@ def _v3_worker(envelope: Dict[str, Any], ids: Dict[str, str],
         # the dispatched id, '' when the transport reported none -> 0.0. The row's
         # model column is the same dispatched id — never a cfg/default substitute.
         try:
-            from hermes_router import usage_ledger as _ul_pk
+            from ... import usage_ledger as _ul_pk
             _price_key = _ul_pk.price_key(
                 meta, meta.get("price_model") or meta.get("resolved_model")
                 or base_row["model"])
@@ -6574,7 +6574,7 @@ def _v3_worker(envelope: Dict[str, Any], ids: Dict[str, str],
         tokens_ok = None if not tokens_claimed else True
         if tokens_claimed:
             try:
-                from hermes_router import usage_ledger
+                from ... import usage_ledger
 
                 tokens_ok = bool(usage_ledger.record_tokens(
                     "decision", base_row["model"],
@@ -6631,7 +6631,7 @@ def _v3_worker(envelope: Dict[str, Any], ids: Dict[str, str],
             limitations=("suppressed:%s" % _g_reason) if _g_reason else "")
         parked = "\n\n".join(x for x in (advisory, banner) if x)
         if parked:
-            from hermes_router import debug_banner
+            from ... import debug_banner
 
             # R78U M3: AUDIT BEFORE DELIVERY (same invariant as the sync ladder
             # above) — the parked event is written before the banner becomes
@@ -6706,7 +6706,7 @@ def _benign_brief_frame(text: str) -> bool:
     and import-late (risk has no decision import — no cycle). True when the
     ask is a briefing/explaining frame with no decision imperative."""
     try:
-        from hermes_router import risk as _risk
+        from ... import risk as _risk
         return bool(_risk._benign_brief_frame(text))
     except Exception:  # noqa: BLE001 — gate must never crash the POST leg
         return False
@@ -6758,7 +6758,7 @@ def capture_outcome(session_id: str, db_path: str = "",
     """
     conn = None
     try:
-        from hermes_router import decision_signatures as _ds
+        from ... import decision_signatures as _ds
 
         conn = _m_store._ledger_connect(db_path)
         if conn is None:
@@ -6878,6 +6878,6 @@ def capture_outcome(session_id: str, db_path: str = "",
         except Exception:  # noqa: BLE001
             pass
 
-import hermes_router.lanes.decision.extract as _m_extract  # noqa: F401 — M04-01C fold
-import hermes_router.lanes.decision.quality as _m_quality  # noqa: F401 — M04-01C fold
-import hermes_router.kernel.state.decision_store as _m_store  # noqa: F401 — M04-01C fold
+from ...lanes.decision import extract as _m_extract  # noqa: F401 — M04-01C fold
+from ...lanes.decision import quality as _m_quality  # noqa: F401 — M04-01C fold
+from ...kernel.state import decision_store as _m_store  # noqa: F401 — M04-01C fold

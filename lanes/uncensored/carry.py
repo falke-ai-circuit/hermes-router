@@ -211,7 +211,7 @@ def remaining_window_s() -> float:
     as `render_is_deliverable`).
     """
     try:
-        from hermes_router.core import turn_provenance as _prov
+        from ...core import turn_provenance as _prov
 
         turn = _prov.current()
         if turn is None:
@@ -247,7 +247,7 @@ def reask_window(timeout_ceiling_s: float = 0.0,
     margin when `remaining <= 2 * margin` by construction (elapsed > 0).
     """
     try:
-        from hermes_router.core import turn_provenance as _prov
+        from ...core import turn_provenance as _prov
 
         margin = float(_prov.HOOK_WORK_MARGIN_S)
     except Exception:  # noqa: BLE001
@@ -458,7 +458,7 @@ def reask_main_enabled() -> bool:
     Config is read through the same seam every other knob uses.
     """
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         value = _ca.router_section().get("reask_main", False)
         if isinstance(value, str):
@@ -497,7 +497,7 @@ def _main_client(socket_timeout: float):
     Never raises.
     """
     try:
-        from hermes_router.core import provider_derivation as _pd
+        from ...core import provider_derivation as _pd
 
         rt = _pd._core_runtime()
     except Exception as exc:  # noqa: BLE001
@@ -549,7 +549,7 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
     """
     model = ""
     try:
-        from hermes_router.core import config_access as _ca
+        from ...core import config_access as _ca
 
         model = str(_ca.agent_model() or "").strip()
     except Exception as exc:  # noqa: BLE001
@@ -565,7 +565,7 @@ def _main_call(prompt: str, socket_timeout: float) -> Tuple[str, str, str]:
     # budget is its own branch: an unusable max_tokens is a config fault, not a
     # transport fault, and conflating the two is what made this unmeasurable.
     try:
-        from hermes_router.core import budgets as _budgets
+        from ...core import budgets as _budgets
 
         max_tokens = int(_budgets.budget("completion_audit").get("max_tokens"))
         if max_tokens <= 0:
@@ -961,7 +961,7 @@ def acceptance_class(body: str) -> str:
     re-ask ships exactly today's body. Only an accepted body changes delivery.
     """
     try:
-        from hermes_router import post_guards as _pg
+        from ... import post_guards as _pg
 
         return str(_pg.classify_original(str(body or "")) or "")
     except Exception:  # noqa: BLE001 — acceptance must never break a turn
