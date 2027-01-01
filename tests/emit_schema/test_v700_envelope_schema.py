@@ -53,11 +53,12 @@ def test_envelope_schema_and_adapter():
     assert any(e.startswith("undeclared_field:BOGUS")
                for e in ee.validate_envelope(bad, "pre_render"))
     # M03-07 (V2/V5): an undeclared label is DEMOTED into BODY (block ships,
-    # delivery.schema_ok=0, violations=["undeclared:<LABEL>"]), never raised.
+    # never raised). M04B-04 carve-out: pre_render is the free-form renderer
+    # prose lane, so the demotion is not a delivery violation (schema_ok=1,
+    # violations=[]); the decision lane keeps the undeclared record.
     env_b = ee.build_lane("pre_render", ["\u258c**LIMITS** none",
                                          "\u258c**BOGUS** x"])
-    assert env_b["delivery"] == {"schema_ok": 0,
-                                 "violations": ["undeclared:BOGUS"]}
+    assert env_b["delivery"] == {"schema_ok": 1, "violations": []}
     assert "\u258c**BOGUS**" not in env_b["block"]
     assert "BOGUS: x" in env_b["block"]
     assert ef.check("pre_render", env_b["block"])[1] == []

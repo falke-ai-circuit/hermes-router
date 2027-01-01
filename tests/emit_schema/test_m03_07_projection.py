@@ -2,7 +2,9 @@
 
 Acceptance rows this file pins:
 - demotion is INSIDE the projection: undeclared label -> BODY text (`LABEL: value`),
-  block ships, delivery.schema_ok=0, violations=["undeclared:<LABEL>"], no raise (V5);
+  block ships, no raise (V5); M04B-04 carve-out: pre_render prose headings are
+  demoted without a delivery violation (schema_ok=1) — the decision lane keeps
+  delivery.schema_ok=0, violations=["undeclared:<LABEL>"];
 - sha8 / dedupe key are computed on POST-demotion bytes;
 - delivery.provenance.seam is present;
 - lane_block_schema row carries schema=<token> next to seam and its (fields, ok)
@@ -61,8 +63,11 @@ def test_demotion_inside_projection_and_signals():
         "\u258c**LIMITS** none\n"
         "\u258c**FAIL** could not verify\n"
         "plain body text"])
-    assert env["delivery"]["schema_ok"] == 0
-    assert env["delivery"]["violations"] == ["undeclared:FAIL"]
+    # M04B-04 carve-out: the pre_render lane is the free-form renderer prose
+    # lane — the demotion happens (FAIL line moves into BODY) but it is not a
+    # delivery violation: schema_ok=1, no emit_schema_violation row.
+    assert env["delivery"]["schema_ok"] == 1
+    assert env["delivery"]["violations"] == []
     blk = env["block"]
     assert "\u258c**FAIL**" not in blk
     assert "FAIL: could not verify" in blk
@@ -165,11 +170,11 @@ def test_demoted_block_delivery_violation_parity_dedupe(_clean):
     content = carriers[0]["content"]
     assert "\u258c**FAIL**" not in content
     assert "FAIL: broken" in content
-    # named emit_schema_violation row for the demoted label
+    # M04B-04 carve-out: the demotion is recorded in the block, not as an
+    # emit_schema_violation row — the pre_render lane is free-form prose.
     viol = [kw for _p, kw in rows
             if kw.get("event_detail") == "emit_schema_violation"]
-    assert any(kw.get("label") == "FAIL" and kw.get("lane") == "pre_render"
-               for kw in viol), rows
+    assert not [kw for kw in viol if kw.get("lane") == "pre_render"], rows
     # lane_block_schema row: ok=1, fields matches check, schema key present
     srow = [kw for _p, kw in rows
             if "fields" in kw and kw.get("lane") == "pre_render"]

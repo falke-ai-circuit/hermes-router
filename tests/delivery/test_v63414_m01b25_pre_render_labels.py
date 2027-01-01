@@ -134,8 +134,10 @@ def test_p3_validator_not_widened():
     the raw (EMIT-SCHEMA-2 §7 V5: never raises, never drops; §8 P1: demote
     before sha8)."""
     env = ee.build_lane("pre_render", ["\u258c**BOGUS** x"])
-    assert env["delivery"]["schema_ok"] == 0, env["delivery"]
-    assert "undeclared:BOGUS" in env["delivery"]["violations"], env["delivery"]
+    # M04B-04 carve-out: the pre_render lane is the renderer's free-form prose
+    # lane — the stray heading is demoted into BODY and is not a violation.
+    assert env["delivery"]["schema_ok"] == 1, env["delivery"]
+    assert env["delivery"]["violations"] == [], env["delivery"]
     assert "\u258c**BOGUS**" not in env["block"], env["block"]
     assert "BOGUS: x" in env["block"], env["block"]
     errs = ef.validate("uncensored", VALMET_RAW)

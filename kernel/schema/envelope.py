@@ -260,6 +260,19 @@ def build_envelope(lane: str, material: Any, ctx: Optional[Dict[str, Any]] = Non
     for _v in post_v:
         if _v not in violations:
             violations.append(_v)
+    # M04B-04 carve-out (owner ask 2026-12-31): the pre_render lane (compose
+    # group "uncensored") carries the renderer's FREE-FORM prose. A
+    # `▌**LABEL**` line whose label is not in the uncensored vocabulary is a
+    # renderer heading, not a schema field: project_block demotes it into BODY
+    # as `LABEL: value` (M01B-25) and that demotion is the whole handling — it
+    # is NOT an emit_schema_violation. Measured on the orchestrator profile
+    # since v6.35.3: 228 violation rows, all lane=pre_render (Artefact 80,
+    # Board 65, Repo 65, Cleanup 18) while lane_block_schema was ok=1
+    # 2076/2076 — the delivered block was never malformed. The decision,
+    # frontier and audit lanes keep the violation record.
+    if cl == "uncensored":
+        violations = [v for v in violations
+                      if not str(v).startswith("undeclared:")]
     fields = _ef.fields_dict(block)
     schema_ok = 1 if not violations else 0
     prov_sha = sha8(block)
