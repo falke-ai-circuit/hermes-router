@@ -1,36 +1,42 @@
-"""Router core — self-contained kernel for logic that has not moved yet.
+"""Router core — import-path shim (retired M04-07H, S5 step 7).
 
-M04-07D (S5 step 3, ruling M04-07AR §a): the 22 orchestration rows live in
-pipeline/orchestrate.py and the 5 pending-swap rows in
-pipeline/route/pending.py; this module is a delegating shim that re-exports
-them so every existing import path (`hermes_router.router_core`) keeps
-working — 127 test modules reference it.
+M04-07D (S5 step 3): the 22 orchestration rows live in pipeline/orchestrate.py
+and the 5 pending-swap rows in pipeline/route/pending.py. M04-07E (step 4): the
+5 consult rows live in lanes/frontier/consult.py. M04-07C/07CN/07FA: the knob
+readers live in kernel/config/knobs.py. M04-07H (step 7) retires the
+delegating shim: this module keeps NO behaviour of its own — it is the
+import-path shim for the 127+ test modules that spell
+`hermes_router.router_core.<name>`.
 
-STILL DEFINED HERE (and why):
-  * `_int_knob`, `aux_consult_min_interval`, `_complexity_cfg`,
-    `_decision_cfg`, `_complexity_level`, `_lane_enabled` — M04-07C wrappers
-    over kernel/config/knobs.py (the 22 orchestration knob wrappers are
-    step 5).
-  * `_test_reset` — orchestrates the reset of orchestrate + pending state and
-    the consult envelopes (lanes/frontier/consult.py).
-
-M04-07E (S5 step 4): the five consult rows (build_frontier_request,
-_frontier_pov_claims, build_frontier_envelope, store_consult_result,
-take_consult_result) + `_CONSULT_RESULTS` live in lanes/frontier/consult.py and
-are re-exported here.
+Retirement shape:
+  * every remaining name is a static re-export from its canonical owner
+    (imported once, same object: `router_core.dispatch is
+    pipeline.orchestrate.dispatch`);
+  * the names the suite monkeypatches ON THIS MODULE keep one-line
+    call-through wrappers, because a patch on router_core.<name> must still
+    drive the sibling reader in the same namespace:
+      - `_complexity_cfg`, `_decision_cfg` (tests/conftest.py pins
+        `router_core._complexity_cfg`), read by `aux_consult_min_interval`,
+        `_complexity_level`, `_lane_enabled`;
+      - the pending-swap readers/writers (`_primary_model`,
+        `_consult_no_frontier_config`, `stage_model_swap`,
+        `pending_model_swap`, `peek_pending_swap`);
+      - the five consult rows;
+      - `_test_reset` (orchestrate + pending + consult envelopes);
+      - `_int_knob`.
 """
 from __future__ import annotations
 
-import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from . import anchor_chain  # noqa: F401 — router_core.anchor_chain patch surface
 from . import complexity  # noqa: F401 — router_core.complexity patch surface
 from .kernel.config import knobs as _knobs
+from .lanes.frontier import consult as _consult
 from .pipeline import orchestrate as _orchestrate
 from .pipeline.route import pending as _pending
 
-from .pipeline.orchestrate import (  # noqa: F401 — delegating shim (definition in pipeline/orchestrate.py)
+from .pipeline.orchestrate import (  # noqa: F401 — re-export (definition in pipeline/orchestrate.py)
     LANE_UNCENSORED, LANE_COMPLEXITY, LANE_DECISION, MODE_FLASH_DIRECT,
     MODE_PLAN, MODE_CONSULT, MODE_DECISION_SCORE, VALID_MODES, _LOCK,
     _TASK_STATE, _TASK_STATE_MAX, _TOOL_RESULT_SEEN, _TOOLLOOP_STATE,
@@ -43,15 +49,27 @@ from .pipeline.orchestrate import (  # noqa: F401 — delegating shim (definitio
     _is_system_injected_turn, _prompt_injection_flag, _strip_injection_clause,
     dispatch, _route_independence_armed, _note_route_independence,
 )
-from .pipeline.route.pending import (  # noqa: F401 — delegating shim (definition in pipeline/route/pending.py)
+from .pipeline.route.pending import (  # noqa: F401 — re-export (definition in pipeline/route/pending.py)
     _PENDING_SWAP_LOCK, _PENDING_SWAP, _SWAP_DONE, _SWAP_DONE_TTL,
     _SWAP_DONE_MAX,
 )
+from .lanes.frontier.consult import (  # noqa: F401 — re-export (definition in lanes/frontier/consult.py)
+    _CONSULT_RESULTS, _CONSULT_RESULTS_MAX,
+)
+from .kernel.config.knobs import (  # noqa: F401 — re-export (definition in kernel/config/knobs.py)
+    _persona_system_prompt, _cfg, _classification_cfg, _enabled, _dry_run,
+    _flinch_reason_gate, _pre_patterns, _post_patterns, _match_threshold,
+    _doctrine_verdict_enabled, _aux_classify_enabled, _aux_mode, _pending_ttl,
+    thread_digest_chars, thread_digest_asks, render_max_chars, cap_render,
+    _substance_frame, _extract_last_user_message, _extract_text_from_message,
+    _replace_last_user_message, _session_id_from_context,
+)
 
 
-# M04-07E: the pending-swap READERS are delegating wrappers (not re-exported
-# function objects) so a patch on EITHER module still bites the other side:
-# root consumers call router_core.<name>, while pipeline reads _pending.<name>.
+# ---------------------------------------------------------------------------
+# Call-through wrappers (the patch surface — see the module docstring)
+# ---------------------------------------------------------------------------
+
 def _primary_model() -> Optional[str]:
     """M04-07D: the reader lives in pipeline/route/pending.py."""
     return _pending._primary_model()
@@ -75,11 +93,6 @@ def pending_model_swap(session_id: str):
 def peek_pending_swap(session_id: str):
     """M04-07D: peek_pending_swap lives in pipeline/route/pending.py."""
     return _pending.peek_pending_swap(session_id)
-
-
-# ---------------------------------------------------------------------------
-# Complexity-mode + shadow config (v3.3.0 F2 — dual-section reader as existing)
-# ---------------------------------------------------------------------------
 
 
 def _int_knob(name: str, default: int) -> int:
@@ -106,16 +119,11 @@ def _decision_cfg() -> Dict[str, Any]:
     return _knobs._decision_cfg()
 
 
-# ---------------------------------------------------------------------------
-# Dispatcher
-# ---------------------------------------------------------------------------
-
-
 def _complexity_level() -> int:
     """M04-07CN (S5 step 2b, ruling M04-07AR §b): the config intensity
     reader lives in kernel/config/knobs.py; its two root-module callables
     (complexity.normalize_level, anchor_chain.load_anchor_chain) are
-    injected there by gate/registration.py at load time."""
+    injected there by harness/wiring.py at load time."""
     return _knobs._complexity_level(complexity_cfg=_complexity_cfg)
 
 
@@ -128,15 +136,6 @@ def _lane_enabled(lane: str) -> bool:
                                 decision_cfg=_decision_cfg)
 
 
-
-from .lanes.frontier import consult as _consult  # M04-07E S5 step 4: consult rows
-from .lanes.frontier.consult import (  # noqa: F401 — delegating shim (definition in lanes/frontier/consult.py)
-    _CONSULT_RESULTS, _CONSULT_RESULTS_MAX,
-)
-
-
-# M04-07E: the five consult rows are delegating wrappers so a monkeypatch on
-# router_core.<name> and one on lanes.frontier.consult.<name> both bite.
 def build_frontier_request(*args, **kwargs):
     """M04-07E: lives in lanes/frontier/consult.py."""
     return _consult.build_frontier_request(*args, **kwargs)
@@ -167,98 +166,3 @@ def _test_reset() -> None:
     consult-result envelopes in lanes/frontier/consult.py)."""
     _orchestrate._test_reset()
     _consult.reset_state()
-
-
-# ---------------------------------------------------------------------------
-# M04-07FA (S5 step 5a): the 22 dispatcher knob readers now live in
-# kernel/config/knobs.py; these one-line delegating wrappers keep the
-# `hermes_router.router_core.<name>` spelling alive for one milestone. They
-# read `_knobs.<name>` at CALL time, so a patch on either module bites.
-# ---------------------------------------------------------------------------
-
-def _persona_system_prompt(request: Optional[dict] = None) -> str:
-    return _knobs._persona_system_prompt(request)
-
-
-def _cfg() -> Dict[str, Any]:
-    return _knobs._cfg()
-
-
-def _classification_cfg() -> Dict[str, Any]:
-    return _knobs._classification_cfg()
-
-
-def _enabled() -> bool:
-    return _knobs._enabled()
-
-
-def _dry_run() -> bool:
-    return _knobs._dry_run()
-
-
-def _flinch_reason_gate() -> bool:
-    return _knobs._flinch_reason_gate()
-
-
-def _pre_patterns() -> List[str]:
-    return _knobs._pre_patterns()
-
-
-def _post_patterns() -> List[str]:
-    return _knobs._post_patterns()
-
-
-def _match_threshold() -> int:
-    return _knobs._match_threshold()
-
-
-def _doctrine_verdict_enabled() -> bool:
-    return _knobs._doctrine_verdict_enabled()
-
-
-def _aux_classify_enabled() -> bool:
-    return _knobs._aux_classify_enabled()
-
-
-def _aux_mode() -> str:
-    return _knobs._aux_mode()
-
-
-def _pending_ttl() -> float:
-    return _knobs._pending_ttl()
-
-
-def thread_digest_chars() -> int:
-    return _knobs.thread_digest_chars()
-
-
-def thread_digest_asks() -> int:
-    return _knobs.thread_digest_asks()
-
-
-def render_max_chars() -> int:
-    return _knobs.render_max_chars()
-
-
-def cap_render(text: str, limit: int) -> str:
-    return _knobs.cap_render(text, limit)
-
-
-def _substance_frame() -> str:
-    return _knobs._substance_frame()
-
-
-def _extract_last_user_message(request: Dict[str, Any]):
-    return _knobs._extract_last_user_message(request)
-
-
-def _extract_text_from_message(msg: Dict[str, Any]) -> str:
-    return _knobs._extract_text_from_message(msg)
-
-
-def _replace_last_user_message(request: Dict[str, Any], new_text: str) -> Dict[str, Any]:
-    return _knobs._replace_last_user_message(request, new_text)
-
-
-def _session_id_from_context(**context: Any) -> str:
-    return _knobs._session_id_from_context(**context)

@@ -553,7 +553,7 @@ def test_t12_knob_shape_and_no_length_knob():
 
 # -------------------------------------------------------------------------- T13
 def test_t13_builds_after_the_receipt_and_joins_after_the_composer():
-    src = open(os.path.join(PLUGIN_DIR, "gate", "registration.py"),
+    src = open(os.path.join(PLUGIN_DIR, "harness", "hooks.py"),
                encoding="utf-8").read()
 
     assert src.count("def _render_display_for(") == 1

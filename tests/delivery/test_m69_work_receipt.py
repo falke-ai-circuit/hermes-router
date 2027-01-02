@@ -515,7 +515,7 @@ def test_t22_the_byte_ceiling_drops_entries_never_truncates_a_path(wire,
 
 # -------------------------------------------------------------------------- T23
 def test_t23_one_definition_one_call_site_in_the_settled_window():
-    src = open(os.path.join(PLUGIN_DIR, "gate", "registration.py"),
+    src = open(os.path.join(PLUGIN_DIR, "harness", "hooks.py"),
                encoding="utf-8").read()
 
     assert src.count("def _attach_work_receipt(") == 1

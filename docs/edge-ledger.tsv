@@ -18,8 +18,11 @@
 # E1..E15 are r7's ledger (docs/RESTRUCTURE-PROPOSAL.md Appendix B); E16/E17 are
 # the two rows r8 added (ARCH_STRUCTURE_r8.md Appendix B, measured at 5d8fe70).
 # Rows E4/E8/E10/E12/E13 are restated by r8 and the r8 wording is used verbatim.
-# the five ladder contracts (7 at 03b0a36: 6 gate.registration -> api.*, 1
-# passes.dispatcher_pre -> api.router_tools).
+# the five ladder contracts (8 at 22a8d51: 6 gate.registration -> api.*, 1
+# passes.dispatcher_pre -> api.router_tools, 1 core.delivery_integrity ->
+# gate.registration on core-no-layers; 2 at M04-07H: the six gate.registration
+# -> api.* entries BURNED with the retired shim — install_legacy_aliases moved
+# to hermes_router/__init__.py, the composition root).
 id	edge	disposition	step	owner	source
 E1	pipeline/deliver.py -> features.detection (attestation strip)	restated under pipeline-no-upward when core/delivery_decision.py moved to pipeline/deliver.py (M04-03 S4); legal once features/detection -> pipeline/detect lands	S2	r8-architect	r8-appb
 E2	pipeline/deliver.py -> features.detection (denial_class classify)	restated under pipeline-no-upward when core/delivery_decision.py moved to pipeline/deliver.py (M04-03 S4); legal once features/detection -> pipeline/detect lands	S2	r8-architect	r8-appb
@@ -28,7 +31,7 @@ E4	core/delivery_integrity.py:320 -> provenance_footer	call must invert — the 
 E5	5 modules -> lanes (11 sites: rule_table, domain_gate, patterns/engine, turn_record, envelope/unified)	lane contract data to kernel/contracts/lane.py	S3	r8-architect	r8-appb
 E6	lanes/builtins.py:17 -> lanes/registry.py	same layer: keep (registry is the bottom of the lanes layer)	—	r7-architect	r7-appb
 E7	lanes/builtins.py:37 reads features/patterns/packs/lane-phrases.json at import	move the pack to pipeline/detect/patterns/packs/ and load it lazily	S3	r7-architect	r7-appb
-E8	gate/registration.py:39 -> 6 api/*; passes/dispatcher_pre.py:35 -> api	invert through the composition root (surfaces registers itself)	S5	r8-architect	r8-appb
+E8	gate/registration.py:39 -> 6 api/*; passes/dispatcher_pre.py:35 -> api	BURNED (M04-07H S5 step 7): gate/registration.py retired — install_legacy_aliases moved to hermes_router/__init__.py (the composition root already imports the six api modules), the six gate -> api.* ignore entries removed from gate-no-api; residual: the passes.dispatcher_pre -> api.router_tools late-bind stays until passes/dispatcher_pre lands	S5	r8-architect	r8-appb
 E9	router_core.py -> lanes.registry	closed by E5	S3	r7-architect	r7-appb
 E10	router_core.py -> passes	passes/* becomes harness/seam_*.py; handle arrives as a SeamContext port	S5	r8-architect	r8-appb
 E11	router_core.py -> route_gate	both pipeline/: allowed intra-layer	S2	r7-architect	r7-appb

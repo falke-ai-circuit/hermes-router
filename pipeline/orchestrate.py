@@ -6489,3 +6489,96 @@ def terminal_body(*, command: str = "", output: Any = None,
         return None
     return None
 
+
+# ---------------------------------------------------------------------------
+# M04-07H (S5 step 7): the three hub-level helpers retired from
+# gate/orchestration.py. They are the last behaviour that still lived in the
+# shim; the shim is now a pure import-path alias.
+# ---------------------------------------------------------------------------
+
+def take_decl_strip(session_id: str) -> int:
+    """Read and clear the declaration strip count (one read per turn)."""
+    try:
+        return int(_DECL_STRIP_BYTES.pop(str(session_id or ""), 0) or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _decision_wait_before_consume(budget: float = 0.0) -> None:
+    """R8-2 (rider 8): bounded wait for in-flight decision consult workers
+    to park their banner BEFORE a POST delivery edge consumes the parked
+    slot. Live root cause (analyst B3 row 105, single-shot): the async
+    worker parks AFTER this turn's POST consume — consult billed, banner
+    never delivered (single-shot sessions have no next turn). Bounded by
+    decision.post_worker_wait (default 20s; 0 disables).
+    R20-D3 (rider 20): budget (seconds, >0) CAPS the total wait — the host
+    plugin runner kills the transform callback at 30s and then skips later
+    invocations, orphaning parked banners (park-without-capture). The wait
+    never pushes the hook past the budget; workers still park and the
+    R19.21 re-park/redeliver contract covers the miss. Never raises."""
+    try:
+        from .. import decision as _dw
+
+        _wait = float(_dw._cfg().get("post_worker_wait", 20) or 0)
+        if budget and budget > 0:
+            _wait = min(_wait, float(budget))
+        if _wait > 0:
+            _t0 = time.monotonic()
+            _dw.wait_for_workers(_wait)
+            _elapsed = time.monotonic() - _t0
+        else:
+            _elapsed = 0.0
+        # R16-4 (rider 16): the anchor retry worker (timed-out consult
+        # re-entered with an extended budget) parks the verdict banner the
+        # moment it lands — a POST edge must wait bounded for it too, or the
+        # same-turn delivery window closes before the verdict parks (live:
+        # analyst luna-pro first probe >300s, 'staged / verdict pending' with
+        # no verdict on any same-turn edge).
+        try:
+            from .. import anchor_exec as _ax
+
+            _rwait = _wait
+            if budget and budget > 0:
+                _rwait = min(_rwait, max(0.0, float(budget) - _elapsed))
+            if _rwait > 0:
+                _ax.wait_for_anchor_retries(_rwait)
+        except Exception:  # noqa: BLE001 — wait must never break delivery
+            pass
+    except Exception:  # noqa: BLE001 — wait must never break delivery
+        pass
+
+
+def _recover_orphan_anchor_swap(session_id: str) -> None:
+    """R16-2c (rider 16): POST-edge orphan recovery. A staged anchor swap
+    that is STILL pending when a delivery edge runs means no llm_execution
+    pass of the turn ever consumed it (hook seam miss — live: analyst A2
+    declared 'ask your higher self' ask staged at 17:47:22, zero anchor
+    events, 0 banners 0 rows). Consume the orphan and re-enter the anchor
+    with the staged payload copy through the R16-4 bounded retry worker:
+    the consult bills, ledgers, and its verdict parks for the earliest
+    delivery edge — never silently orphaned again. Never raises."""
+    try:
+        if not session_id:
+            return
+        from .. import anchor_exec as _ax
+
+        rec = _pending.pending_model_swap(session_id)
+        if not rec:
+            return
+        _payload = rec.get("payload")
+        _ep = rec.get("endpoint")
+        if not _payload or _ep is None:
+            _HUB_PORTS._log_route("POST", event_detail="anchor_orphan_unrecoverable",
+                       reason="no_payload" if not _payload else "no_endpoint",
+                       task_id=str(rec.get("task_id") or ""),
+                       session_id=session_id)
+            return
+        _HUB_PORTS._log_route("POST", event_detail="anchor_orphan_recovered",
+                   task_id=str(rec.get("task_id") or ""),
+                   route_id=str(rec.get("route_id") or ""),
+                   session_id=session_id)
+        _ax.retry_anchored_async(session_id, rec, copy.deepcopy(_payload),
+                                 _ep, base_timeout=300)
+    except Exception:  # noqa: BLE001 — recovery must never break delivery
+        logger.debug("orphan anchor swap recovery error", exc_info=True)
+

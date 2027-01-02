@@ -29,8 +29,11 @@ import logging
 import sys as _sys
 from typing import Any, Dict
 
+from ..core import telemetry as _telemetry
+from ..kernel.config import knobs as _knobs
 from ..kernel.contracts import ports as _ports
 from ..pipeline import orchestrate as _orchestrate
+from ..pipeline.route import pending as _pending
 from . import seam_llm_execution, seam_llm_request, seam_llm_output
 from . import seam_terminal_output
 
@@ -406,22 +409,16 @@ def _wire_complexity_level_port() -> None:
     _knobs.set_complexity_level_sources(_normalize_level, _load_anchor_chain)
 
 def _wire_hub_ports() -> None:
-    """Hand the 46 hub-seam adapters to gate/orchestration.py and to the seam
-    bodies (M04-07FB; M04-07G: harness may not IMPORT gate, so the module is
-    read out of sys.modules at CALL time — the `_hub()` pattern).
+    """Hand the 46 hub-seam adapters to the seam bodies (M04-07FB; M04-07H:
+    gate/orchestration.py is retired — a pure import-path alias that holds no
+    `_HUB_PORTS` global, so the setter goes straight to pipeline.orchestrate).
 
     ShownSha pattern: the consumers hold one module global (`_HUB_PORTS`) and
     this composition-root setter installs the adapters once at load time. No
     per-call argument; every adapter re-reads getattr(hub, name) at CALL time.
-    Orphan load (no gate/orchestration.py) wires the pipeline body only.
     """
-    seam = _HubSeam()
-    mod = _sys.modules.get(_ROOT_NAME + ".gate.orchestration")
-    if mod is not None:
-        mod.set_hub_ports(seam)
-    else:
-        from ..pipeline import orchestrate as _po
-        _po.set_hub_ports(seam)
+    from ..pipeline import orchestrate as _po
+    _po.set_hub_ports(_HubSeam())
 
 def _wire_shown_sha_port() -> None:
     """Composition-root wiring (r8 E16): hand the display edge to the injector.
@@ -459,15 +456,12 @@ def install_ports() -> None:
     _wire_anchor_chain_port()
     _wire_knob_sources()
 
-#: The names the hub's lazy export can serve (was `dir(orchestration)`): the
-#: pipeline body, the four seams and the two harness modules.
-_MOVABLE_ORCH_NAMES = tuple(sorted(
-    n for m in (_orchestrate, seam_llm_request, seam_llm_output,
-                seam_llm_execution, seam_terminal_output)
-    for n in dir(m) if not n.startswith("__") and n != "_hub"))
-
 _HUB_LOOKUP_MODULES = (_orchestrate, seam_llm_request, seam_llm_output,
                        seam_llm_execution, seam_terminal_output)
+
+#: Canonical owners beside the pipeline body / seams (M04-07H): the knob
+#: readers, the pending-swap rows and the route-log paths.
+_HUB_LOOKUP_STATIC = (_knobs, _pending, _telemetry)
 
 
 def hub_getattr(name: str):
@@ -476,24 +470,19 @@ def hub_getattr(name: str):
     attribute becomes real after first resolution (monkeypatch restore-safe:
     monkeypatch getattrs before setattr, which materializes the binding).
 
-    M04-07G: the names are gate/orchestration.py's (its delegating shims and
-    the knob/dispatcher wrappers it keeps for the patch surface) — read out of
-    sys.modules at CALL time, because harness may not IMPORT gate
-    (harness-no-upward). The pipeline body / seam / harness namespaces are the
-    fallback when gate/orchestration.py is not loaded. Retires in M04-07H.
+    M04-07H: gate/orchestration.py is retired — the lookup reads the canonical
+    owners directly: pipeline/orchestrate.py, the four seam modules, the nine
+    upward modules the composition root injects through set_upward_ports
+    (features/lanes/passes — harness may not import them, harness-no-upward),
+    kernel/config/knobs.py, pipeline/route/pending.py and core/telemetry.py,
+    then harness/hooks.py and this module itself.
     """
-    mod = _sys.modules.get(_ROOT_NAME + ".gate.orchestration")
     value = _MISSING
-    if mod is not None:
-        try:
-            value = getattr(mod, name)
-        except AttributeError:
-            value = _MISSING
-    if value is _MISSING:
-        for _m in _HUB_LOOKUP_MODULES + (_hooks(), _sys.modules[__name__]):
-            if hasattr(_m, name):
-                value = getattr(_m, name)
-                break
+    for _m in (_HUB_LOOKUP_MODULES + tuple(_UPWARD.values())
+               + _HUB_LOOKUP_STATIC + (_hooks(), _sys.modules[__name__])):
+        if hasattr(_m, name):
+            value = getattr(_m, name)
+            break
     if value is _MISSING:
         raise AttributeError(
             f"module {_ROOT_NAME!r} has no attribute {name!r}")

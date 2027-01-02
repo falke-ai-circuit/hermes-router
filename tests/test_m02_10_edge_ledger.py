@@ -57,7 +57,14 @@ LADDER_CONTRACTS = ("gate-no-api", "passes-no-api", "features-no-upward",
 # its two function-local detection late-binds (E1 attestation, E2 denial_class)
 # left core-no-layers (a counted ladder contract) and are restated under
 # pipeline-no-upward (not a ladder contract) — same two edges, same ids.
-DIRECT_UPWARD_EDGE_PIN = 8
+# M04-07H S5 step 7: 8 -> 2. The SIX `gate.registration -> api.*` E8 entries
+# on gate-no-api are BURNED with the retired gate/registration.py shim
+# (install_legacy_aliases moved to hermes_router/__init__.py; the six api
+# modules are the composition root's own binds). Remaining ladder entries:
+# the one passes.dispatcher_pre -> api.router_tools late-bind (E8) and the one
+# core.delivery_integrity -> gate.registration late-bind (E3, restated on
+# core-no-layers). A removed exemption means the pin must shrink.
+DIRECT_UPWARD_EDGE_PIN = 2
 
 EDGE_COMMENT_RE = re.compile(r"^#\s*edge:\s*(?P<id>[A-Za-z]+[0-9]+)\s*$")
 

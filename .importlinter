@@ -22,6 +22,11 @@
 #   Re-measured at 03b0a36 before this slice landed: 92 modules / 320 edges and
 #   exactly SEVEN direct upward edges (6 gate.registration -> api.*,
 #   1 passes.dispatcher_pre -> api.router_tools); features/lanes/core direct 0.
+#   M04-07H (S5 step 7): the six gate.registration -> api.* ignores are BURNED
+#   with the retired shim (install_legacy_aliases moved to the composition root
+#   hermes_router/__init__.py), so the ladder now carries TWO ignore entries:
+#   passes.dispatcher_pre -> api.router_tools (passes-no-api) and
+#   core.delivery_integrity -> gate.registration (core-no-layers, E3).
 #
 # Active NOW:
 [importlinter]
@@ -224,18 +229,16 @@ ignored_imports =
 # source/forbidden module are included by import-linter's own semantics, so
 # `hermes_router.gate` covers gate.registration and gate.orchestration.
 #
-# Two exemptions, both live direct edges proven by the S2 liveness mutations:
-#   gate.registration -> api.{commands, commands_config, commands_diag,
-#                              commands_runtime, config_writer, router_tools}
-#                                          the composition root's 6 handler binds
+# One exemption, a live direct edge proven by the S2 liveness mutations:
 #   passes.dispatcher_pre -> api.router_tools   one function-local late-bind
-# Every other direct upward edge is illegal. No third exemption exists.
+# Every other direct upward edge is illegal. No second exemption exists.
 #
-# R76-P4-S2b: the gate exemption is SIX PAIR-EXACT entries, not
-# `hermes_router.api.*`. The wildcard absorbed every present and future api
-# submodule: adding `api/newthing.py` + `from ..api import newthing` left the
-# contract KEPT with 7 ignored imports. The intent was always a fixed set of six
-# (gate/registration.py:32), so the config now enforces exactly that.
+# M04-07H (S5 step 7): the SIX `gate.registration -> api.*` E8 pair-exact
+# entries (R76-P4-S2b) are BURNED with the shim: gate/registration.py is
+# retired, its legacy-path alias install moved to hermes_router/__init__.py
+# (the composition root, which already imports the six api modules), so no
+# gate module imports api and the gate-no-api contract has ZERO ignores now.
+# A future `gate -> api` edge is red with no exemption — the burn is total.
 
 [importlinter:contract:gate-no-api]
 name = gate may not import api (direct)
@@ -243,19 +246,6 @@ type = forbidden
 source_modules = hermes_router.gate
 forbidden_modules = hermes_router.api
 allow_indirect_imports = True
-ignored_imports =
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.commands
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.commands_config
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.commands_diag
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.commands_runtime
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.config_writer
-    # edge: E8
-    hermes_router.gate.registration -> hermes_router.api.router_tools
 
 [importlinter:contract:passes-no-api]
 name = passes may not import api (direct)

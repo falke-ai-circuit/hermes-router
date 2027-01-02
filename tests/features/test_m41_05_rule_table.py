@@ -321,9 +321,11 @@ _LANE_BRANCH_RE = re.compile(
 
 
 def _post_handler_source():
-    src = open(os.path.join(PLUGIN_DIR, "gate", "orchestration.py"),
+    # M04-07H: the POST handler lives in harness/hooks.py (the M04-07G move);
+    # gate/orchestration.py is a retired import-path alias with no bodies.
+    src = open(os.path.join(PLUGIN_DIR, "harness", "hooks.py"),
                encoding="utf-8").read()
-    start = src.index("def on_transform_llm_output")
+    start = src.index("def on_transform_llm_output_guarded")
     nxt = src.find("\ndef ", start + 10)
     return src[start: nxt if nxt != -1 else len(src)]
 

@@ -50,13 +50,43 @@ from .api import router_tools  # noqa: F401
 # M04-07G (S5 step 6, E8): the registration body split into
 # harness/wiring.py (load-time composition: register, hub_getattr, the seven
 # port wirings) and harness/hooks.py (the hook-time delivery chain).
-# gate/registration.py is a thin sys.modules shim: it installs the P1
-# legacy-path aliases and aliases itself to harness/hooks.py.
-from .gate import registration as _registration  # noqa: E402,F401
+# M04-07H (S5 step 7): gate/registration.py is RETIRED. Its import path stays
+# a sys.modules alias to harness/hooks.py (registered here, the M04-02H
+# pattern) and the P1 legacy-path alias install moved HERE: the six api
+# modules it aliases are the six api surfaces this composition root already
+# imports (E8) — the six `gate.registration -> api.*` gate-no-api ignores are
+# burned with the shim.
+import sys  # noqa: E402
+
 from .gate import orchestration as _orchestration  # noqa: E402,F401
 from .gate import turn_close as _turn_close  # noqa: E402
 from .harness import hooks as _hooks  # noqa: E402
 from .harness import wiring as _wiring  # noqa: E402
+
+#: the retired gate/registration.py import path — one shared module object
+#: (`hermes_router.gate.registration.<name>` lands on harness/hooks.py), so
+#: importlib consumers and `from ..gate.registration import X` keep working.
+sys.modules.setdefault(__name__ + ".gate.registration", _hooks)
+
+
+def install_legacy_aliases(root_name: str) -> None:
+    """P1 legacy-path module aliases in sys.modules so EVERY import spelling
+    of the moved modules keeps working (package attrs, `import
+    hermes_router.X`, `from .X import Y`, monkeypatch string targets) — one
+    shared module object per module (conftest Trap 5: single-namespace
+    discipline). Registered at hub import, not lazily, so even attribute
+    access before first use resolves identically. M04-07H (S5 step 7): moved
+    from the retired gate/registration.py; the six api modules are the binds
+    this composition root already holds.
+    """
+    for _m in (canonical, config_access, decisions,
+               session_store, state, telemetry, usage_ledger, config_writer,
+               commands, commands_config, commands_diag, commands_runtime,
+               router_tools):
+        sys.modules.setdefault(f"{root_name}.{_m.__name__.rsplit('.', 1)[-1]}", _m)
+
+
+install_legacy_aliases(__name__)
 
 # E8 composition root: the api surfaces and the gate turn-close hook are handed
 # to the wiring from HERE — harness may not import api/gate (harness-no-upward).
@@ -154,6 +184,7 @@ _wiring.set_upward_ports({
     "builtins": _l_builtins,
     "consult": _l_consult,
     "dispatcher_pre": _p_dispatcher_pre,
+    "dispatcher_post": _dispatcher_post,
 })
 
 # the seven composition-root port wirings, once per load

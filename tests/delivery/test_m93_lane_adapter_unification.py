@@ -153,7 +153,7 @@ def test_b3_unc_pick_banner_level_is_the_line_only(monkeypatch):
 
 
 def test_b4_one_reason_vocabulary():
-    src = open(os.path.join(PLUGIN_DIR, "gate", "registration.py"),
+    src = open(os.path.join(PLUGIN_DIR, "harness", "hooks.py"),
                encoding="utf-8").read()
     assert "def _render_display_pick(" not in src
     assert src.count("def _lane_display_pick(") == 1

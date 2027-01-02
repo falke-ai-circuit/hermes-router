@@ -75,8 +75,10 @@ WRAPPER_RECEIVERS = {
     # provenance_footer.enabled(), frames.higher_self_integration_frame()
     "_config_section": {"provenance_footer.py", "frames.py"},
     # the decision block readers: decision.py, passes/dispatcher_knobs.py inbox
+    # M04-07H S5 step 7: gate/orchestration.py retired; _decision_wait_before_consume
+    # (the `post_worker_wait` HOLD read) moved to pipeline/orchestrate.py
     "_cfg": {"decision.py", "passes/dispatcher_knobs.py",
-             "gate/orchestration.py", "decision_midturn.py"},
+             "pipeline/orchestrate.py", "decision_midturn.py"},
 }
 
 # Held back by board rows this gate may NOT declare (C3 is BLOCKED on them, so
@@ -86,7 +88,7 @@ WRAPPER_RECEIVERS = {
 HOLD_UNDECLARED_READS = {
     # M03-12: B7 pre_render_frame_style declared; B11 decision.level reads canonical
     # decision_head.level / decision.level (both schema rows) — pins shrank.
-    ("gate/orchestration.py", "post_worker_wait"): "HOLD row (owned by others)",
+    ("pipeline/orchestrate.py", "post_worker_wait"): "HOLD row (owned by others)",  # M04-07H: moved with _decision_wait_before_consume from gate/orchestration.py
 }
 
 # The dynamic config-path joins this gate can see at M25-02. Each entry is the
@@ -432,8 +434,8 @@ def test_selfcheck_wrapper_receivers_are_file_scoped(tmp_path):
     a no-op and the static green above would still print."""
     (tmp_path / "element_citation.py").write_text(       # in WRAPPER_RECEIVERS
         "S = _section().get('made.up.key')\n", encoding="utf-8")
-    (tmp_path / "gate").mkdir()
-    (tmp_path / "gate" / "orchestration.py").write_text(
+    (tmp_path / "pipeline").mkdir()
+    (tmp_path / "pipeline" / "orchestrate.py").write_text(
         "W = _dw._cfg().get('made.up.key')\n", encoding="utf-8")
     (tmp_path / "unmapped.py").write_text(
         "X = _section().get('made.up.key')\n", encoding="utf-8")
@@ -442,7 +444,7 @@ def test_selfcheck_wrapper_receivers_are_file_scoped(tmp_path):
     assert ("element_citation.py", "made.up.key") in seen, (
         "_section() in a mapped module must be scanned"
     )
-    assert ("gate/orchestration.py", "made.up.key") in seen, (
+    assert ("pipeline/orchestrate.py", "made.up.key") in seen, (
         "_<mod>._cfg() in the mapped _cfg files must be scanned"
     )
     assert ("unmapped.py", "made.up.key") not in seen, (

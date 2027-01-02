@@ -370,7 +370,7 @@ def test_carry_symbols_absent():
     for name in ("append_banner", "merge_decision_banner",
                  "merge_frontier_banner", "settle_decision_banner"):
         assert not hasattr(db, name), name
-    src = open(os.path.join(PLUGIN_DIR, "gate", "registration.py")).read()
+    src = open(os.path.join(PLUGIN_DIR, "harness", "hooks.py")).read()
     assert "delivery_banner_carried" not in src
 
 

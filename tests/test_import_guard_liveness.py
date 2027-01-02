@@ -193,43 +193,45 @@ def test_every_contract_fails_on_a_real_violation(tmp_path_factory):
 
 @pytest.mark.skipif(LINTER is None, reason="lint-imports is not installed")
 def test_gate_exemption_is_pair_exact_not_a_wildcard(tmp_path_factory):
-    """A SEVENTH api submodule bound at the exemption site must break the contract.
+    """M04-07H (S5 step 7): the gate contract has ZERO exemptions now.
 
-    The battery above proves the gate contract is load-bearing, but its probe
-    spells `from ..api import routes` -- a name that is not a submodule, so grimp
-    records it against `hermes_router.api` itself. That probe would stay BROKEN
-    even under the old `hermes_router.api.*` wildcard, so it cannot detect the
-    regression this test exists for: reinstating the wildcard silently absorbs
-    any present or future api submodule.
+    The six `gate.registration -> api.*` pair-exact exemptions (E8) BURNED with
+    the retired gate/registration.py shim — install_legacy_aliases and its six
+    api binds moved to hermes_router/__init__.py (the composition root, which
+    already imports the six api modules). So the control run prints the gate
+    contract KEPT with no ignored imports, and a real `api` submodule bound
+    from a gate module must break it: the contract is load-bearing with nothing
+    left to absorb a new edge.
     """
     tmp_parent = tmp_path_factory.mktemp("import_guard_pairs")
     copy = _copy_tree(tmp_parent)
 
     control = _run(tmp_parent)
     assert control.returncode == 0, control.stdout + control.stderr
-    assert "gate may not import api (direct) KEPT (6 ignored imports)" in control.stdout, (
-        "the six pair-exact exemptions no longer match six live edges\n"
+    assert "gate may not import api (direct) KEPT\n" in control.stdout, (
+        "the gate contract is no longer exemption-free (the six E8 entries must "
+        "stay burned with the retired gate/registration.py)\n"
         + control.stdout + control.stderr)
 
-    # A real module under api/ (not a made-up name) plus a bind at the exact
-    # module the six exemptions describe.
+    # A real module under api/ (not a made-up name) plus a bind from a gate
+    # module: with zero exemptions the contract must break, naming the edge.
     (copy / "api" / "newthing.py").write_text("VALUE = 1\n", encoding="utf-8")
-    registration = copy / "gate" / "registration.py"
-    original = registration.read_bytes()
+    gate_mod = copy / "gate" / "orchestration.py"
+    original = gate_mod.read_bytes()
     try:
-        with open(registration, "a", encoding="utf-8") as handle:
-            handle.write("\nfrom ..api import newthing  # seventh-bind probe\n")
+        with open(gate_mod, "a", encoding="utf-8") as handle:
+            handle.write("\nfrom ..api import newthing  # gate api-bind probe\n")
         result = _run(tmp_parent)
     finally:
-        registration.write_bytes(original)
+        gate_mod.write_bytes(original)
         (copy / "api" / "newthing.py").unlink()
 
     combined = result.stdout + result.stderr
     assert result.returncode == 1, (
-        "a seventh real api submodule was absorbed silently -- the exemption is "
-        f"a wildcard again (exit {result.returncode})\n{combined}")
-    assert "gate may not import api (direct) BROKEN (6 ignored imports)" in combined, (
-        "the gate contract did not break on the seventh bind\n" + combined)
+        "a real api submodule was absorbed silently — the gate contract is "
+        f"not load-bearing (exit {result.returncode})\n{combined}")
+    assert "gate may not import api (direct) BROKEN" in combined, (
+        "the gate contract did not break on the api bind\n" + combined)
     assert "api.newthing" in combined, (
         "the broken edge does not name the new submodule\n" + combined)
 
