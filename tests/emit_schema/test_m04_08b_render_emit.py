@@ -173,7 +173,13 @@ def test_envelope_object_and_render_emit_share_the_common_id(monkeypatch):
 
 def test_anchor_exec_notes_the_actual_answer_for_the_display(monkeypatch):
     from hermes_router import anchor_chain, anchor_exec
+    from hermes_router.core import state as _state
     from hermes_router.pipeline.route import pending as _pend
+
+    # the write site and the display edge read the turn from the same state
+    # counter (M04-08D turn scoping): pin it to the fixture's TURN_ID
+    monkeypatch.setattr(_state, "current_turn_id_or_none",
+                        lambda _sid: TURN_ID)
 
     rec = {
         "task_id": "t-m0408b",
@@ -204,3 +210,66 @@ def test_anchor_exec_notes_the_actual_answer_for_the_display(monkeypatch):
     sec = _pick(monkeypatch, "envelope", with_pair=False)["section"]
     assert fr.RENDER_EMIT_SECTION in sec
     assert "frontier full answer line one" in sec
+
+
+# --------------------------------------------------------------------------- #
+# M04-08D (M04-08C gate F1): the render pair is TURN-scoped
+# --------------------------------------------------------------------------- #
+
+def test_later_turn_with_no_fresh_consult_emits_no_render_emit(monkeypatch):
+    """A pair noted at turn 7 must not render on turn 9 with no new consult."""
+    sec7 = _pick(monkeypatch, "envelope")["section"]
+    assert fr.RENDER_EMIT_SECTION in sec7
+    assert "frontier full answer line one" in sec7
+
+    # next turn: NEW material, NO new consult/pair
+    monkeypatch.setattr(pre_render, "_turn_id", lambda _sid: TURN_ID + 2)
+    pre_render.note_lane_material(SESSION, "frontier",
+                                  "\u258c**TAKE** t9\n\u258c**BODY**\nt9\n",
+                                  trigger="orientation")
+    sec9 = reg._lane_display_pick(MAIN_BODY, {"action": "deliver"},
+                                  SESSION, "frontier")["section"]
+    assert fr.ENVELOPE_SECTION in sec9
+    assert fr.RENDER_EMIT_SECTION not in sec9
+    assert "frontier full answer line one" not in sec9
+    assert "route %s" % ROUTE_ID not in sec9
+    assert '"route_id": "%s"' % ROUTE_ID not in sec9
+
+
+def test_a_fresh_consult_on_the_new_turn_emits_again(monkeypatch):
+    _pick(monkeypatch, "envelope")
+    monkeypatch.setattr(pre_render, "_turn_id", lambda _sid: TURN_ID + 2)
+    fc.note_render_pair(SESSION, route_id="r-turn9", turn_id=TURN_ID + 2,
+                        answer="TURN NINE ANSWER\n", ask="ask9",
+                        kind="orientation", model="m9", trigger="orientation")
+    pre_render.note_lane_material(SESSION, "frontier",
+                                  "\u258c**TAKE** t9\n\u258c**BODY**\nt9\n",
+                                  trigger="orientation")
+    sec9 = reg._lane_display_pick(MAIN_BODY, {"action": "deliver"},
+                                  SESSION, "frontier")["section"]
+    assert fr.RENDER_EMIT_SECTION in sec9
+    assert "TURN NINE ANSWER" in sec9
+    assert "turn %d" % (TURN_ID + 2) in sec9
+
+
+def test_unknown_turn_never_pairs_a_stored_render(monkeypatch):
+    """Turn 0 = unknown = no pairing proof: the pair is dropped, not shown."""
+    _pick(monkeypatch, "envelope")  # material + pair noted at TURN_ID
+    # the session's turn counter is unknowable at display time (0)
+    monkeypatch.setattr(pre_render, "_turn_id", lambda _sid: 0)
+    picked = reg._lane_display_pick(MAIN_BODY, {"action": "deliver"},
+                                    SESSION, "frontier")
+    sec = picked["section"]
+    # the turn-bound material store itself answers no_material at turn 0
+    # (M58-01), so nothing is shown at all — and certainly no render emit
+    assert picked["reason"] in ("appended", "no_material")
+    assert fr.RENDER_EMIT_SECTION not in sec
+    assert "frontier full answer line one" not in sec
+    assert '"route_id": "%s"' % ROUTE_ID not in sec
+
+
+@pytest.mark.parametrize("mode", ["banner", "render"])
+def test_turn_scoped_levels_still_emit_neither(monkeypatch, mode):
+    picked = _pick(monkeypatch, mode)
+    assert fr.ENVELOPE_SECTION not in picked["section"]
+    assert fr.RENDER_EMIT_SECTION not in picked["section"]

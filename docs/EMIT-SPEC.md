@@ -395,6 +395,12 @@ reads it via the upward `consult` module; `frame.emit(..., render=pair)`
 appends the section. Below `envelope` (banner / render / off) neither the
 ENVELOPE EMIT nor the RENDER EMIT is emitted.
 
+TURN-SCOPED (M04-08D, M04-08C gate F1): the display edge compares the pair's
+`turn_id` with the session's current turn (`pre_render._turn_id(session)`) and
+drops the pair on any disagreement — an earlier turn's answer never renders on
+a later turn with no fresh consult. Turn 0 (unknown) is no pairing proof
+(M58-01) and drops the pair too.
+
 OPERATOR-ONLY: the RENDER EMIT is built on the display edge only — the carrier
 (`pipeline/emit/inject.py`) never calls `frame.emit` and never reads the
 render pair, so lane prompt bytes are unchanged.

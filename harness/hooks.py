@@ -1634,6 +1634,17 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
             if str(lane or "").strip().lower() == "frontier":
                 _fconsult = _up("consult")
                 _pair = dict(_fconsult.read_render_pair(str(session_id or "")) or {})
+                # M04-08D (M04-08C gate F1): the pair is TURN-scoped. A pair
+                # noted on an earlier turn must never render on this one:
+                # compare its turn_id with the session's current turn and drop
+                # it on any disagreement. Turn 0 = unknown = no pairing proof
+                # (M58-01: unknown never equals a stored turn).
+                from .. import pre_render as _prer_t
+
+                _cur_turn = int(_prer_t._turn_id(str(session_id or "")) or 0)
+                if not (_cur_turn > 0
+                        and int(_pair.get("turn_id") or 0) == _cur_turn):
+                    _pair = {}
         except Exception:  # noqa: BLE001 — a missing pair never costs the envelope
             _pair = {}
         return RENDER_SECTION_SEP + _frame.emit(
