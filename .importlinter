@@ -370,6 +370,23 @@ ignored_imports =
     # edge: C39
     hermes_router.pipeline.orchestrate -> hermes_router.features.detection.structural
 
+# M04-07FE S5 step 5e: the seam layer may reach DOWN (pipeline bodies, kernel
+# ports) and must never reach UP. Mirrors pipeline-no-upward's direct-edge
+# shape; descendants of hermes_router.harness (seam_*.py, wiring.py, hooks.py)
+# are included by import-linter's own semantics. Measured at this commit: the
+# four seam modules import only pipeline.orchestrate, so no ignored_imports.
+[importlinter:contract:harness-no-upward]
+name = harness may not import api/gate/passes/features/lanes (direct)
+type = forbidden
+source_modules = hermes_router.harness
+forbidden_modules =
+    hermes_router.api
+    hermes_router.gate
+    hermes_router.passes
+    hermes_router.features
+    hermes_router.lanes
+allow_indirect_imports = True
+
 [importlinter:contract:core-no-layers]
 name = core may not import api/gate/passes/features/lanes (direct)
 type = forbidden
