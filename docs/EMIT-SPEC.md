@@ -34,7 +34,8 @@ line (`features/banners/turn_record.py::_render_cells`).
 - There is no length knob. `render` means the COMPLETE material — never
   truncated, never reflowed (`shown_chars == render_chars == len(material)`).
 - Per-lane knob table in code: `pre_render.LANE_LEVEL_KNOBS` +
-  `pre_render.RENDER_DISPLAY_MODES` + `gate/registration.py::LANE_DISPLAY_SPECS`.
+  `lanes/uncensored/knobs.RENDER_DISPLAY_MODES:135` + `harness/hooks.py::LANE_DISPLAY_SPECS:1696`
+  (both readable through the `pre_render` re-export shim).
 
 ## 2. The frame
 
@@ -214,7 +215,7 @@ the header are NOT part of the material and are not injected.
 
 ## 6. Pick → emit, reasons, rows
 
-One picker for every lane — `gate/registration.py::_lane_display_pick(body,
+One picker for every lane — `harness/hooks.py::_lane_display_pick(body,
 decision, session_id, lane)`:
 
 | field | value |
@@ -264,10 +265,10 @@ separate small commit with the suite green.
 | # | What | Why it is legacy | Action |
 |---|------|------------------|--------|
 | 1 | `pointer` / `parallel` in fleet `config.yaml` | retire vocabulary; unknown → off, so leaving them silently turns every lane off | **OPEN (unverified in repo)** — fleet config is outside this repo; verify before relying on it. Set each knob to an explicit `off \| banner \| render` as part of the rollout |
-| 2 | `_render_display_for` + `_render_display_row` (uncensored-only twins of `_lane_display_for` / `_lane_display_row`) | two emit paths for one contract | **OPEN** — measured at 80c580f: both live at `gate/registration.py:1690` and `:1511` (called at `:628`); one loop over `LANE_DISPLAY_SPECS` still to do |
+| 2 | `_render_display_for` + `_render_display_row` (uncensored-only twins of `_lane_display_for` / `_lane_display_row`) | two emit paths for one contract | **OPEN** — measured at 848cd1e: both live at `harness/hooks.py:1873` and `:1661` (called at `:674`); one loop over `LANE_DISPLAY_SPECS` still to do |
 | 3 | `RENDER_OPEN_BANNER` / `RENDER_CLOSE_BANNER` / `_render_section_text` | replaced by the framed block | **DONE** — measured: no definitions remain in code (`tests/delivery/test_m70_render_display.py:562` pins `_render_section_text` absent) |
-| 4 | `debug_banner.debug_banner_level()` 0..3 ladder + `record_turn(knob_level=…)` | second, older "levels" axis that the per-lane `off\|banner\|render` replaces; BANNER-SPEC §4 describes it | **OPEN** — measured: `debug_banner.py:91` still returns 0..3 (bool true→1/false→0); BANNER-SPEC §4 now points here |
-| 5 | `pre_render._ENV` / `note_envelope` / `read_envelope` | old single-slot envelope store, superseded by the unified lane-material store `_LANE_MATERIAL` (`note_lane_material` / `read_lane_material`) | **OPEN** — measured: `_ENV`, `note_envelope:816`, `read_envelope:858` still live in `pre_render.py` |
+| 4 | `debug_banner.debug_banner_level()` 0..3 ladder + `record_turn(knob_level=…)` | second, older "levels" axis that the per-lane `off\|banner\|render` replaces; BANNER-SPEC §4 describes it | **OPEN** — measured at 848cd1e: `pipeline/emit/banner.py::debug_banner_level:94` still returns 0..3 (bool true→1/false→0); `debug_banner.py` is a 91 L re-export shim; BANNER-SPEC §4 now points here |
+| 5 | `pre_render._ENV` / `note_envelope` / `read_envelope` | old single-slot envelope store, superseded by the unified lane-material store `_LANE_MATERIAL` (`note_lane_material` / `read_lane_material`) | **OPEN** — measured at 848cd1e: `_ENV` at `lanes/uncensored/knobs.py:291`; `lanes/uncensored/lane.py::note_envelope:294`, `lanes/uncensored/lane.py::read_envelope:336` (reachable through the `pre_render` shim) |
 | 6 | plugin.yaml knobs `assimilation_placement`, `assimilation_frame_wording` | description says "not read by current code" | **DONE** — measured: neither key appears in `plugin.yaml` or `core/schema.py` |
 | 7 | `reask.py` + `reask_main` knob | re-ask retired by owner ruling | **OPEN** — measured: `reask.py` exists and `reask_main` is in `plugin.yaml:98` |
 | 8 | `echo_guard.strip_advisory_echo` advisory-tail cut (`_JSON_TAIL_RE`, `_POV_SECTION_RE`, `_ADVISORY_JSON_KEYS`, `_SCRUB_TOKENS`) inside a render block | it cuts from the first `povs`/`synthesis`/`adversarial` key to EOF — a frontier material legitimately contains those words | **OPEN** — measured: all four symbols and `strip_advisory_echo:428` still live in `echo_guard.py` |
@@ -314,7 +315,7 @@ reader is SHOWN and the block main is INJECTED with.
   `emit_fields.py`) and `adapter_payload` (opaque — never read by main, never
   rendered).
 - `render_envelope(env)` returns `env["block"]` — the ONE rendered form. The
-  display edge (`gate/registration.py::_lane_section_text`) and the unified
+  display edge (`harness/hooks.py::_lane_section_text:1553`) and the unified
   injector (`pipeline/emit/inject.py`) both call it, so shown bytes
   == injected bytes BY CONSTRUCTION (M104 invariant).
 
