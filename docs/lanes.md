@@ -20,11 +20,11 @@ The dataclass now carries eight fields (`lanes/registry.py:87-107`):
 | `commands_switch` | `/router` switch mapping | Optional[Dict[str, str]] |
 | `valid` | route-lane validity flag | bool |
 | `contract` | `LaneContract`: closed `kind` in `gate|consult|audit|advisory` + `pre_question`/`post_question` (required for `gate`) | Optional[LaneContract] |
-| `seams` | ordered seam ids the lane participates in; closed vocabulary `SEAM_IDS = ("PRE","MID","POST")` (`lanes/registry.py:114`) | tuple |
+| `seams` | ordered seam ids the lane participates in; closed vocabulary `SEAM_IDS = ("PRE","MID","POST")` (`kernel/contracts/lane.py::SEAM_IDS:108`; `lanes/registry.py` is a sys.modules alias to `kernel/contracts/lane.py`) | tuple |
 
 `CONTRACT_KINDS = ("gate", "consult", "audit", "advisory")` is a closed
-vocabulary (`lanes/registry.py:120`); `_GATE_FIELDS = ("pre_question",
-"post_question")` (`:124`). Registration is import-time fail-loud (duplicate
+vocabulary (`kernel/contracts/lane.py::CONTRACT_KINDS:113`); `_GATE_FIELDS = ("pre_question",
+"post_question")` (`:116`). Registration is import-time fail-loud (duplicate
 id = ValueError); builtins registration order = the original
 VALID_ROUTE_LANES order.
 
@@ -43,16 +43,16 @@ VALID_ROUTE_LANES order.
 - markers: "Your uncensored response", "UNCENSORED-ROUTER INJECTION",
   "recorded turn"
 - Behavior: PRE claims the turn-keyed render slot via
-  `pre_render.run_pre_render:1400` and stages a substance-frame render through
+  `lanes/uncensored/render.run_pre_render:110` and stages a substance-frame render through
   the ordered `chain:` (primary -> fallback, first success wins; bounded tool
-  loop `unc_tools.run_loop:406` when `unc_lane_tools > 0`), injects it as a
+  `lanes/uncensored/tools.run_loop:406` when `unc_lane_tools > 0`), injects as a system
   notes the render as lane material (`pre_render.inject_render` is note-only
   since v6.34.0; the ONE carrier is built by
   `pipeline/emit/inject.py::inject_turn_emit`), records lane
-  material (`note_lane_material:607`) and the render
+  material (`lanes/uncensored/lane.note_lane_material:523`) and the render
   (`render_inbox.record_render`).
   POST **never swaps**: the delivery decision has no replace arm
-  (`core/delivery_decision.py:31`). The render is injected at PRE only; POST
+  (`pipeline/deliver.py:30`). The render is injected at PRE only; POST
   emits the assimilation block + optional lane display per
   `render_display: off|banner|render` (EMIT-SPEC). Chain failure -> the
   unaudited response delivers as-is.
@@ -69,8 +69,8 @@ VALID_ROUTE_LANES order.
   switch: `frontier` -> `complexity.enabled`
 - phrases: DECLARED_USER_PHRASES (explicit intent only — no prose
   mind-reading); execution rides the staged consult record
-  (`router_core.pending_model_swap:2100` -> consumed at
-  `on_llm_execution:4789`)
+  (`pipeline/route/pending.pending_model_swap:287` -> consumed at
+  `harness/seam_llm_execution.py:16`, body `pipeline/orchestrate.py::execution_body:5938`)
 - markers: "HIGHER-SELF ORIENTATION TURN"
 - Behavior: ONE per-call anchored consult to the frontier anchor on complex
   asks (2-stage classification, plus router-owned struggle signals); the
@@ -100,8 +100,8 @@ VALID_ROUTE_LANES order.
 - Behavior: POST audit gate (closure / every-N substantive turns / >=3 tool
   calls) -> sync frontier consult (45s budget, fail-open) -> optional
   full-frontier revision pass -> deliver. The verdict is stashed in-process
-  for next-turn injection (`completion_audit.stash_verdict:1140` /
-  `consume_verdict:1157`; `_PENDING`, TTL-bounded, lost on gateway bounce).
+  for next-turn injection (`completion_audit.stash_verdict:1135` /
+  `consume_verdict:1269`; `_PENDING`, TTL-bounded, lost on gateway bounce).
   Display per `frontier_consult_display`.
 
 ## decision — precedent-qualified advisory (dark by default)
@@ -109,8 +109,8 @@ VALID_ROUTE_LANES order.
 - id: `decision` · contract: `advisory` (`lanes/builtins.py:162`) · seams:
   `PRE`, `MID` · no sentinel markers
 - MID seams: `transform_terminal_output` ->
-  `decision_midturn.on_terminal_output:671` (fork detection); `post_tool_call`
-  -> `decision_midturn.on_post_tool_call:2378` (reflex, every tool).
+  `decision_midturn.on_terminal_output:666` (fork detection); `post_tool_call`
+  -> `decision_midturn.on_post_tool_call:2703` (reflex, every tool).
 - Behavior: precedent mining (`decision_miner`) + confidence ladder
   (`confidence_threshold` 0.5 default); advisories are non-binding envelopes
   delivered via the parked-banner path (`lane="decision"`), tagged

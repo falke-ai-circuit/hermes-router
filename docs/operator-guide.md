@@ -57,7 +57,7 @@ per-lane display knobs default `off`.
   values `off | banner | render`, default `off`). With `off` (default) there
   is no visible router marker in the body; provenance lives in the route log,
   not the message. With `render` the appended block shows the exact material
-  the lane injected (`pre_render.read_lane_material:670`, turn-bound) — never
+  the lane injected (`lanes/uncensored/lane.read_lane_material:108`, turn-bound) — never
   truncated, no length knob. A turn that injected several blocks on one lane
   accumulates up to 4 blocks / 4000 chars and renders each block.
 - Route decisions log to the route log (default `<profile>/uncensored-router.log`,
@@ -111,7 +111,7 @@ Fail-open is silent by design — the turn always delivers. Signs to check:
 | `render_history_chars` | 4000 | conversation-history block ceiling for the render prompt; 0 = off |
 | `render_prev_chars` | 0 (off) | prior-render material block ceiling; 0 = off (read directly from the section) |
 | `unc_template` | false | append the RENDER/1 render contract block to the render payload (read directly from the section) |
-| `unc_lane_tools` | 0 | max unc-lane tool-loop steps (`unc_tools.run_loop:406`); 0 = off |
+| `unc_lane_tools` | 0 | max unc-lane tool-loop steps (`lanes/uncensored/tools.run_loop:406`); 0 = off |
 | `unc_lane_tools_workdir` | `/opt/data/tmp/unc_tools` | root dir for unc-lane tool workdirs |
 | `unc_lane_tools_output_chars` | 4000 | per tool-result truncation limit |
 | `post_banner_cap_per_run` | 3 | max POST banners per run |
