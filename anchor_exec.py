@@ -3212,6 +3212,34 @@ def maybe_execute_anchored(session_id: str, api_kwargs: Dict[str, Any]
             notes=(_pov_meta or {}).get("notes") or None,
             consult_kind=kind,
         )
+        # M04-08B: note the RENDER PAIR for the operator display at level
+        # `envelope` — the request the lane was sent (`_req_ask`) and the
+        # ACTUAL answer it returned (`content`, taken BEFORE the R34-7
+        # advisory cap below and before the display edge's field composition:
+        # those drop the answer text the operator asked to see). Paired with
+        # the lane's EMIT-ENVELOPE/2 object by route_id + turn_id. Never
+        # breaks the consult.
+        try:
+            _pair_turn = 0
+            try:
+                from .core import state as _st_pair
+
+                _pair_turn = int(
+                    _st_pair.current_turn_id_or_none(str(session_id or "")) or 0)
+            except Exception:  # noqa: BLE001 — an unknown turn never blocks the note
+                _pair_turn = 0
+            _consult.note_render_pair(
+                str(session_id or ""),
+                route_id=str(rec.get("route_id")
+                             or getattr(decision_like, "route_id", "") or ""),
+                turn_id=_pair_turn,
+                answer=str(content or ""),
+                ask=str(locals().get("_req_ask") or ""),
+                kind=str(kind or ""),
+                model=str(getattr(endpoint, "model", "") or ""),
+                trigger=str(rec.get("reason") or ""))
+        except Exception:  # noqa: BLE001 — a display note never breaks the consult
+            pass
         # R34-7: an execution-shaped turn must still get its work product —
         # the orientation envelope is ADVISORY context, never the answer.
         try:

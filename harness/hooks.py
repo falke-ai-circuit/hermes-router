@@ -1625,11 +1625,25 @@ def _lane_section_text(lane: str, material: str, spec: Dict[str, str],
     if str(display_mode or "").strip().lower() == "envelope":
         # M03-11 E5: the envelope level renders block + EMIT-ENVELOPE/2 object
         # (operator-only; the carrier path never calls frame.emit).
+        # M04-08B: beside it, the RENDER EMIT — the frontier lane's ACTUAL
+        # answer (frame.render_emit, EMIT-RENDER/1) — paired with the envelope
+        # object by the common id (route_id + turn_id) read from the render
+        # pair anchor_exec noted the moment the consult returned.
+        _pair: dict = {}
+        try:
+            if str(lane or "").strip().lower() == "frontier":
+                _fconsult = _up("consult")
+                _pair = dict(_fconsult.read_render_pair(str(session_id or "")) or {})
+        except Exception:  # noqa: BLE001 — a missing pair never costs the envelope
+            _pair = {}
         return RENDER_SECTION_SEP + _frame.emit(
             "envelope", material, banner_line, header, lane=str(lane or ""),
             ctx={"session_id": str(session_id or ""), "shown": True,
                  "injected": True,
-                 "trigger": str((spec or {}).get("event") or "")})
+                 "trigger": str((spec or {}).get("event") or ""),
+                 "route_id": str(_pair.get("route_id") or ""),
+                 "turn_id": int(_pair.get("turn_id") or 0)},
+            render=_pair or None)
     return RENDER_SECTION_SEP + _frame.lane_block(material, banner_line, header)
 
 

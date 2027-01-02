@@ -370,3 +370,31 @@ newest block is never dropped.
 For a live proof: enable a lane display knob at `render`, fire one turn, and
 compare the `◇lane:<id>:<sha8>` blocks inside the request with the shown
 section — the block bytes are identical (only carrier header/frame differ).
+
+
+## 11. EMIT-RENDER/1 — the RENDER EMIT at level `envelope` (M04-08B)
+
+At display level `envelope` a frontier lane trigger sends the session BOTH
+sides of the lane, so the operator sees what was sent to the lane and what the
+lane answered:
+
+- **ENVELOPE EMIT** — `HERMES-ROUTER EMIT-ENVELOPE/2` + its object (above),
+  now carrying the pairing keys `route_id` and `turn_id` (the render pair's).
+- **RENDER EMIT** — `HERMES-ROUTER EMIT-RENDER/1` + the lane's ACTUAL answer
+  (`features/banners/frame.py::render_emit`): the complete answer text, framed
+  (bar first on every line), closing with one meta line
+  `**HERMES-ROUTER EMIT-RENDER/1** · lane <lane> · route <route_id> ·
+  turn <turn_id> · model <model> · chars <N>`.
+
+Source of the answer: `anchor_exec.maybe_execute_anchored` notes the render
+pair (`lanes/frontier/consult.py::note_render_pair` — the request ask, the
+answer text taken BEFORE the R34-7 advisory cap, route_id, turn_id, kind,
+model) the moment the consult returns. The display edge
+(`harness/hooks.py::_lane_section_text`, envelope branch, frontier lane only)
+reads it via the upward `consult` module; `frame.emit(..., render=pair)`
+appends the section. Below `envelope` (banner / render / off) neither the
+ENVELOPE EMIT nor the RENDER EMIT is emitted.
+
+OPERATOR-ONLY: the RENDER EMIT is built on the display edge only — the carrier
+(`pipeline/emit/inject.py`) never calls `frame.emit` and never reads the
+render pair, so lane prompt bytes are unchanged.

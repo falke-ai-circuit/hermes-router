@@ -27,6 +27,14 @@ _CONSULT_RESULTS: Dict[str, Dict[str, Any]] = {}
 _CONSULT_RESULTS_MAX = 32
 _CONSULT_LOCK = threading.Lock()
 
+# M04-08B: the frontier RENDER PAIR — what the lane was sent and the ACTUAL
+# answer it returned — for the operator display at level `envelope`, where the
+# EMIT-RENDER/1 section shows it beside the lane's EMIT-ENVELOPE/2 object.
+# One record per session (overwrite); the display edge reads the last one.
+_RENDER_PAIRS: Dict[str, Dict[str, Any]] = {}
+_RENDER_PAIRS_MAX = 32
+_RENDER_LOCK = threading.Lock()
+
 # E13: EnvelopeBuild port — module global + setter (ShownSha pattern).
 _ENVELOPE_BUILD: Optional[ports.EnvelopeBuild] = None
 
@@ -40,10 +48,15 @@ def set_envelope_build_port(port: Optional[ports.EnvelopeBuild]) -> None:
 
 
 def reset_state() -> None:
-    """Tests-only: clear the stored consult envelopes."""
+    """Tests-only: clear the stored consult envelopes + render pairs."""
     try:
         with _CONSULT_LOCK:
             _CONSULT_RESULTS.clear()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        with _RENDER_LOCK:
+            _RENDER_PAIRS.clear()
     except Exception:  # noqa: BLE001
         pass
 
@@ -191,3 +204,60 @@ def take_consult_result(route_id: str) -> Optional[Dict[str, Any]]:
             return _CONSULT_RESULTS.pop(route_id or "", None)
     except Exception:  # noqa: BLE001
         return None
+
+
+# --------------------------------------------------------------------------- #
+# M04-08B — the RENDER PAIR (what the lane was sent + what it ANSWERED)
+# --------------------------------------------------------------------------- #
+
+def note_render_pair(session_id: str, *, route_id: str = "", turn_id: int = 0,
+                     answer: str = "", ask: str = "", kind: str = "",
+                     model: str = "", trigger: str = "") -> None:
+    """Record ONE frontier render pair for the operator display at level
+    `envelope`: the request the lane was sent (`ask`) and the ACTUAL answer it
+    returned (`answer`), under the common id (`route_id` + `turn_id`).
+
+    Called by `anchor_exec.maybe_execute_anchored` the moment the consult
+    returns — the ONE site where the raw answer exists (the material the
+    display edge renders is the composed advisory, capped on exec turns, so
+    the answer text never rides it). Keyed by session; one record per turn.
+    Never raises.
+    """
+    try:
+        sid = str(session_id or "")
+        if not sid:
+            return
+        rec = {
+            "schema": "EMIT-RENDER/1",
+            "lane": "frontier",
+            "session_id": sid,
+            "route_id": str(route_id or ""),
+            "turn_id": int(turn_id or 0),
+            "answer": str(answer or ""),
+            "ask": str(ask or ""),
+            "kind": str(kind or ""),
+            "model": str(model or ""),
+            "trigger": str(trigger or ""),
+            "ts": time.time(),
+        }
+        with _RENDER_LOCK:
+            _RENDER_PAIRS[sid] = rec
+            while len(_RENDER_PAIRS) > _RENDER_PAIRS_MAX:
+                oldest = min(_RENDER_PAIRS,
+                             key=lambda k: _RENDER_PAIRS[k].get("ts", 0))
+                _RENDER_PAIRS.pop(oldest, None)
+    except Exception:  # noqa: BLE001 — a display note never breaks the consult
+        pass
+
+
+def read_render_pair(session_id: str) -> Dict[str, Any]:
+    """The LAST frontier render pair noted for the session ({} when none).
+
+    A copy, so the caller cannot mutate the store. Read by the display edge
+    (harness/hooks.py::_lane_section_text) through the upward `consult` module.
+    """
+    try:
+        with _RENDER_LOCK:
+            return dict(_RENDER_PAIRS.get(str(session_id or "")) or {})
+    except Exception:  # noqa: BLE001
+        return {}

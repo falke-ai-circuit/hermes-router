@@ -143,9 +143,39 @@ def lane_block(material: str, banner_line: str = "",
 
 #: Operator-only section label for the E5 envelope object (never in carrier, N1).
 ENVELOPE_SECTION = "HERMES-ROUTER EMIT-ENVELOPE/2"
+#: M04-08B: operator-only section label for the RENDER EMIT — the lane's ACTUAL
+#: answer, shown beside the ENVELOPE EMIT at display level `envelope`.
+RENDER_EMIT_SECTION = "HERMES-ROUTER EMIT-RENDER/1"
 #: Display lane key -> emit lane id (same map the injector uses).
 _EMIT_LANE = {"uncensored": "pre_render", "decision": "midturn",
               "frontier": "frontier", "audit": "audit"}
+
+
+def render_emit(lane: str, pair: Optional[dict] = None) -> str:
+    """The RENDER EMIT: what the lane ANSWERED, framed, with the pairing id.
+
+    Operator-only (display edge, level `envelope`): the ACTUAL answer text (not
+    a digest, not a header — the complete answer) plus the common id that
+    pairs it with the lane's EMIT-ENVELOPE/2 object (route_id + turn_id).
+    "" when there is no answer to show. Never raises.
+    """
+    try:
+        p = dict(pair or {})
+        ans = str(p.get("answer") or "")
+        if not ans.strip():
+            return ""
+        meta = ("**%s** \u00b7 lane %s \u00b7 route %s \u00b7 turn %s \u00b7 "
+                "model %s \u00b7 chars %d" % (
+                    RENDER_EMIT_SECTION,
+                    str(p.get("lane") or lane or ""),
+                    str(p.get("route_id") or "") or "\u2014",
+                    int(p.get("turn_id") or 0),
+                    str(p.get("model") or "") or "\u2014",
+                    len(ans)))
+        return (RENDER_EMIT_SECTION + "\n" + frame_lines(ans) + "\n"
+                + frame_lines(meta))
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def envelope_object(lane: str, material: str = "", env: Optional[dict] = None,
@@ -167,7 +197,8 @@ def envelope_object(lane: str, material: str = "", env: Optional[dict] = None,
         e = env if isinstance(env, dict) else _ee.build_lane(
             emit_lane, material,
             {"session_id": str(_ctx.get("session_id") or ""),
-             "shown": True, "injected": bool(_ctx.get("injected", True))})
+             "shown": True, "injected": bool(_ctx.get("injected", True)),
+             "turn_id": int(_ctx.get("turn_id") or 0)})
         block = str(e.get("block") or "")
         prov = dict(e.get("provenance") or {})
         sha = str(prov.get("sha8") or _ee.sha8(block))
@@ -214,7 +245,8 @@ def envelope_object(lane: str, material: str = "", env: Optional[dict] = None,
             "trigger": str(e.get("trigger") or _ctx.get("trigger") or ""),
             "kind": str(e.get("kind") or ""),
             "session_id": str(e.get("session_id") or _ctx.get("session_id") or ""),
-            "turn_id": int(e.get("turn_id") or 0),
+            "turn_id": int(e.get("turn_id") or _ctx.get("turn_id") or 0),
+            "route_id": str(e.get("route_id") or _ctx.get("route_id") or ""),
             "ts": float(e.get("ts") or 0.0),
             "context": context,
             "input": {"digest": _ee.sha8(material),
@@ -231,9 +263,11 @@ def envelope_object(lane: str, material: str = "", env: Optional[dict] = None,
 
 def emit(level: str, material: str = "", banner_line: str = "",
          header: str = "", lane: str = "", env: Optional[dict] = None,
-         ctx: Optional[dict] = None) -> str:
+         ctx: Optional[dict] = None, render: Optional[dict] = None) -> str:
     """The ONE emit: off -> "", banner -> banner line, render -> block,
-    envelope -> block + the operator-only EMIT-ENVELOPE/2 object."""
+    envelope -> block + the operator-only EMIT-ENVELOPE/2 object (+, when
+    `render` carries a frontier render pair, the RENDER EMIT: the lane's
+    ACTUAL answer, paired with the envelope object by route_id / turn_id)."""
     lvl = str(level or "").strip().lower()
     try:
         if lvl == "banner":
@@ -245,8 +279,12 @@ def emit(level: str, material: str = "", banner_line: str = "",
             obj = envelope_object(lane, material, env=env, ctx=ctx)
             if obj is None:
                 return block
-            return (block + "\n\n" + ENVELOPE_SECTION + "\n"
-                    + json.dumps(obj, ensure_ascii=False, sort_keys=True))
+            out = (block + "\n\n" + ENVELOPE_SECTION + "\n"
+                   + json.dumps(obj, ensure_ascii=False, sort_keys=True))
+            _re = render_emit(lane, render) if render else ""
+            if _re:
+                out = out + "\n\n" + _re
+            return out
         return ""
     except Exception:  # noqa: BLE001
         return ""
