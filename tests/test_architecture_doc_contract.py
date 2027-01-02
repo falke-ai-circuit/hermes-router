@@ -55,10 +55,18 @@ def test_module_table_rows_exist_in_tree():
 def test_dispatcher_passes_layer_is_real():
     """The L2 `passes/` package must exist and hold the moved dispatcher
     implementations; the root paths are re-export shims."""
-    for mod in ("dispatcher_pre.py", "dispatcher_post.py", "dispatcher_knobs.py"):
+    for mod in ("dispatcher_pre.py", "dispatcher_post.py"):
         impl = os.path.join(ROOT, "passes", mod)
         shim = os.path.join(ROOT, mod)
         assert os.path.exists(impl), f"passes/{mod} missing"
         assert os.path.exists(shim), f"root shim {mod} missing"
+    # M04-07FA S5 step 5a: the 22 knob readers left passes/dispatcher_knobs.py
+    # for kernel/config/knobs.py; the root path stays a re-export shim.
+    assert os.path.exists(os.path.join(ROOT, "kernel", "config", "knobs.py")), (
+        "kernel/config/knobs.py missing")
+    knobs_shim = os.path.join(ROOT, "dispatcher_knobs.py")
+    assert os.path.exists(knobs_shim), "root shim dispatcher_knobs.py missing"
+    with open(knobs_shim, encoding="utf-8") as fh:
+        assert "re-export shim" in fh.read(), "dispatcher_knobs.py is no longer a shim"
         with open(shim, encoding="utf-8") as fh:
             assert "re-export shim" in fh.read(), f"{mod} is no longer a shim"
