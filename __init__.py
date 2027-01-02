@@ -47,12 +47,21 @@ from .api import commands_diag  # noqa: F401
 from .api import commands_runtime  # noqa: F401
 from .api import router_tools  # noqa: F401
 
-# P1 legacy-path module aliases + P3a orchestration wiring live in
-# gate/registration.py (R23 leg 3 size debt — lifted verbatim; the hub keeps
-# thin delegating stubs so the patch surface plugin.<name> is unchanged).
-from .gate import registration as _registration  # noqa: E402
+# M04-07G (S5 step 6, E8): the registration body split into
+# harness/wiring.py (load-time composition: register, hub_getattr, the seven
+# port wirings) and harness/hooks.py (the hook-time delivery chain).
+# gate/registration.py is a thin sys.modules shim: it installs the P1
+# legacy-path aliases and aliases itself to harness/hooks.py.
+from .gate import registration as _registration  # noqa: E402,F401
+from .gate import orchestration as _orchestration  # noqa: E402,F401
+from .gate import turn_close as _turn_close  # noqa: E402
+from .harness import hooks as _hooks  # noqa: E402
+from .harness import wiring as _wiring  # noqa: E402
 
-_registration.install_legacy_aliases(__name__)
+# E8 composition root: the api surfaces and the gate turn-close hook are handed
+# to the wiring from HERE — harness may not import api/gate (harness-no-upward).
+_wiring.set_surfaces(commands=commands, router_tools=router_tools,
+                     turn_close=_turn_close)
 
 logger = logging.getLogger(__name__)
 
@@ -98,20 +107,54 @@ SUBSTANCE_FRAME_ASK_CAP = _dispatcher_post.SUBSTANCE_FRAME_ASK_CAP
 SUBSTANCE_FRAME_ASK_SUFFIX = _dispatcher_post.SUBSTANCE_FRAME_ASK_SUFFIX
 
 
-# P3a: orchestrators + hub helpers live in gate/orchestration.py, re-bound
-# here through gate/registration so the patch surface (plugin.<name>) is
-# unchanged; every other moved name resolves through __getattr__ (lazy).
-on_llm_request = _registration.on_llm_request
-on_llm_execution = _registration.on_llm_execution
-on_transform_llm_output = _registration.on_transform_llm_output
-on_transform_terminal_output = _registration.on_transform_terminal_output
+# P3a: orchestrators + hub helpers live in harness/wiring.py (seam entries),
+# harness/hooks.py (the guarded delivery chain) and gate/orchestration.py (the
+# legacy lazy-export namespace, retires in M04-07H); re-bound here so the patch
+# surface (plugin.<name>) is unchanged; every other moved name resolves through
+# __getattr__ (lazy).
+on_llm_request = _wiring.on_llm_request
+on_llm_execution = _wiring.on_llm_execution
+on_transform_llm_output = _hooks.on_transform_llm_output
+on_transform_terminal_output = _wiring.on_transform_terminal_output
 
 
 def __getattr__(name: str):
-    """P3a lazy export — see gate/registration.hub_getattr."""
-    return _registration.hub_getattr(name)
+    """P3a lazy export — see harness/wiring.hub_getattr."""
+    return _wiring.hub_getattr(name)
 
 
 def register(ctx) -> None:
-    """Wire hooks + middleware + tools — see gate/registration.register."""
-    return _registration.register(ctx)
+    """Wire hooks + middleware + tools — see harness/wiring.register."""
+    return _wiring.register(ctx)
+
+
+# ---- M04-07G (S5 step 6, E8): upward-module injection + port wiring ---------
+# harness may not IMPORT features/lanes/passes (harness-no-upward, M04-07FE):
+# the composition root imports the nine upward modules the port adapters and
+# the delivery chain read and hands them to harness/wiring.py. Does not run
+# until the hub is populated, so a feature/lane module that reads the hub at
+# its own import time resolves every name it expects.
+from .features.detection import declaration as _f_declaration  # noqa: E402
+from .features.detection import attestation as _f_attestation  # noqa: E402
+from .features.detection import domain_gate as _f_domain_gate  # noqa: E402
+from .features.banners import frame as _f_frame  # noqa: E402
+from .features.banners import turn_record as _f_turn_record  # noqa: E402
+from .features.envelope import unified as _f_unified  # noqa: E402
+from .lanes import builtins as _l_builtins  # noqa: E402
+from .lanes.frontier import consult as _l_consult  # noqa: E402
+from .passes import dispatcher_pre as _p_dispatcher_pre  # noqa: E402
+
+_wiring.set_upward_ports({
+    "declaration": _f_declaration,
+    "attestation": _f_attestation,
+    "domain_gate": _f_domain_gate,
+    "frame": _f_frame,
+    "turn_record": _f_turn_record,
+    "unified": _f_unified,
+    "builtins": _l_builtins,
+    "consult": _l_consult,
+    "dispatcher_pre": _p_dispatcher_pre,
+})
+
+# the seven composition-root port wirings, once per load
+_wiring.install_ports()
