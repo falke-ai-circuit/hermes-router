@@ -343,6 +343,32 @@ ignored_imports =
     hermes_router.pipeline.orchestrate -> hermes_router.features.detection.deferred_intent
     # edge: C29
     hermes_router.pipeline.orchestrate -> hermes_router.features.detection.domain_gate
+# M04-07FD S5 step 5d: the POST hook body (post_body) + its 8 helpers moved
+# verbatim from gate/orchestration.py into pipeline/orchestrate.py; the
+# function-local late-binds those bodies already carried inside gate (banners
+# lifecycle/turn_record, detection attestation/declaration/denial_class/
+# intent_judge/rule_table/semantic_judge/softening/structural) now read against
+# pipeline. Each retires when the target lands in its r8 home.
+    # edge: C30
+    hermes_router.pipeline.orchestrate -> hermes_router.features.banners.lifecycle
+    # edge: C31
+    hermes_router.pipeline.orchestrate -> hermes_router.features.banners.turn_record
+    # edge: C32
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.attestation
+    # edge: C33
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.declaration
+    # edge: C34
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.denial_class
+    # edge: C35
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.intent_judge
+    # edge: C36
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.rule_table
+    # edge: C37
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.semantic_judge
+    # edge: C38
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.softening
+    # edge: C39
+    hermes_router.pipeline.orchestrate -> hermes_router.features.detection.structural
 
 [importlinter:contract:core-no-layers]
 name = core may not import api/gate/passes/features/lanes (direct)
