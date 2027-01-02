@@ -41,8 +41,9 @@ Lane reference: `docs/lanes.md`.
   `peek_pending_swap:303` (a third entry, `consume_pending_swap`, was a ghost
   anchor — no definition exists in the tree; removed at `1243495`, M02-04).
   Orphan recovery:
-  `_recover_orphan_anchor_swap` (`gate/orchestration.py:1314`).
-- **Where:** `router_core.py`, `gate/orchestration.py`, `anchor_exec.py`.
+  `_recover_orphan_anchor_swap` (`pipeline/orchestrate.py::_recover_orphan_anchor_swap:6551`).
+- **Where:** `pipeline/route/pending.py`, `pipeline/orchestrate.py`, `anchor_exec.py`
+  (`router_core.py` and `gate/orchestration.py` are import-path shims since S5).
 - **Invariant:** the word "swap" is the historical seam name; **no lane body is
   swapped** (no-swap contract, `pipeline/deliver.py:31`).
 - **Failure mode:** record lost on gateway bounce (in-process only); next turn
@@ -155,11 +156,11 @@ Rows: `unified_inject_assembled`, `unified_inject_delivered`, `emit_parity`,
   `read_lane_material:108`: the stored turn must equal the current turn).
   Blocks ACCUMULATE within one `(session, lane, turn)` — sha dedupe, cap 4
   blocks / 4000 chars, oldest dropped first; a new turn replaces the record.
-  Display selection is one table: `gate/registration.LANE_DISPLAY_SPECS:1809`,
-  `_lane_display_pick:1845`, `_lane_display_row:1950`,
-  `_lane_section_text:1691` (composes each block with
+  Display selection is one table: `harness/hooks.py::LANE_DISPLAY_SPECS:1696`,
+  `_lane_display_pick:1732`, `_lane_display_row:1837`,
+  `_lane_section_text:1553` (composes each block with
   `emit_fields.compose`, joins multi-block turns with `\n\n`).
-- **Where:** `pre_render.py`, `gate/registration.py`,
+- **Where:** `pre_render.py` (import-path shim -> `lanes/uncensored/`), `harness/hooks.py`,
   `kernel/schema/fields.py` (moved from features/banners/emit_fields.py, M02B-03 S2a).
 - **Invariant:** the render value is what was actually injected this turn —
   never a re-ask or log read.
